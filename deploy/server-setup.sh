@@ -25,7 +25,7 @@ git -C /opt/TydoraWeb-dev checkout dev 2>/dev/null || git -C /opt/TydoraWeb-dev 
 
 echo "== 3 install+build"
 for d in TydoraWeb TydoraWeb-dev; do
-  (cd /opt/$d && npm ci --no-audit --no-fund && node build.mjs)
+  (cd /opt/$d && npm ci --no-audit --no-fund && npm run build)
 done
 
 echo "== 4 systemd ExecStart -> clone"

@@ -1,9 +1,8 @@
 import { createRoot } from "react-dom/client";
 import Dashboard from "./dashboard";
 import { CODE_THEME_VARS } from "./web-editor";
-import "./tw.css";
+import "./tw-input.css";
 import "@/themes.css";
-import "@/global.css";
 import "@/Editor/theme.css";
 import "@/wikilink/WikiLink.css";
 import "@/wikilink/WikiLinkAutocomplete.css";

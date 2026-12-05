@@ -124,7 +124,7 @@ const SHELL_V2 = process.env.BLOG_SHELL === "v2";
 const BASE = process.env.BLOG_BASE || ""; // 实例路徑前綴（dev=/dev；prod 空）
 let SHELL_CSS = "", THEMES_CSS = "";
 SHELL_CSS = await readCss("blog-shell.css");
-THEMES_CSS = await readCss("themes.css");
+THEMES_CSS = (await readCss("../src/themes.css")) || (await readCss("themes.css"));
 const stripTags = (s) => String(s).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 // 摘要用：剝模板/數學/代碼/鏈接字面量，只留可讀文字
 const cleanMd = (md) => String(md)

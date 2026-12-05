@@ -1,24 +1,18 @@
 // src/tags/TagIndexService.ts
+// 纯内存标签索引服务（已剥离 Tauri 磁盘扫描，支持增量更新与订阅通知）
 
-import { readDir, readTextFile } from "@tauri-apps/plugin-fs";
 import { stripInlineHtml } from "../utils/markdownText";
 
 /** 解析 Markdown 文本中的所有 #标签 */
 export function parseTags(content: string): string[] {
   const tags = new Set<string>();
-  // 匹配 #标签：以 # 开头，后面跟着非空白、非 #、非标点的字符
-  // 支持中文、英文、数字、下划线、连字符、斜杠（如 #状态/待整理）
-  //
-  // 必须先剥掉行内 HTML：下面这个 lookbehind 把 `"` 也算作合法的前置字符，
-  // 是为了让 `他说"#重要"` 这种写法也能被识别；但彩色文字/高亮在 Markdown 里是
-  // `<span data-color="#e03131" …>` / `<mark data-color="#ffe58f" …>`，
-  // 于是 `#e03131`、`#ffe58f` 会被当成标签建进索引（颜色被误认成标签）。
+  // 必须先剥掉行内 HTML：避免 <span data-color="#e03131"> 等颜色十六进制被误认成标签
   const regex = /(?<=^|\s|[\(\[\{，,。！？；;：:"'`])#([^\s#\]\)\}，,。！？；;：:"'`、/\\]+(?:\/[^\s#\]\)\}，,。！？；;：:"'`、/\\]+)*)/g;
   let match: RegExpExecArray | null;
   const text = stripInlineHtml(content);
   while ((match = regex.exec(text)) !== null) {
     const tag = match[1].trim();
-    if (tag && !/^\d+$/.test(tag)) { // 排除纯数字（避免时间戳等误匹配）
+    if (tag && !/^\d+$/.test(tag)) {
       tags.add(tag);
     }
   }
@@ -57,9 +51,9 @@ export function extractTagsFromContent(content: string): string[] {
 }
 
 export interface TagIndex {
-  /** 文件路径 → 该文件的标签列表 */
+  /** 文件路径 / slug → 该文件的标签列表 */
   fileTags: Map<string, string[]>;
-  /** 标签名 → 使用该标签的文件路径列表 */
+  /** 标签名 → 使用该标签的文件路径 / slug 列表 */
   tagFiles: Map<string, string[]>;
   /** 标签使用次数（用于排序） */
   tagCount: Map<string, number>;
@@ -79,12 +73,40 @@ class TagIndexServiceImpl {
     tagCount: new Map(),
   };
 
-  /** 当前活动仓库（归一化路径）；所有查询按该前缀过滤，避免混入其他仓库的标签 */
+  private listeners = new Set<() => void>();
+  private version = 0;
+
+  /** 当前活动仓库（归一化路径）；所有查询按该前缀过滤（Web 默认 null 不过滤） */
   private activeVaultPrefix: string | null = null;
 
-  /** 设置当前活动仓库路径（null 表示不过滤）。切换仓库时由调用方更新。 */
+  /** 订阅索引变更（返回取消订阅函数，可配合 useSyncExternalStore / useEffect 使用） */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /** 获取单调递增的版本号，便于 React useSyncExternalStore 快照比较 */
+  getVersion(): number {
+    return this.version;
+  }
+
+  private emit(): void {
+    this.version++;
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch (e) {
+        console.error("[TagIndexService] subscriber error:", e);
+      }
+    }
+  }
+
+  /** 设置当前活动仓库路径（null 表示不过滤） */
   setActiveVault(vaultPath: string | null): void {
     this.activeVaultPrefix = normalizeVaultPath(vaultPath);
+    this.emit();
   }
 
   private inActiveVault(filePath: string): boolean {
@@ -94,96 +116,43 @@ class TagIndexServiceImpl {
     return norm.startsWith(prefix + "/");
   }
 
-  private async getAllMarkdownFiles(vaultPath: string): Promise<string[]> {
-    const files: string[] = [];
-    const walk = async (dir: string) => {
-      try {
-        const entries = await readDir(dir);
-        for (const entry of entries) {
-          if (entry.name?.startsWith(".")) continue;
-          const fullPath = dir + "/" + entry.name;
-          if (entry.isDirectory) {
-            await walk(fullPath);
-          } else if (entry.name?.toLowerCase().endsWith(".md")) {
-            files.push(fullPath);
-          }
-        }
-      } catch {}
-    };
-    await walk(vaultPath);
-    return files;
-  }
-
-  /** 全量构建标签索引（保留原始签名以向后兼容；新调用点优先使用 buildIndexWithFiles）。 */
-  async buildIndex(vaultPath: string): Promise<void> {
-    this.index = {
-      fileTags: new Map(),
-      tagFiles: new Map(),
-      tagCount: new Map(),
-    };
-    if (!vaultPath) return;
-
-    const files = await this.getAllMarkdownFiles(vaultPath);
-    await this.buildIndexWithFiles(files);
+  /**
+   * 增量新增或更新单篇笔记的标签索引，并通知订阅者。
+   */
+  upsertNote(slug: string, _title: string, md: string): void {
+    if (!slug) return;
+    this.addFileTagsInternalSync(slug, md);
   }
 
   /**
-   * 基于外部提供的 md 文件列表构建索引（策略 B：消除重复的目录遍历 IPC）。
-   * 可选 contents 参数：若 index-builder 已批量 readTextFile 则直接复用（策略 C）。
-   *
-   * 注意：本方法不清空现有索引；切仓库或全量重建时，调用方先 clear() 或配合 deserialize 使用。
+   * 增量移除单篇笔记的标签索引，并通知订阅者。
    */
-  async buildIndexWithFiles(
-    mdFiles: string[],
-    contents?: Map<string, string>,
-  ): Promise<void> {
-    const CHUNK_SIZE = 50;
-    for (let i = 0; i < mdFiles.length; i += CHUNK_SIZE) {
-      const chunk = mdFiles.slice(i, i + CHUNK_SIZE);
-      const chunkContents = await Promise.all(
-        chunk.map((p) => {
-          const cached = contents?.get(p);
-          if (cached !== undefined) return cached;
-          return readTextFile(p).catch(() => "");
-        }),
-      );
-      for (let j = 0; j < chunk.length; j++) {
-        if (chunkContents[j]) {
-          this.addFileTagsInternalSync(chunk[j], chunkContents[j]);
-        }
-      }
-    }
+  removeNote(slug: string): void {
+    if (!slug) return;
+    this.removeFile(slug);
   }
 
-  /**
-   * 已有内容字符串时，同步写入标签索引。
-   * 供 index-builder（策略 C 共享 readTextFile 结果）与增量刷新复用。
-   * 原 private addFileTagsInternal 改名并升级为 public，语义一致。
-   */
+  /** 已有内容字符串时，同步写入标签索引 */
   addFileTagsInternalSync(filePath: string, content: string): void {
-    // 移除旧的
     this.removeFileTagsInternal(filePath);
 
     const tags = extractTagsFromContent(content);
-    if (tags.length === 0) return;
-
-    this.index.fileTags.set(filePath, tags);
-    for (const tag of tags) {
-      const files = this.index.tagFiles.get(tag) || [];
-      if (!files.includes(filePath)) {
-        files.push(filePath);
-        this.index.tagFiles.set(tag, files);
+    if (tags.length > 0) {
+      this.index.fileTags.set(filePath, tags);
+      for (const tag of tags) {
+        const files = this.index.tagFiles.get(tag) || [];
+        if (!files.includes(filePath)) {
+          files.push(filePath);
+          this.index.tagFiles.set(tag, files);
+        }
+        this.index.tagCount.set(tag, (this.index.tagCount.get(tag) || 0) + 1);
       }
-      this.index.tagCount.set(tag, (this.index.tagCount.get(tag) || 0) + 1);
     }
+
+    this.emit();
   }
 
-  /** 与 addFileTagsInternalSync 语义相同；保留旧名作为内部别名，降低外部引用风险。 */
-  private addFileTagsInternal(filePath: string, content: string): void {
-    this.addFileTagsInternalSync(filePath, content);
-  }
-
-  private removeFileTagsInternal(filePath: string) {
+  private removeFileTagsInternal(filePath: string): void {
     const oldTags = this.index.fileTags.get(filePath);
     if (oldTags) {
       for (const tag of oldTags) {
@@ -203,7 +172,7 @@ class TagIndexServiceImpl {
     }
   }
 
-  /** 将索引序列化为 JSON（持久化到 localStorage，跨启动复用 → 策略 A）。 */
+  /** 将索引序列化为 JSON */
   serialize(): string {
     return JSON.stringify({
       fileTags: Array.from(this.index.fileTags.entries()),
@@ -212,7 +181,7 @@ class TagIndexServiceImpl {
     });
   }
 
-  /** 从 JSON 反序列化恢复索引（毫秒级恢复，策略 A 的关键）。 */
+  /** 从 JSON 反序列化恢复索引 */
   deserialize(json: string): void {
     try {
       const data = JSON.parse(json) as {
@@ -223,35 +192,24 @@ class TagIndexServiceImpl {
       this.index.fileTags = new Map(data.fileTags || []);
       this.index.tagFiles = new Map(data.tagFiles || []);
       this.index.tagCount = new Map(data.tagCount || []);
+      this.emit();
     } catch {
-      // 数据损坏或版本不兼容时忽略，调用方随后会走全量重建兜底。
+      // 数据损坏时忽略
     }
   }
 
-  /** 索引是否为空（用于判断 deserialize 是否生效、决定是否需要全量构建）。 */
+  /** 索引是否为空 */
   isEmpty(): boolean {
     return this.index.fileTags.size === 0;
   }
 
-  /** 增量更新单个文件的标签 */
-  async updateFileTags(filePath: string, content?: string): Promise<void> {
-    if (!filePath) return;
-    if (content === undefined) {
-      try {
-        content = await readTextFile(filePath);
-      } catch {
-        return;
-      }
-    }
-    this.addFileTagsInternal(filePath, content);
-  }
-
   /** 从索引中移除文件 */
-  removeFile(filePath: string) {
+  removeFile(filePath: string): void {
     this.removeFileTagsInternal(filePath);
+    this.emit();
   }
 
-  /** 获取所有标签，按使用次数排序（仅当前活动仓库） */
+  /** 获取所有标签，按使用次数排序 */
   getAllTags(): string[] {
     const counts: Array<[string, number]> = [];
     for (const [tag, files] of this.index.tagFiles) {
@@ -287,18 +245,18 @@ class TagIndexServiceImpl {
     return this.index.fileTags.get(filePath) || [];
   }
 
-  /** 获取使用某标签的所有文件（仅当前活动仓库） */
+  /** 获取使用某标签的所有文件 */
   getTagFiles(tag: string): string[] {
     const files = this.index.tagFiles.get(tag) || [];
     return this.activeVaultPrefix ? files.filter((f) => this.inActiveVault(f)) : files;
   }
 
-  /** 获取标签使用次数（仅当前活动仓库） */
+  /** 获取标签使用次数 */
   getTagCount(tag: string): number {
     return this.getTagFiles(tag).length;
   }
 
-  /** 遍历索引：文件路径 → 标签列表（仅当前活动仓库；供标签图谱等共现分析使用） */
+  /** 遍历索引：文件路径 / slug → 标签列表 */
   getAllFileTagEntries(): Array<[string, string[]]> {
     const entries = Array.from(this.index.fileTags.entries());
     return this.activeVaultPrefix
@@ -307,12 +265,13 @@ class TagIndexServiceImpl {
   }
 
   /** 清空索引 */
-  clear() {
+  clear(): void {
     this.index = {
       fileTags: new Map(),
       tagFiles: new Map(),
       tagCount: new Map(),
     };
+    this.emit();
   }
 }
 

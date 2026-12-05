@@ -1,10 +1,7 @@
-// 导出相关的 DOM / CSS 工具函数
-import { readFile } from "@tauri-apps/plugin-fs";
-import { invoke } from "@tauri-apps/api/core";
-import appIconUrl from "../assets/icon.png?inline";
+// 导出相关的 DOM / CSS 工具函数（纯 Web 版：已剥离 Tauri 依赖与 1.29MB 废图）
 import { ensureExportTypographyStyle, materializeRubyReadings } from "./export-typography";
 
-/** 收集当前页面所有同源 <style> 的 CSS 文本（用于自包含 HTML 导出） */
+/** 收集当前页面所有同源样式表的 CSS 文本（用于自包含 HTML 导出） */
 export function collectDocumentCSS(): string {
   let css = "";
   for (const sheet of Array.from(document.styleSheets)) {
@@ -19,86 +16,6 @@ export function collectDocumentCSS(): string {
     }
   }
   return css;
-}
-
-/** 把 Uint8Array 转为 base64 字符串（浏览器环境，分块避免栈溢出） */
-function uint8ToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...Array.from(bytes.subarray(i, i + chunk)));
-  }
-  return btoa(binary);
-}
-
-function mimeFromPath(path: string): string {
-  const ext = path.split(".").pop()?.toLowerCase() || "";
-  const map: Record<string, string> = {
-    png: "image/png",
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    gif: "image/gif",
-    webp: "image/webp",
-    bmp: "image/bmp",
-    svg: "image/svg+xml",
-    ico: "image/x-icon",
-    avif: "image/avif",
-  };
-  return map[ext] || "application/octet-stream";
-}
-
-/** 根据文件头魔数识别图片 MIME，避免扩展名未知/缺失时 data URL 无法被浏览器解码为图片 */
-function detectImageMime(bytes: Uint8Array, fallbackPath: string): string {
-  if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
-    return "image/png";
-  }
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return "image/jpeg";
-  }
-  if (bytes.length >= 6 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
-    return "image/gif";
-  }
-  if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
-    return "image/webp";
-  }
-  if (bytes.length >= 4 && bytes[0] === 0x42 && bytes[1] === 0x4d) {
-    return "image/bmp";
-  }
-  if (bytes.length >= 4 && bytes[0] === 0x00 && bytes[1] === 0x00 && bytes[2] === 0x01 && bytes[3] === 0x00) {
-    return "image/x-icon";
-  }
-  // SVG 是文本格式，检测 <svg 声明
-  if (bytes.length >= 4) {
-    const head = new TextDecoder().decode(bytes.subarray(0, 512)).replace(/^\uFEFF/, "").trimStart();
-    if (head.startsWith("<svg") || head.startsWith("<?xml") || head.startsWith("<!--")) {
-      if (head.toLowerCase().includes("<svg")) return "image/svg+xml";
-    }
-  }
-  return mimeFromPath(fallbackPath);
-}
-
-/**
- * 本地图片文件 → data URL 缓存。
- * 导出内容每次变化都会触发重新构建，若每次都重新读文件 + base64 编码，大图会显著拖慢速度；
- * 同一路径的图片在 TTL 内复用缓存，避免重复导出时反复读文件（图片文件变更后可调用 clearInlineImageCache 立即清除）。
- */
-const localImageDataUrlCache = new Map<string, { dataUrl: string; ts: number }>();
-const LOCAL_IMAGE_CACHE_TTL = 60_000;
-
-/** 清空本地图片 data URL 缓存（图片文件变更后可调用） */
-export function clearInlineImageCache(): void {
-  localImageDataUrlCache.clear();
-}
-
-/** 读取本地图片文件并转为 data: URI（带短时缓存，避免重复导出时反复读文件） */
-async function readLocalImageAsDataUrl(path: string): Promise<string> {
-  const cached = localImageDataUrlCache.get(path);
-  if (cached && Date.now() - cached.ts < LOCAL_IMAGE_CACHE_TTL) return cached.dataUrl;
-  const data = await readFile(path);
-  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
-  const dataUrl = `data:${detectImageMime(bytes, path)};base64,${uint8ToBase64(bytes)}`;
-  localImageDataUrlCache.set(path, { dataUrl, ts: Date.now() });
-  return dataUrl;
 }
 
 /** 等待单个 <img> 加载完成（load/error），超时兜底，避免图片未就绪导致测量/渲染异常 */
@@ -120,11 +37,6 @@ function waitForImageLoad(img: HTMLImageElement, timeoutMs = 10000): Promise<voi
   });
 }
 
-/** 解析 Tauri asset:// 协议 URL，得到本地绝对路径 */
-function decodeAssetUrl(url: string): string {
-  return decodeURIComponent(url.replace(/^asset:\/\/localhost\//, "").replace(/^asset:\/\//, ""));
-}
-
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -134,62 +46,50 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+export interface InlineImagesOptions {
+  /**
+   * 可选：将跨域外链图片 URL 改写为同源代理地址，供未来接入 `/api/proxy-image` 时使用。
+   * 例如：`(url) => \`/api/proxy-image?url=\${encodeURIComponent(url)}\``
+   */
+  proxyRemoteUrl?: (url: string) => string;
+}
+
 /**
- * 将导出内容中的所有本地/远程图片内联为 data: URI，使其自包含。
- * - 带 data-abs-path 的本地图片：直接读文件
- * - asset:// 图片：解码路径后读文件
- * - http(s) 远程图片：经 Rust 代理下载为 data URL
- * - 其他非 data: 图片（如相对路径、Vite 资源路径等）：通过 fetch 转换为 data URI
+ * 将导出内容中的图片内联为 data: URI，使其自包含。
+ * - 已是 data: URI：直接跳过
+ * - 同源相对路径 / 资源路径：通过浏览器 fetch 转为 data: URI
+ * - http(s) 外链图片：暂时通过普通浏览器 fetch 加载；若遇目标站点未开 CORS，
+ *   后续可通过 `options.proxyRemoteUrl` 接入同源后端代理接口（如 `/api/proxy-image`）。
  */
-export async function inlineImages(root: HTMLElement): Promise<void> {
+export async function inlineImages(
+  root: HTMLElement,
+  options?: InlineImagesOptions,
+): Promise<void> {
   const imgs = Array.from(root.querySelectorAll("img"));
-  // 并行处理所有图片：文件读取、远程下载、图片解码可以同时进行，多图时显著提速
   await Promise.all(
     imgs.map(async (img) => {
-      const abs = img.getAttribute("data-abs-path");
       const src = img.getAttribute("src") || "";
+      if (!src || src.startsWith("data:")) return;
       try {
-        if (abs) {
-          img.src = await readLocalImageAsDataUrl(abs);
-        } else if (src.startsWith("asset://")) {
-          img.src = await readLocalImageAsDataUrl(decodeAssetUrl(src));
-        } else if (src.startsWith("http://") || src.startsWith("https://")) {
-          if (/^https?:\/\/asset\.localhost\//.test(src)) {
-            // protocol-asset 下 convertFileSrc 返回的 http://asset.localhost/... 格式：解析为本地路径
-            img.src = await readLocalImageAsDataUrl(decodeAssetUrl(src.replace(/^https?:\/\/asset\.localhost\//, "asset://")));
-          } else {
-            // src 可能为已编码或空格/竖线形式，由 Rust 端 encode_url_safe 统一处理
-            const tryFetch = async (refresh: boolean) => {
-              const dataUrl = await invoke<string>("fetch_remote_image", { url: src, refresh });
-              img.src = dataUrl;
-              await waitForImageLoad(img);
-            };
-            try {
-              await tryFetch(false);
-            } catch {
-              await tryFetch(true);
-            }
-          }
-        } else if (!src.startsWith("data:")) {
-          // 处理相对路径、Vite 资源路径等本地资源，通过 fetch 转为 data URI
-          const response = await fetch(src);
-          if (response.ok) {
-            const blob = await response.blob();
-            img.src = await blobToDataUrl(blob);
-          }
+        const isRemote = src.startsWith("http://") || src.startsWith("https://");
+        // 外链图片预留同源代理接口，未配置时回退普通 fetch
+        const fetchUrl = isRemote && options?.proxyRemoteUrl ? options.proxyRemoteUrl(src) : src;
+        const response = await fetch(fetchUrl, isRemote ? { mode: "cors" } : undefined);
+        if (response.ok) {
+          const blob = await response.blob();
+          img.src = await blobToDataUrl(blob);
         }
         // 设置 data URL 后等待图片真正加载完成，确保后续分页测量 / 渲染时图片已就绪（高度非 0）
         await waitForImageLoad(img);
       } catch (e) {
-        console.warn("[export] 内联图片失败:", { src, abs }, e);
+        console.warn("[export] 内联图片失败:", { src }, e);
       }
     }),
   );
 }
 
 /**
- * 把 mermaid 的 <svg> 栅格化为 PNG <img>，供 Word(.docx) 导出使用
- * （html-to-docx 对原始 svg 支持不佳，转成图片更稳妥）。
+ * 把 mermaid 的 <svg> 栅格化为 PNG <img>（小红书导出等场景使用）。
  */
 export async function rasterizeMermaidSvgsForDocx(root: HTMLElement): Promise<void> {
   const nodes = Array.from(
@@ -200,20 +100,16 @@ export async function rasterizeMermaidSvgsForDocx(root: HTMLElement): Promise<vo
     if (!svg) continue;
     try {
       const { dataUrl, width, height } = await svgToPngDataUrl(svg);
-      // 将整个 mermaid-node 内容替换为一张居中的 <img>
-      // 同时设置 data: src 保证后续 imageBlock 能正确读取
       node.innerHTML = "";
       const img = document.createElement("img");
       img.src = dataUrl;
       img.alt = "diagram";
-      // 将 SVG 原始逻辑尺寸写入属性，docx 转换器据此计算比例
       img.setAttribute("width", String(width));
       img.setAttribute("height", String(height));
       img.style.maxWidth = "100%";
       img.style.height = "auto";
       img.style.display = "block";
       img.style.margin = "0 auto";
-      // 保留 data-type 属性让 docx 转换器识别
       node.setAttribute("data-type", "mermaid");
       node.style.textAlign = "center";
       node.style.padding = "12px 0";
@@ -234,14 +130,12 @@ function svgToPngDataUrl(svg: SVGSVGElement): Promise<{ dataUrl: string; width: 
       let w = 0;
       let h = 0;
 
-      // 1. Mermaid SVG 通常没有显式 width/height，但 viewBox 最准确地描述内容边界
       const vb = svg.viewBox.baseVal;
       if (vb && vb.width && vb.height) {
         w = vb.width;
         h = vb.height;
       }
 
-      // 2. 兜底：用 getBBox 获取内容实际包围盒
       if ((!w || !h) && svg.getBBox) {
         try {
           const bbox = svg.getBBox();
@@ -254,7 +148,6 @@ function svgToPngDataUrl(svg: SVGSVGElement): Promise<{ dataUrl: string; width: 
         }
       }
 
-      // 3. 再用 width/height 属性或渲染尺寸兜底
       if (!w) w = svg.width.baseVal.value || svg.clientWidth || img.naturalWidth || 600;
       if (!h) h = svg.height.baseVal.value || svg.clientHeight || img.naturalHeight || 400;
 
@@ -264,7 +157,6 @@ function svgToPngDataUrl(svg: SVGSVGElement): Promise<{ dataUrl: string; width: 
         h = rect.height || h || 400;
       }
 
-      // 限制最大宽度，避免生成超大 PNG（viewBox 可能非常大）
       const MAX_PNG_WIDTH = 2400;
       if (w > MAX_PNG_WIDTH) {
         h = Math.round((h * MAX_PNG_WIDTH) / w);
@@ -277,7 +169,6 @@ function svgToPngDataUrl(svg: SVGSVGElement): Promise<{ dataUrl: string; width: 
       const ctx = canvas.getContext("2d");
       if (!ctx) return reject(new Error("无法创建 canvas 上下文"));
       ctx.scale(scale, scale);
-      // 先填充白底：Mermaid SVG 背景通常透明，Word/PDF 中需要明确白色背景
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, w, h);
       ctx.drawImage(img, 0, 0, w, h);
@@ -312,7 +203,6 @@ function createExportHeader(title?: string): HTMLElement {
     const name = document.createElement("span");
     name.className = "export-header-title";
     name.textContent = title;
-    // 文件名过长时省略号截断，避免挤压右侧品牌标识
     Object.assign(name.style, {
       flex: "1",
       minWidth: "0",
@@ -329,16 +219,13 @@ function createExportHeader(title?: string): HTMLElement {
   const brand = document.createElement("span");
   brand.style.cssText =
     "display:flex;align-items:center;gap:6px;flex-shrink:0;";
-  brand.innerHTML = `
-    <img src="${appIconUrl}" alt="Tydora" style="width:18px;height:18px;flex-shrink:0;border-radius:4px;" />
-    <span style="font-size:14px;font-weight:400;color:var(--text-secondary, #8a8f9c);letter-spacing:0.5px;">创作于 Tydora</span>
-  `;
+  brand.innerHTML = `<span style="font-size:14px;font-weight:400;color:var(--text-secondary, #8a8f9c);letter-spacing:0.5px;">创作于 Tydora</span>`;
   header.appendChild(brand);
   return header;
 }
 
 /**
- * 把从编辑器克隆来的内容元素清理后挂到屏幕外容器，保证布局正常（供栅格化/截图）。
+ * 把从编辑器克隆来的内容元素清理后挂到屏幕外容器，保证布局正常（供栅格化/导出）。
  * 返回容器与清理函数。
  */
 export function prepareExportElement(
@@ -347,10 +234,8 @@ export function prepareExportElement(
   forceLightTheme = false,
   title?: string,
 ): { container: HTMLElement; cleanup: () => void } {
-  // 清理编辑器专属 DOM
   raw.removeAttribute("contenteditable");
   raw.classList.add("tiptap-export-content");
-  // 移除工具栏、源码区和图片编辑 UI（缩放手柄/预览源码按钮），避免它们出现在导出内容中
   raw
     .querySelectorAll(
       ".mermaid-toolbar, .mermaid-source, .code-block-toolbar, .bullet-list-mindmap-icon, " +
@@ -361,18 +246,10 @@ export function prepareExportElement(
   raw
     .querySelectorAll(".ProseMirror-selectednode, .has-focus, .cm-editor, .selectedCell")
     .forEach((el) => el.classList.remove("ProseMirror-selectednode", "has-focus", "selectedCell"));
-  // 清理思维导图编辑器专属类
   raw
     .querySelectorAll(".bullet-list-mindmap-heading, .bullet-list-mindmap-list-container")
     .forEach((el) => el.classList.remove("bullet-list-mindmap-heading", "bullet-list-mindmap-list-container"));
-  // Wiki-Link / Tag 等节点视图通常渲染为纯文本 span，保留即可
 
-  /**
-   * 导出排版与读音处理 ✓（见 export-typography.ts）：
-   *  - 注入作用域为 `.tiptap-export-content` 的标题/链接/注音样式 —— 编辑器的同名规则
-   *    都挂在 `.tiptap-editor` 下，导出容器里没有这个祖先 ✗，不注入就全退回浏览器默认 ✗；
-   *  - 把注音读音从伪元素实体化成真实 span —— html-to-image（SVG foreignObject）不画伪元素 ✗。
-   */
   ensureExportTypographyStyle();
   materializeRubyReadings(raw);
 
@@ -392,7 +269,6 @@ export function prepareExportElement(
   } as CSSStyleDeclaration);
   container.setAttribute("data-theme", exportTheme);
 
-  // 在内容顶部插入导出 header（文件名 + 品牌标识）
   const header = createExportHeader(title);
   raw.insertBefore(header, raw.firstChild);
 
@@ -405,7 +281,7 @@ export function prepareExportElement(
   return { container, cleanup };
 }
 
-/** 取导出容器/内容的背景色（用于截图白底） */
+/** 取导出容器/内容的背景色 */
 export function getExportBackgroundColor(el: HTMLElement): string {
   const bg = getComputedStyle(el).backgroundColor;
   return bg && bg !== "rgba(0, 0, 0, 0)" ? bg : "#ffffff";
@@ -427,9 +303,7 @@ function checkedCheckboxSvg(): string {
 }
 
 /**
- * 将任务列表中所有 <input type="checkbox"> 替换为 SVG 图标。
- * html2canvas 无法正确渲染 appearance:none 的自定义复选框，用 SVG 代替。
- * 返回替换个数（用于日志/调试）。
+ * 将任务列表中所有 <input type="checkbox"> 替换为 SVG 图标，保证导出栅格化一致。
  */
 export function replaceTaskCheckboxesWithSvg(root: HTMLElement): number {
   const checkboxes = root.querySelectorAll<HTMLInputElement>(
@@ -444,7 +318,6 @@ export function replaceTaskCheckboxesWithSvg(root: HTMLElement): number {
     wrapper.className = "export-checkbox-svg";
     wrapper.innerHTML = isChecked ? checkedCheckboxSvg() : uncheckedCheckboxSvg();
     cb.replaceWith(wrapper);
-    // 移除 TipTap 的 checkboxStyler 空 span，避免 CSS 误隐藏
     if (label) {
       label.querySelectorAll(":scope > span:not(.export-checkbox-svg)").forEach((s) => {
         if (!s.textContent?.trim() && !s.querySelector("*")) s.remove();

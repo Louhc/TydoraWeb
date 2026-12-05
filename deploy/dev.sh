@@ -9,7 +9,7 @@ OLD=$(md5sum package-lock.json | cut -d' ' -f1)
 git fetch origin dev && git reset --hard origin/dev
 NEW=$(md5sum package-lock.json | cut -d' ' -f1)
 [ "$OLD" != "$NEW" ] && npm ci --no-audit --no-fund
-node build.mjs
+npm run build
 systemctl restart tydora-blog-dev.service
 sleep 1
 curl -s -X POST http://127.0.0.1:3083/api/rebuild; echo

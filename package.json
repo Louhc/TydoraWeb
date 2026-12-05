@@ -5,8 +5,9 @@
   "type": "module",
   "description": "Tydora Web 版：浏览器编辑器 + 静态博客壳，独立于桌面 Tydora 仓库（源码复制断耦）",
   "scripts": {
-    "build": "node build.mjs",
-    "tw": "tailwindcss -i web/tw-input.css -o web/tw.css --minify",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "postinstall": "patch-package && node scripts/patch-tiptap-focus.mjs"
   },
@@ -18,8 +19,6 @@
     "@codemirror/view": "6.43.4",
     "@lezer/highlight": "1.2.3",
     "@lezer/markdown": "1.6.4",
-    "@tauri-apps/api": "2.11.0",
-    "@tauri-apps/plugin-fs": "2.5.1",
     "@tiptap/core": "3.27.1",
     "@tiptap/extension-blockquote": "3.27.1",
     "@tiptap/extension-bold": "3.27.1",
@@ -46,11 +45,8 @@
     "@tiptap/pm": "3.27.1",
     "@tiptap/react": "3.27.1",
     "@tiptap/starter-kit": "3.27.1",
-    "highlight.js": "11.11.1",
     "html-to-image": "1.11.13",
-    "html2canvas": "1.4.1",
     "i18next": "26.3.6",
-    "jspdf": "4.2.1",
     "katex": "0.16.47",
     "lowlight": "3.3.0",
     "lucide-react": "1.88.0",
@@ -60,8 +56,7 @@
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "react-i18next": "17.0.11",
-    "tiptap-markdown": "0.9.0",
-    "@tiptap/extensions": "3.27.1"
+    "tiptap-markdown": "0.9.0"
   },
   "devDependencies": {
     "@types/react": "19.2.17",

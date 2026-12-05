@@ -1,0 +1,70 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig, type Plugin } from "vite";
+import tailwindcss from "tailwindcss";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * 仅保留 KaTeX CSS 中的 .woff2 字体声明，剥离 .woff / .ttf 回退，
+ * 配合 assetsInlineLimit: 0 输出为独立可缓存的静态字体文件，不再 dataurl 内联进 CSS。
+ */
+function katexWoff2Only(): Plugin {
+  return {
+    name: "katex-woff2-only",
+    enforce: "pre",
+    transform(code, id) {
+      if (!id.replace(/\\/g, "/").endsWith("katex/dist/katex.min.css")) return null;
+      const stripped = code.replace(
+        /,url\(fonts\/[^)]+\.(?:woff|ttf)\)\s*format\("[^"]+"\)/g,
+        "",
+      );
+      return { code: stripped, map: null };
+    },
+  };
+}
+
+export default defineConfig({
+  root: path.resolve(here, "web"),
+  base: "./",
+  plugins: [katexWoff2Only()],
+  esbuild: {
+    jsx: "automatic",
+  },
+  resolve: {
+    alias: {
+      "@": path.resolve(here, "src"),
+    },
+  },
+  css: {
+    postcss: {
+      plugins: [tailwindcss(path.resolve(here, "tailwind.config.ts"))],
+    },
+  },
+  build: {
+    outDir: path.resolve(here, "web/dist"),
+    emptyOutDir: true,
+    assetsInlineLimit: 0,
+    rollupOptions: {
+      output: {
+        assetFileNames: (assetInfo) => {
+          const name = assetInfo.names?.[0] ?? assetInfo.name ?? "";
+          if (/\.woff2?$/i.test(name)) {
+            return "assets/fonts/[name]-[hash][extname]";
+          }
+          return "assets/[name]-[hash][extname]";
+        },
+      },
+    },
+  },
+  server: {
+    port: 5173,
+    proxy: {
+      "/api": "http://127.0.0.1:3082",
+      "/dev/api": {
+        target: "http://127.0.0.1:3083",
+        rewrite: (p) => p.replace(/^\/dev/, ""),
+      },
+    },
+  },
+});

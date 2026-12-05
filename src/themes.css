@@ -1,6 +1,6 @@
-﻿/* ========== 涓婚 CSS 鍙橀噺 ========== */
+﻿/* ========== 主题 CSS 变量（前后台单一来源） ========== */
 
-/* 鈹€鈹€ 鏆楄壊涓婚锛堥粯璁わ級 鈹€鈹€ */
+/* ── 暗色主题（默认） ── */
 :root {
   --bg-primary: #1e1e2e;
   --bg-secondary: #181825;
@@ -25,13 +25,13 @@
   --editor-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --editor-font-size: 16px;
   --font-mono-size: 14px;
-  /* 渚ф爮 Tab / 搴曢儴浠撳簱鎺т欢鐜荤拑涓嶉€忔槑搴︼紙0鈥?锛岄粯璁ゅ畬鍏ㄤ笉閫忔槑锛?*/
+  /* 侧栏 Tab / 底部控件玻璃不透明度（0–1，默认完全不透明） */
   --sidebar-chrome-opacity: 1;
-  /* 閫変腑 Tab 鐩稿鑳屾櫙鐨勪笉閫忔槑搴﹀閲忥紙鍙皟锛?*/
+  /* 选中 Tab 相对背景的不透明度增量（可调） */
   --sidebar-tab-active-opacity-delta: 0.18;
 }
 
-/* 鈹€鈹€ 鐧借壊涓婚 鈹€鈹€ */
+/* ── 白色主题 ── */
 [data-theme="white"] {
   --bg-primary: #ffffff;
   --bg-secondary: #f5f7fa;

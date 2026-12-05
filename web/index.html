@@ -4,9 +4,8 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Tydora Web Demo</title>
-<link rel="stylesheet" href="./bundle.css?v=20261205a" />
 <style>
-/* boot loader：bundle.css/js 就绪前遮罩＋转圈，免未尺寸化之 svg  giant icon 闪现 */
+/* boot loader：样式与脚本就绪前遮罩＋转圈，避免未尺寸化图标闪现 */
 #boot{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:var(--bg-primary,#0b0d12)}
 #boot .spin{width:28px;height:28px;border-radius:50%;border:3px solid rgba(128,128,128,.35);border-top-color:var(--accent,#f6d679);animation:bootspin .8s linear infinite}
 @keyframes bootspin{to{transform:rotate(360deg)}}
@@ -15,7 +14,7 @@
 <body>
 <div id="boot"><div class="spin"></div></div>
 <div id="root"></div>
-<script src="./bundle.js?v=20261205a"></script>
+<script type="module" src="./entry.tsx"></script>
 <script>
 window.addEventListener("load",function(){var b=document.getElementById("boot");if(b)b.remove();});
 setTimeout(function(){var b=document.getElementById("boot");if(b)b.remove();},8000);
