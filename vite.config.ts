@@ -34,6 +34,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(here, "src"),
+      "@shared": path.resolve(here, "shared"),
     },
   },
   css: {
@@ -60,8 +61,26 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/api": "http://127.0.0.1:3082",
+      "/api": {
+        target: "http://127.0.0.1:3082",
+        bypass(req) {
+          const url = req.url || "";
+          if (
+            /\.(?:ts|tsx|jsx|mjs)(?:\?|$)/.test(url) &&
+            !url.startsWith("/api/notes/") &&
+            !url.startsWith("/api/assets")
+          ) {
+            return url;
+          }
+          return undefined;
+        },
+      },
+      "/assets": "http://127.0.0.1:3082",
       "/dev/api": {
+        target: "http://127.0.0.1:3083",
+        rewrite: (p) => p.replace(/^\/dev/, ""),
+      },
+      "/dev/assets": {
         target: "http://127.0.0.1:3083",
         rewrite: (p) => p.replace(/^\/dev/, ""),
       },

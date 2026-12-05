@@ -1,12 +1,10 @@
-// 網頁版精簡編輯器：只留博客所需能力。
-// 砍：mermaid、思维导图、vim、wikilink、tag、frontmatter、
-//     搜索/标题高亮、代码块/表格浮动工具栏、Toc。
-// 留：核心格式 + 表格/任务列表 + KaTeX 数学 + 下划线/注音/行内模板 + callout + 链接字面量
-//     + lowlight 代碼高亮（common 37 語；全語言懶加載未遷）。
-// 序列化与桌面同源：tiptap-markdown 同配置 + 空段落互逆规则（installEmptyParagraphRule）。
-import React from "react";
+// 网页版 TipTap 即时渲染编辑器外壳：
+// - 通过 forwardRef 暴露干净命令句柄（无 DOM 嗅探、无 window.__dbg、无 showToolbar 死代码）；
+// - 动态响应 editable 与外部 value 变更；
+// - 粘贴/拖放图片自动走 /api/assets 上传。
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { Editor, Extension } from "@tiptap/core";
+import { Extension, type Editor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import Paragraph from "@tiptap/extension-paragraph";
 import Bold from "@tiptap/extension-bold";
@@ -50,19 +48,11 @@ import { LinkSource } from "@/Editor/extensions/link-source";
 import { RubyMeasure } from "@/Editor/ruby-measure";
 import { installEmptyParagraphRule, installMarkdownRuleOnce } from "@/Editor/extensions/markdown-setup";
 import { useSmoothCaret } from "@/Editor/useSmoothCaret";
+import { DARK_CODE_VARS } from "./state/useTheme";
 
-// 代碼配色 github-dark（桌面黑黄默認代碼主題同款 token 變量）
-export const CODE_THEME_VARS: Record<string, string> = {
-  "--hljs-keyword": "#ff7b72",
-  "--hljs-string": "#a5d6ff",
-  "--hljs-comment": "#8b949e",
-  "--hljs-number": "#79c0ff",
-  "--hljs-built_in": "#ffa657",
-};
+export const CODE_THEME_VARS = DARK_CODE_VARS;
 
-// 混排列表分裂規則：markdown-it 会把同符號的「普通列表＋任務列表」併成一個 loose list，
-// PM 再拆時在頭部留下空 taskList（憑空多一個空復選框，源碼↔IR 不一致）。
-// 解析期把頂層混排項的符號換掉强制分塊；只改解析源碼，序列化仍寫原符號／原空行（往返逐字节）。
+// 混排列表分裂规则：避免普通列表与任务列表同符号连写被 markdown-it 合并成空 taskList
 const MixedListSplit = Extension.create({
   name: "mdMixedListSplit",
   addStorage() {
@@ -75,7 +65,9 @@ const MixedListSplit = Extension.create({
               const src: string = state.src ?? "";
               if (!/\[[ xX]\]/.test(src)) return false;
               const lines = src.split("\n");
-              let inList = false, kind: string | null = null, marker: string | null = null;
+              let inList = false;
+              let kind: string | null = null;
+              let marker: string | null = null;
               let changed = false;
               for (let i = 0; i < lines.length; i++) {
                 const m = lines[i].match(/^(\s*)([-*+])\s+(\[[ xX]\]\s+)?/);
@@ -84,11 +76,20 @@ const MixedListSplit = Extension.create({
                   if (inList && k !== kind && m[2] === marker) {
                     const alt: string = m[2] === "-" ? "*" : "-";
                     lines[i] = alt + lines[i].slice(1);
-                    marker = alt; kind = k; changed = true;
-                  } else if (!inList) { inList = true; kind = k; marker = m[2]; }
-                  else { kind = k; }
+                    marker = alt;
+                    kind = k;
+                    changed = true;
+                  } else if (!inList) {
+                    inList = true;
+                    kind = k;
+                    marker = m[2];
+                  } else {
+                    kind = k;
+                  }
                 } else if (!m && lines[i].trim() !== "" && !/^\s/.test(lines[i])) {
-                  inList = false; kind = null; marker = null;
+                  inList = false;
+                  kind = null;
+                  marker = null;
                 }
               }
               if (changed) state.src = lines.join("\n");
@@ -102,188 +103,400 @@ const MixedListSplit = Extension.create({
 });
 
 export function buildWebExtensions() {
-  (window as any).__dbg = { Editor, buildWebExtensions };
   return [
-      StarterKit.configure({
-        paragraph: false, codeBlock: false, link: false, bold: false, italic: false,
-        strike: false, code: false, blockquote: false, bulletList: false, orderedList: false,
-        listItem: false, heading: false, hardBreak: false,
-      }),
-      Paragraph.extend({
-        addStorage() {
-          return {
-            markdown: {
-              serialize(state: any, node: any) {
-                const hasInlineAtom = node.content.content.some((c: any) => !c.isText);
-                if (!hasInlineAtom && !node.textContent.trim()) { state.write("\n\n"); return; }
-                state.renderInline(node);
-                state.closeBlock(node);
-              },
-              parse: { setup(md: any) { installEmptyParagraphRule(md); } },
+    StarterKit.configure({
+      paragraph: false,
+      codeBlock: false,
+      link: false,
+      bold: false,
+      italic: false,
+      strike: false,
+      code: false,
+      blockquote: false,
+      bulletList: false,
+      orderedList: false,
+      listItem: false,
+      heading: false,
+      hardBreak: false,
+    }),
+    Paragraph.extend({
+      addStorage() {
+        return {
+          markdown: {
+            serialize(state: any, node: any) {
+              const hasInlineAtom = node.content.content.some((c: any) => !c.isText);
+              if (!hasInlineAtom && !node.textContent.trim()) {
+                state.write("\n\n");
+                return;
+              }
+              state.renderInline(node);
+              state.closeBlock(node);
             },
-          };
-        },
-        addAttributes() {
-          return {
-            textAlign: {
-              default: null,
-              parseHTML: (el: HTMLElement) => el.style.textAlign || null,
-              renderHTML: (attrs: any) => (attrs.textAlign ? { style: `text-align: ${attrs.textAlign}` } : {}),
-            },
-          };
-        },
-      }),
-      Bold, Italic, Strike, Code, Blockquote, BulletList, OrderedList, ListItem,
-      TaskList, TaskItem.configure({ nested: true }),
-      Table.configure({ resizable: false }), TableRow, TableCell, TableHeader,
-      Heading.configure({ levels: [1, 2, 3, 4, 5, 6] }), HardBreak,
-      Link.configure({ openOnClick: false }),
-      Image.configure({ inline: true }).extend({
-        // 圖片寬度 `![alt|466](src)`（Obsidian 風格）：parse／serialize 往返逐字节，顯示層 width 屬性。
-        addAttributes() {
-          return {
-            src: { default: null },
-            alt: { default: null },
-            title: { default: null },
-            width: {
-              default: null,
-              parseHTML: (el: HTMLElement) => {
-                const w = el.getAttribute("width");
-                if (!w) return null;
-                const n = parseInt(w, 10);
-                return Number.isFinite(n) && n > 0 ? n : null;
-              },
-              renderHTML: (attrs: any) => (attrs.width ? { width: String(attrs.width) } : {}),
-            },
-          };
-        },
-        addStorage() {
-          return {
-            markdown: {
-              serialize(state: any, node: any) {
-                const src = node.attrs.src;
-                if (!src) return;
-                const alt = (node.attrs.alt || "") + (node.attrs.width ? `|${node.attrs.width}` : "");
-                state.write("![" + state.esc(alt) + "](" + src + (node.attrs.title ? ' "' + node.attrs.title.replace(/"/g, '\\"') + '"' : "") + ")");
-              },
-              parse: {
-                setup(md: any) {
-                  if ((md as any).__tydoraImageWidthPatched) return;
-                  (md as any).__tydoraImageWidthPatched = true;
-                  const esc = (v: string) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-                  md.renderer.rules.image = (tokens: any[], idx: number) => {
-                    const token = tokens[idx];
-                    const src = token.attrGet("src") || "";
-                    const alt = token.content || "";
-                    const m = alt.match(/^(.*)\|(\d+)$/);
-                    const width = m && m[1] !== "" ? m[2] : null;
-                    const realAlt = width ? m[1] : alt;
-                    const title = token.attrGet("title");
-                    let html = `<img src="${esc(src)}" alt="${esc(realAlt)}"`;
-                    if (title) html += ` title="${esc(title)}"`;
-                    if (width) html += ` width="${width}"`;
-                    return html + ">";
-                  };
-                },
+            parse: {
+              setup(md: any) {
+                installEmptyParagraphRule(md);
               },
             },
-          };
-        },
-        // 顯示層把 /assets/ 前綴解析到本实例 assets base；序列化仍用 attrs.src 原值（逐字节不变）
-        renderHTML({ HTMLAttributes }) {
-          const src = String(HTMLAttributes.src || "");
-          const base = (window as any).__blogAssetsBase || "/assets";
-          const out = src.startsWith("/assets/") ? base + src.slice(7) : src;
-          return ["img", { ...HTMLAttributes, src: out }];
-        },
-      }),
-      CodeBlockLowlight.configure({ lowlight: createLowlight(common) }), TydoraHighlight.configure({ multicolor: true }), TextColor,
-      Markdown.configure({ html: true, breaks: true, transformPastedText: true, transformCopiedText: true }),
-      StripStyle, HardBreakCleanup, LinkSource,
-      Callout,
-      MathExtension.configure({ onClick: () => {} }),
-      Ruby, RubyMeasure, Underline, TemplateLive,
-      Toc,
-      CodeBlockToolbar, TableFloatingToolbar,
-      SearchHighlight,
-      WikiLink, Tag,
-      MixedListSplit as any,
+          },
+        };
+      },
+      addAttributes() {
+        return {
+          textAlign: {
+            default: null,
+            parseHTML: (el: HTMLElement) => el.style.textAlign || null,
+            renderHTML: (attrs: any) =>
+              attrs.textAlign ? { style: `text-align: ${attrs.textAlign}` } : {},
+          },
+        };
+      },
+    }),
+    Bold,
+    Italic,
+    Strike,
+    Code,
+    Blockquote,
+    BulletList,
+    OrderedList,
+    ListItem,
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    Table.configure({ resizable: false }),
+    TableRow,
+    TableCell,
+    TableHeader,
+    Heading.configure({ levels: [1, 2, 3, 4, 5, 6] }),
+    HardBreak,
+    Link.configure({ openOnClick: false }),
+    Image.configure({ inline: true }).extend({
+      addAttributes() {
+        return {
+          src: { default: null },
+          alt: { default: null },
+          title: { default: null },
+          width: {
+            default: null,
+            parseHTML: (el: HTMLElement) => {
+              const w = el.getAttribute("width");
+              if (!w) return null;
+              const n = parseInt(w, 10);
+              return Number.isFinite(n) && n > 0 ? n : null;
+            },
+            renderHTML: (attrs: any) => (attrs.width ? { width: String(attrs.width) } : {}),
+          },
+        };
+      },
+      addStorage() {
+        return {
+          markdown: {
+            serialize(state: any, node: any) {
+              const src = node.attrs.src;
+              if (!src) return;
+              const alt = (node.attrs.alt || "") + (node.attrs.width ? `|${node.attrs.width}` : "");
+              state.write(
+                "![" +
+                  state.esc(alt) +
+                  "](" +
+                  src +
+                  (node.attrs.title ? ' "' + node.attrs.title.replace(/"/g, '\\"') + '"' : "") +
+                  ")",
+              );
+            },
+            parse: {
+              setup(md: any) {
+                if ((md as any).__tydoraImageWidthPatched) return;
+                (md as any).__tydoraImageWidthPatched = true;
+                const esc = (v: string) =>
+                  String(v)
+                    .replace(/&/g, "&amp;")
+                    .replace(/"/g, "&quot;")
+                    .replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;");
+                md.renderer.rules.image = (tokens: any[], idx: number) => {
+                  const token = tokens[idx];
+                  const src = token.attrGet("src") || "";
+                  const alt = token.content || "";
+                  const m = alt.match(/^(.*)\|(\d+)$/);
+                  const width = m && m[1] !== "" ? m[2] : null;
+                  const realAlt = width ? m[1] : alt;
+                  const title = token.attrGet("title");
+                  let html = `<img src="${esc(src)}" alt="${esc(realAlt)}"`;
+                  if (title) html += ` title="${esc(title)}"`;
+                  if (width) html += ` width="${width}"`;
+                  return html + ">";
+                };
+              },
+            },
+          },
+        };
+      },
+      renderHTML({ HTMLAttributes }) {
+        const src = String(HTMLAttributes.src || "");
+        const base =
+          (window as unknown as { __blogAssetsBase?: string }).__blogAssetsBase || "/assets";
+        const out = src.startsWith("/assets/") ? base + src.slice(7) : src;
+        return ["img", { ...HTMLAttributes, src: out }];
+      },
+    }),
+    CodeBlockLowlight.configure({ lowlight: createLowlight(common) }),
+    TydoraHighlight.configure({ multicolor: true }),
+    TextColor,
+    Markdown.configure({
+      html: true,
+      breaks: true,
+      transformPastedText: true,
+      transformCopiedText: true,
+    }),
+    StripStyle,
+    HardBreakCleanup,
+    LinkSource,
+    Callout,
+    MathExtension.configure({ onClick: () => {} }),
+    Ruby,
+    RubyMeasure,
+    Underline,
+    TemplateLive,
+    Toc,
+    CodeBlockToolbar,
+    TableFloatingToolbar,
+    SearchHighlight,
+    WikiLink,
+    Tag,
+    MixedListSplit as any,
   ];
 }
 
-export default function WebEditor({ value, onChange, showToolbar = true, editable = true }: { value: string; onChange: (md: string) => void; showToolbar?: boolean; editable?: boolean }) {
-  const onChangeRef = React.useRef(onChange);
+export interface WebEditorHandle {
+  getEditor: () => Editor | null;
+  focus: () => void;
+  getMarkdown: () => string;
+  setContent: (md: string) => void;
+  getCursor: () => number;
+  setCursor: (pos: number) => void;
+  setSelection: (from: number, to: number) => void;
+  scrollIntoView: () => void;
+  getScrollTop: () => number;
+  setScrollTop: (top: number) => void;
+  scrollToHeading: (text: string, occurrenceIndex?: number) => void;
+  setSearchHighlight: (query: string) => void;
+  clearSearchHighlight: () => void;
+  setSearchHighlightCurrent: (mdFrom: number, mdTo: number) => void;
+  cloneDomForPublish: () => HTMLElement | null;
+  cloneDomForExport: () => HTMLElement | null;
+}
+
+interface WebEditorProps {
+  value: string;
+  onChange: (md: string) => void;
+  editable?: boolean;
+  onUploadImage?: (file: File) => Promise<string | null>;
+  onContextMenu?: (pos: { x: number; y: number }) => void;
+}
+
+const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor(
+  { value, onChange, editable = true, onUploadImage, onContextMenu },
+  ref,
+) {
+  const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
-  const hostRef = React.useRef<HTMLDivElement | null>(null);
+  const onUploadRef = useRef(onUploadImage);
+  onUploadRef.current = onUploadImage;
+  const editableRef = useRef(editable);
+  editableRef.current = editable;
+
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const lastEmittedRef = useRef<string>(value);
+
   const editor = useEditor({
     immediatelyRender: false,
     editable,
     extensions: buildWebExtensions(),
     content: value,
+    editorProps: {
+      handlePaste: (_view, event) => {
+        if (!editableRef.current || !onUploadRef.current) return false;
+        const files = Array.from(event.clipboardData?.files ?? []).filter((f) =>
+          f.type.startsWith("image/"),
+        );
+        if (files.length === 0) return false;
+        event.preventDefault();
+        for (const f of files) {
+          void onUploadRef.current(f);
+        }
+        return true;
+      },
+      handleDrop: (_view, event) => {
+        if (!editableRef.current || !onUploadRef.current) return false;
+        const files = Array.from(event.dataTransfer?.files ?? []).filter((f) =>
+          f.type.startsWith("image/"),
+        );
+        if (files.length === 0) return false;
+        event.preventDefault();
+        for (const f of files) {
+          void onUploadRef.current(f);
+        }
+        return true;
+      },
+    },
     onUpdate: ({ editor: ed }) => {
-      onChangeRef.current((ed.storage as any).markdown.getMarkdown());
+      const next = (ed.storage as any).markdown.getMarkdown() as string;
+      lastEmittedRef.current = next;
+      onChangeRef.current(next);
     },
   });
 
-  // 桌面同款自繪光标（原生 caret 透明＋.tydora-caret 平滑滑動/淡入淡出）✓
+  // 动态响应 editable（修复首次挂载后 readOnly 状态变化失效问题）
+  useEffect(() => {
+    if (editor && !editor.isDestroyed && editor.isEditable !== editable) {
+      editor.setEditable(editable);
+    }
+  }, [editor, editable]);
+
+  // 外部受控更新（例如查找替换）同步回 TipTap 且不回环触发 onChange
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    if (value === lastEmittedRef.current) return;
+    const current = (editor.storage as any).markdown?.getMarkdown?.() as string | undefined;
+    if (current !== value) {
+      lastEmittedRef.current = value;
+      editor.commands.setContent(value, { emitUpdate: false });
+    }
+  }, [editor, value]);
+
   useSmoothCaret(editor, hostRef, true);
 
-  // 表格浮動工具栏：extension 發事件，此處掛组件（同桌面 TipTapEditor）
-  const [tableToolbar, setTableToolbar] = React.useState<{ table: HTMLElement } | null>(null);
-  React.useEffect(() => {
-    const show = (e: Event) => { const t = (e as CustomEvent).detail?.table; if (t && editor) setTableToolbar({ table: t }); };
+  const [tableToolbar, setTableToolbar] = useState<{ table: HTMLElement } | null>(null);
+  useEffect(() => {
+    const show = (e: Event) => {
+      const t = (e as CustomEvent).detail?.table as HTMLElement | undefined;
+      if (t && editor && !editor.isDestroyed) setTableToolbar({ table: t });
+    };
     const hide = () => setTableToolbar(null);
     window.addEventListener("table-toolbar-show", show);
     window.addEventListener("table-toolbar-hide", hide);
-    return () => { window.removeEventListener("table-toolbar-show", show); window.removeEventListener("table-toolbar-hide", hide); };
+    return () => {
+      window.removeEventListener("table-toolbar-show", show);
+      window.removeEventListener("table-toolbar-hide", hide);
+    };
   }, [editor]);
 
-  const btn: React.CSSProperties = { padding: "2px 8px", borderRadius: 5, border: "1px solid var(--border,#333)", background: "transparent", color: "inherit", cursor: "pointer", fontSize: 12 };
-  const run = (fn: (c: any) => any) => () => { if (editor) fn(editor.chain().focus()); };
-  const insertMath = () => {
-    const latex = window.prompt("LaTeX（行内）", "\\frac12");
-    if (latex && editor) editor.chain().focus().insertContent({ type: "inlineMath", attrs: { latex } }).run();
+  useImperativeHandle(
+    ref,
+    () => ({
+      getEditor: () => (editor && !editor.isDestroyed ? editor : null),
+      focus: () => {
+        if (editor && !editor.isDestroyed) editor.commands.focus();
+      },
+      getMarkdown: () =>
+        editor && !editor.isDestroyed
+          ? ((editor.storage as any).markdown.getMarkdown() as string)
+          : lastEmittedRef.current,
+      setContent: (md: string) => {
+        if (!editor || editor.isDestroyed) return;
+        lastEmittedRef.current = md;
+        editor.commands.setContent(md, { emitUpdate: false });
+      },
+      getCursor: () =>
+        editor && !editor.isDestroyed ? editor.state.selection.head : 0,
+      setCursor: (pos: number) => {
+        if (!editor || editor.isDestroyed) return;
+        const clamped = Math.max(0, Math.min(pos, editor.state.doc.content.size));
+        editor.commands.setTextSelection(clamped);
+      },
+      setSelection: (from: number, to: number) => {
+        if (!editor || editor.isDestroyed) return;
+        const max = editor.state.doc.content.size;
+        editor.commands.setTextSelection({
+          from: Math.max(0, Math.min(from, max)),
+          to: Math.max(0, Math.min(to, max)),
+        });
+      },
+      scrollIntoView: () => {
+        if (editor && !editor.isDestroyed) editor.commands.scrollIntoView();
+      },
+      getScrollTop: () => scrollerRef.current?.scrollTop ?? 0,
+      setScrollTop: (top: number) => {
+        if (scrollerRef.current) scrollerRef.current.scrollTop = top;
+      },
+      scrollToHeading: (text: string, occurrenceIndex = 0) => {
+        const root = editor && !editor.isDestroyed ? editor.view.dom : null;
+        if (!root) return;
+        const headings = Array.from(root.querySelectorAll("h1, h2, h3, h4, h5, h6"));
+        let seen = 0;
+        for (const h of headings) {
+          if ((h.textContent ?? "").trim() === text) {
+            if (seen === occurrenceIndex) {
+              h.scrollIntoView({ behavior: "smooth", block: "center" });
+              return;
+            }
+            seen++;
+          }
+        }
+        const fallback = headings.find((h) => (h.textContent ?? "").trim() === text);
+        fallback?.scrollIntoView({ behavior: "smooth", block: "center" });
+      },
+      setSearchHighlight: (query: string) => {
+        if (editor && !editor.isDestroyed) (editor.commands as any).setSearchHighlight?.(query);
+      },
+      clearSearchHighlight: () => {
+        if (editor && !editor.isDestroyed) (editor.commands as any).clearSearchHighlight?.();
+      },
+      setSearchHighlightCurrent: (mdFrom: number, mdTo: number) => {
+        if (editor && !editor.isDestroyed) {
+          (editor.commands as any).setSearchHighlightCurrent?.(mdFrom, mdTo);
+        }
+      },
+      cloneDomForPublish: () => {
+        if (!editor || editor.isDestroyed) return null;
+        return editor.view.dom.cloneNode(true) as HTMLElement;
+      },
+      cloneDomForExport: () => {
+        if (!editor || editor.isDestroyed) return null;
+        const dom = editor.view.dom;
+        const clone = dom.cloneNode(true) as HTMLElement;
+        const cs = getComputedStyle(dom);
+        const ctx = document.createElement("canvas").getContext("2d");
+        if (ctx) ctx.font = `${cs.fontSize} ${cs.fontFamily}`;
+        clone.querySelectorAll<HTMLElement>(".md-ruby[data-rt]").forEach((el) => {
+          const rt = (el.getAttribute("data-rt") ?? "").trim();
+          let t = el.textContent ?? "";
+          while (rt && t.endsWith(rt)) t = t.slice(0, t.length - rt.length);
+          el.textContent = t;
+          if (ctx) {
+            el.style.setProperty("--ruby-base-w", `${ctx.measureText(t).width.toFixed(2)}px`);
+            el.style.setProperty("--ruby-rt-w", `${(ctx.measureText(rt).width + 2).toFixed(2)}px`);
+          }
+        });
+        return clone;
+      },
+    }),
+    [editor],
+  );
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    if (!editable || !onContextMenu) return;
+    e.preventDefault();
+    onContextMenu({ x: e.clientX, y: e.clientY });
   };
-  const insertBlockMath = () => {
-    const latex = window.prompt("LaTeX（块级）", "E=mc^2");
-    if (latex && editor) editor.chain().focus().insertContent({ type: "blockMath", attrs: { latex } }).run();
-  };
+
   return (
-    <div ref={hostRef} style={{ height: "100%", display: "flex", flexDirection: "column" }}>
-      {showToolbar && (
-      <div style={{ display: "flex", gap: 4, padding: "6px 10px", borderBottom: "1px solid var(--border,#333)", flexWrap: "wrap" }}>
-        <button style={btn} onClick={run((c) => c.toggleBold().run())}><b>B</b></button>
-        <button style={btn} onClick={run((c) => c.toggleItalic().run())}><i>I</i></button>
-        <button style={btn} onClick={run((c) => c.toggleStrike().run())}><s>S</s></button>
-        <button style={btn} onClick={run((c) => c.toggleCode().run())}>code</button>
-        <button style={btn} onClick={run((c) => c.toggleHeading({ level: 1 }).run())}>H1</button>
-        <button style={btn} onClick={run((c) => c.toggleHeading({ level: 2 }).run())}>H2</button>
-        <button style={btn} onClick={run((c) => c.toggleHeading({ level: 3 }).run())}>H3</button>
-        <button style={btn} onClick={run((c) => c.toggleBulletList().run())}>• list</button>
-        <button style={btn} onClick={run((c) => c.toggleOrderedList().run())}>1. list</button>
-        <button style={btn} onClick={run((c) => c.toggleTaskList().run())}>☑ task</button>
-        <button style={btn} onClick={run((c) => c.toggleBlockquote().run())}>quote</button>
-        <button style={btn} onClick={run((c) => c.toggleCodeBlock().run())}>codeblock</button>
-        <button style={btn} onClick={run((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())}>table</button>
-        <button style={btn} onClick={insertMath}>$ math</button>
-        <button style={btn} onClick={insertBlockMath}>$$ block</button>
-        <button style={btn} onClick={run((c) => c.insertContent("{{Wavy|||波浪}}").run())}>wavy</button>
-        <button style={btn} onClick={run((c) => c.insertContent('{{Color|red|紅}}').run())}>color</button>
-        <button style={btn} onClick={run((c) => c.insertContent('{{Hilite|yellow|黃}}').run())}>hilite</button>
-        <button style={btn} onClick={run((c) => c.insertContent('{{Ruby|漢字|かんじ}}').run())}>ruby</button>
-      </div>
-      )}
-      <div className="tiptap-editor hide-ir-line-numbers" style={{ flex: 1, minHeight: 0, height: "auto", position: "relative" }}>
+    <div ref={hostRef} className="h-full flex flex-col min-h-0" onContextMenu={handleContextMenu}>
+      <div
+        ref={scrollerRef}
+        className="tiptap-editor hide-ir-line-numbers flex-1 min-h-0 relative"
+      >
         <EditorContent editor={editor} />
-        {tableToolbar && editor && (
+        {tableToolbar && editor && !editor.isDestroyed && (
           <TableFloatingToolbarComponent
             editor={editor}
             tableElement={tableToolbar.table}
             onClose={() => setTableToolbar(null)}
-            onContentChange={(md) => { editor.commands.setContent(md); }}
           />
         )}
       </div>
     </div>
   );
-}
+});
+
+export default WebEditor;

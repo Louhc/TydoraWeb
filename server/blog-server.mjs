@@ -20,6 +20,7 @@ const readCss = async (name) => {
 const ROOT = process.env.BLOG_ROOT || "/root/blog";
 const VAULT = path.join(ROOT, "vault");
 const STATIC = process.env.BLOG_STATIC || "/var/www/blog";
+const ASSETS = process.env.BLOG_ASSETS || path.join(STATIC, "assets");
 const TOKEN_FILE = path.join(ROOT, "token");
 const META = path.join(ROOT, "meta.json"); // 仅发布态：{ slug: { published, publishedAt } }
 const PORT = Number(process.env.BLOG_PORT || 3082);
@@ -32,6 +33,7 @@ const guestOf = (req) => String(req.headers["x-guest-id"] || "");
 
 await mkdir(VAULT, { recursive: true });
 await mkdir(STATIC, { recursive: true });
+await mkdir(ASSETS, { recursive: true });
 let TOKEN;
 try { TOKEN = (await readFile(TOKEN_FILE, "utf8")).trim(); }
 catch { TOKEN = crypto.randomBytes(24).toString("hex"); await writeFile(TOKEN_FILE, TOKEN + "\n"); }
@@ -53,6 +55,21 @@ const readBody = (req) => new Promise((resolve, reject) => {
   req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
   req.on("error", reject);
 });
+const readRawBody = (req, limit = 16 * 1024 * 1024) => new Promise((resolve, reject) => {
+  const chunks = [];
+  let len = 0;
+  req.on("data", (c) => { chunks.push(c); len += c.length; if (len > limit) { reject(new Error("too large")); req.destroy(); } });
+  req.on("end", () => resolve(Buffer.concat(chunks)));
+  req.on("error", reject);
+});
+const MIME_EXT = {
+  "image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg",
+  "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "image/avif": "avif",
+};
+const EXT_MIME = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+  gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", avif: "image/avif",
+};
 const auth = (req) => NO_AUTH || (req.headers["authorization"] || "") === `Bearer ${TOKEN}`;
 
 async function readDoc(slug) {
@@ -432,12 +449,34 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://x");
     const p = url.pathname;
+    if (req.method === "GET" && p.startsWith("/assets/")) {
+      const name = path.basename(decodeURIComponent(p.slice("/assets/".length)));
+      if (!name || name.includes("..")) return json(res, 400, { error: "bad asset" });
+      const data = await readFile(path.join(ASSETS, name)).catch(() => null);
+      if (!data) return json(res, 404, { error: "nf" });
+      const ext = path.extname(name).slice(1).toLowerCase();
+      res.writeHead(200, { "content-type": EXT_MIME[ext] || "application/octet-stream", "cache-control": "public, max-age=3600" });
+      return res.end(data);
+    }
     if (!p.startsWith("/api/")) return json(res, 404, { error: "nf" });
     if (!auth(req)) return json(res, 401, { error: "unauthorized" });
     const seg = p.slice("/api/".length).split("/").filter(Boolean);
     // slug 可含子路径：/api/notes/<slug...> → seg[1..] join
     const slugOf = (from) => decodeURIComponent(seg.slice(from).join("/"));
 
+    if (req.method === "POST" && seg[0] === "assets" && seg.length === 1) {
+      const ct = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+      const origName = decodeURIComponent(String(req.headers["x-filename"] || ""));
+      const extFromName = path.extname(origName).slice(1).toLowerCase();
+      const ext = MIME_EXT[ct] || (EXT_MIME[extFromName] ? extFromName : "");
+      if (!ext) return json(res, 400, { error: "unsupported image type" });
+      const buf = await readRawBody(req);
+      if (!buf.length) return json(res, 400, { error: "empty file" });
+      const stamp = new Date().toISOString().replace(/[^0-9]/g, "").slice(0, 14);
+      const filename = `img-${stamp}-${crypto.randomBytes(3).toString("hex")}.${ext}`;
+      await writeFile(path.join(ASSETS, filename), buf);
+      return json(res, 200, { ok: true, url: `/assets/${filename}`, name: filename });
+    }
     if (req.method === "GET" && seg[0] === "notes" && seg.length === 1) {
       const slugs = await walkVault(VAULT, "", []);
       const list = [];

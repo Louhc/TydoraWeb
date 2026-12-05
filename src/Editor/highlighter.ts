@@ -10,29 +10,10 @@
  * 模式」，用 useSyncExternalStore 订阅可以避免层层透传。
  */
 
-export interface HighlightColorOption {
-  id: string;
-  /** 写入 mark 的 CSS 颜色（background-color + data-color） */
-  color: string;
-  /** i18n key：editor.highlightColor.<id> */
-  labelKey: string;
-}
+import { HIGHLIGHT_COLORS, type PaletteColor } from "@shared/palette";
 
-/**
- * 6 种荧光笔颜色。
- *
- * 都是浅色底，配 theme.css 里的深墨色前景（`--highlight-ink`），
- * 这样在浅色和深色主题下都清晰 —— 若沿用主题前景色，深色主题下会变成
- * 浅字浅底。
- */
-export const HIGHLIGHT_COLORS: HighlightColorOption[] = [
-  { id: "yellow", color: "#ffe58f", labelKey: "editor.highlightColor.yellow" },
-  { id: "green", color: "#b7ebc6", labelKey: "editor.highlightColor.green" },
-  { id: "blue", color: "#b3ddff", labelKey: "editor.highlightColor.blue" },
-  { id: "pink", color: "#ffc9de", labelKey: "editor.highlightColor.pink" },
-  { id: "purple", color: "#dcc9ff", labelKey: "editor.highlightColor.purple" },
-  { id: "orange", color: "#ffd6a5", labelKey: "editor.highlightColor.orange" },
-];
+export type HighlightColorOption = PaletteColor;
+export { HIGHLIGHT_COLORS };
 
 export const DEFAULT_HIGHLIGHT_COLOR = HIGHLIGHT_COLORS[0].color;
 

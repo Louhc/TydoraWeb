@@ -1,21 +1,21 @@
-/* 網頁精簡版掛 useSmoothCaret（桌面同款自繪 .tydora-caret）✓，
-   故不再 override 原生 caret-color（theme.css 設透明 ✓ 由自繪光标接管 ✓）。
-   此檔保留作網頁版專屬样式掛點。 */
+/* 网页版专属样式挂点（标准 16px rem 基准，严守显示层不碰内容层约定） */
 
-/* Web 基础重置与编辑器/菜单默认变量（标准 16px rem 基准，移除桌面 global.css 窗口圆角与平台规则） */
 :root {
   --menu-item-padding-y: 4px;
   --menu-item-padding-x: 10px;
   --menu-item-line-height: 1.3;
   --menu-divider-margin-y: 2px;
-  --editor-paragraph-spacing: 0.5em;
-  --code-line-height: 1.5;
+  --editor-paragraph-spacing: 0.55em;
+  --code-line-height: 1.55;
 }
 
 html,
 body,
 #root {
   height: 100%;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 body {
@@ -25,62 +25,157 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* 網頁為純 WYSIWYG（非桌面 IR）： hide 行號（hide-ir-line-numbers class）與標題井號裝飾，
-   收回左槽。僅顯示層 CSS，不碰序列化 ✓。 */
+/* 居中 760px 写作画布：滚动条贴在主面板右缘，正文区自然居中 */
+.tiptap-editor .tiptap {
+  max-width: 760px;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 0.75rem 2rem 8rem;
+}
+
 .tiptap-editor .tiptap h1::after,
 .tiptap-editor .tiptap h2::after,
-.tiptap-editor .tiptap h3::after { display: none; }
-.tiptap-editor .tiptap { padding-left: 2rem; padding-right: 2rem; }
+.tiptap-editor .tiptap h3::after {
+  display: none;
+}
 
-/* 選中色与桌面同源（theme.css .tiptap-editor ::selection = accent-rgb 0.3）；
-   擴及全應用（源碼 textarea／側欄等），免瀏覽器原生藍底。僅顯示層。 */
-::selection { background: rgba(var(--accent-rgb, 137, 180, 250), 0.3); }
-/* 模式切換浮字：hover 才顯（tailwind 子集無 group-hover  utilities） */
-button:hover > .mode-tip { opacity: 1; }
+/* 选区高亮与主题强调色一致 */
+::selection {
+  background: rgba(var(--accent-rgb, 137, 180, 250), 0.28);
+}
 
-/* tailwind preflight 把 ul/ol list-style _reset_ 成 none（桌面無 tailwind 故無此問題）。
-   按桌面實測恢復：disc/decimal、3em 縮進、li margin 0、嵌套 circle/square/lower-alpha/lower-roman。
-   僅顯示層；taskList 由 theme.css 自管（none＋flex）不在此列。 */
-.tiptap-editor ul:not([data-type="taskList"]) { list-style: disc; padding-left: 3em; margin: 0; }
-.tiptap-editor ul:not([data-type="taskList"]) ul { list-style: circle; }
-.tiptap-editor ul:not([data-type="taskList"]) ul ul { list-style: square; }
-.tiptap-editor ol { list-style: decimal; padding-left: 3em; margin: 0; }
-.tiptap-editor ol ol { list-style: lower-alpha; }
-.tiptap-editor ol ol ol { list-style: lower-roman; }
-.tiptap-editor li { margin: 0; }
+/* 恢复 Tailwind preflight 清除的编辑器列表样式（仅显示层） */
+.tiptap-editor ul:not([data-type="taskList"]) {
+  list-style: disc;
+  padding-left: 2.25em;
+  margin: 0;
+}
+.tiptap-editor ul:not([data-type="taskList"]) ul {
+  list-style: circle;
+}
+.tiptap-editor ul:not([data-type="taskList"]) ul ul {
+  list-style: square;
+}
+.tiptap-editor ol {
+  list-style: decimal;
+  padding-left: 2.25em;
+  margin: 0;
+}
+.tiptap-editor ol ol {
+  list-style: lower-alpha;
+}
+.tiptap-editor ol ol ol {
+  list-style: lower-roman;
+}
+.tiptap-editor li {
+  margin: 0;
+}
 
-/* ── 侧栏拖动 / 收起（迁自桌面 App.tsx startSidebarPull ＋ Sidebar.tsx resize-handle）──
-   命中带 = 侧栏手柄 ＋ 编辑器一侧镜像热区；拖动跟手（resizing 断过渡），
-   松手低于收起阈值 = 推回收起；只点一下边界 = 收起/展开。仅显示层。 */
-.side-left.resizing, .side-right.resizing { transition: none !important; user-select: none; -webkit-user-select: none; }
-.side-left > *, .side-right > * { transition: opacity 0.18s ease; }
-/* 「推回去」临界反馈：宽度已压到最小宽度以下（松手即收起），内容淡出提示；手柄除外（用户正握着它拖） */
-.side-left.pushing-in > *:not(.side-handle), .side-right.pushing-in > *:not(.side-handle) { opacity: 0.15; }
+/* ── 侧栏拖动与收起手感 ── */
+.side-left.resizing,
+.side-right.resizing {
+  transition: none !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.side-left > *,
+.side-right > * {
+  transition: opacity 0.16s ease;
+}
+.side-left.pushing-in > *:not(.side-handle),
+.side-right.pushing-in > *:not(.side-handle) {
+  opacity: 0.15;
+}
 
-.side-handle { position: absolute; top: 0; height: 100%; width: 8px; cursor: col-resize; z-index: 10; background: transparent; }
-/* 左手柄 right:-4px：外侧 4px 被 overflow-hidden 裁掉，内侧 4px ＋ 编辑器侧 8px 热区 = 跨边界 12px 连续命中带 */
-.side-handle.left { right: -4px; }
-/* 右栏内侧（左边缘）无滚动条 → 手柄整体收进侧栏内 */
-.side-handle.right { left: 0; }
+.side-handle {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 10;
+  background: transparent;
+}
+.side-handle.left {
+  right: -4px;
+}
+.side-handle.right {
+  left: 0;
+}
 
-/* 边界提示线：常驻 ＋ 只切 opacity，才能渐入渐出；左栏贴右缘、右栏贴左缘 */
-.side-left::after, .side-right::after { content: ""; position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent, #f6d679); opacity: 0; pointer-events: none; transition: opacity 0.16s ease; z-index: 9; }
-.side-left::after { right: 0; }
-.side-right::after { left: 0; }
-.dash-shell:has(.edge-grab.left:hover) .side-left, .side-left:has(.side-handle:hover), .side-left.resizing { border-right-color: var(--accent, #f6d679); }
-.dash-shell:has(.edge-grab.right:hover) .side-right, .side-right:has(.side-handle:hover), .side-right.resizing { border-left-color: var(--accent, #f6d679); }
-.dash-shell:has(.edge-grab.left:hover) .side-left::after, .side-left:has(.side-handle:hover)::after, .side-left.resizing::after,
-.dash-shell:has(.edge-grab.right:hover) .side-right::after, .side-right:has(.side-handle:hover)::after, .side-right.resizing::after { opacity: 1; }
+/* 悬停/拖拽时渐显微弱强调指示线，常态下靠背景明度层次自然分区 */
+.side-left::after,
+.side-right::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+  z-index: 9;
+}
+.side-left::after {
+  right: 0;
+}
+.side-right::after {
+  left: 0;
+}
+.dash-shell:has(.edge-grab.left:hover) .side-left::after,
+.side-left:has(.side-handle:hover)::after,
+.side-left.resizing::after,
+.dash-shell:has(.edge-grab.right:hover) .side-right::after,
+.side-right:has(.side-handle:hover)::after,
+.side-right.resizing::after {
+  opacity: 0.7;
+}
 
-/* 编辑器一侧热区：展开态 grab（8px）、折叠态 reveal（6px）；z-8 低于 header/toolbar。
-   右缘不内缩：web 外层滚动容器不溢出（编辑器内滚），窗口右缘无滚动条可避。 */
-.edge-grab { position: absolute; top: 0; bottom: 0; width: 8px; z-index: 8; cursor: col-resize; }
-.edge-grab.left { left: 0; }
-.edge-grab.right { right: 0; }
-.edge-reveal { position: absolute; top: 0; bottom: 0; width: 6px; z-index: 8; cursor: col-resize; }
-.edge-reveal.left { left: 0; }
-.edge-reveal.right { right: 0; }
-.edge-reveal::after { content: ""; position: absolute; top: 0; bottom: 0; width: 2px; background: transparent; transition: background 0.15s ease; pointer-events: none; }
-.edge-reveal.left::after { left: 0; }
-.edge-reveal.right::after { right: 0; }
-.edge-reveal:hover::after { background: var(--accent, #f6d679); }
+.edge-grab {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  z-index: 8;
+  cursor: col-resize;
+}
+.edge-grab.left {
+  left: 0;
+}
+.edge-grab.right {
+  right: 0;
+}
+.edge-reveal {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  z-index: 8;
+  cursor: col-resize;
+}
+.edge-reveal.left {
+  left: 0;
+}
+.edge-reveal.right {
+  right: 0;
+}
+.edge-reveal::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  transition: background 0.15s ease;
+  pointer-events: none;
+}
+.edge-reveal.left::after {
+  left: 0;
+}
+.edge-reveal.right::after {
+  right: 0;
+}
+.edge-reveal:hover::after {
+  background: var(--accent);
+}

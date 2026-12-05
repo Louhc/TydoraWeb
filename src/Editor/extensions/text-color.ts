@@ -147,26 +147,7 @@ export const TextColor = Mark.create({
 
 export default TextColor;
 
-export interface TextColorOption {
-  id: string;
-  /** 写入 mark 的 CSS 颜色（color + data-color） */
-  color: string;
-  /** i18n key：editor.textColor.<id> */
-  labelKey: string;
-}
+import { TEXT_COLORS, type PaletteColor } from "@shared/palette";
 
-/**
- * 文字颜色调色板。
- *
- * 刻意取**中间调**的饱和色：文字颜色要压在主题背景上，浅色主题下太浅看不见、
- * 深色主题下太深看不见，中间调是两边都能读的折中。
- * （高亮底色用浅色 + 深墨前景是另一套逻辑，见 Editor/highlighter.ts。）
- */
-export const TEXT_COLORS: TextColorOption[] = [
-  { id: "red", color: "#e03131", labelKey: "editor.textColor.red" },
-  { id: "orange", color: "#e8590c", labelKey: "editor.textColor.orange" },
-  { id: "green", color: "#2f9e44", labelKey: "editor.textColor.green" },
-  { id: "blue", color: "#1c7ed6", labelKey: "editor.textColor.blue" },
-  { id: "violet", color: "#7048e8", labelKey: "editor.textColor.violet" },
-  { id: "pink", color: "#d6336c", labelKey: "editor.textColor.pink" },
-];
+export type TextColorOption = PaletteColor;
+export { TEXT_COLORS };

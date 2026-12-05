@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import Dashboard from "./dashboard";
-import { CODE_THEME_VARS } from "./web-editor";
+import { applyThemeToDocument, loadStoredTheme } from "./state/useTheme";
 import "./tw-input.css";
 import "@/themes.css";
 import "@/Editor/theme.css";
@@ -11,9 +11,7 @@ import "@/tags/TagAutocomplete.css";
 import "katex/dist/katex.min.css";
 import "./web.css";
 
-// 本机黑黄主题（themes.css [data-theme="black-yellow"]）✓
-document.documentElement.dataset.theme = "black-yellow";
-document.documentElement.style.colorScheme = "dark";
-for (const [k, v] of Object.entries(CODE_THEME_VARS)) document.documentElement.style.setProperty(k, v);
+// 首帧同步套用持久化的主题（默认黑黄）
+applyThemeToDocument(loadStoredTheme());
 
 createRoot(document.getElementById("root")!).render(<Dashboard />);
