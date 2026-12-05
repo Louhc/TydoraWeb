@@ -1,0 +1,18 @@
+const ts = await (await fetch("http://127.0.0.1:9222/json/list")).json();
+const pages = ts.filter((t) => t.type === "page");
+const p = pages.find((t) => t.url.includes("/dev/edit/")) || pages.find((t) => t.url.startsWith("about:blank")) || pages[pages.length - 1];
+const ws = new WebSocket(p.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pending = new Map();
+ws.addEventListener("message", (d) => { const m = JSON.parse(d.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } });
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (e) => (await send("Runtime.evaluate", { expression: e, returnByValue: true, awaitPromise: true })).result?.result?.value;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await send("Page.enable");
+await send("Network.enable"); await send("Network.setCacheDisabled", { cacheDisabled: true });
+await send("Page.navigate", { url: "http://120.77.70.138:3081/dev/edit/?cb=" + Date.now() });
+await sleep(7000);
+console.log("in-page-fetch", await ev(`fetch("/dev/api/notes", { headers: { "content-type": "application/json", authorization: "Bearer dev-no-auth", "x-guest-id": "probe" } }).then(async r => JSON.stringify({ status: r.status, body: (await r.text()).slice(0, 200) })).catch(e => "ERR " + e.message)`));
+console.log("rows", await ev(`[...document.querySelectorAll("aside button")].filter(b => b.className.includes("text-left")).length`));
+console.log("toast", await ev(`[...document.querySelectorAll("div.fixed")].map(d => d.textContent).join("|").slice(0, 200)`));
+process.exit(0);

@@ -1,0 +1,15 @@
+const ts = await (await fetch("http://127.0.0.1:9222/json/list")).json();
+const p = ts.find((t) => t.type === "page");
+const ws = new WebSocket(p.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pending = new Map();
+ws.addEventListener("message", (d) => { const m = JSON.parse(d.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } });
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (e) => (await send("Runtime.evaluate", { expression: e, returnByValue: true })).result?.result?.value;
+await send("Page.enable");
+await send("Network.enable"); await send("Network.setCacheDisabled", { cacheDisabled: true });
+await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+await send("Page.navigate", { url: "http://120.77.70.138:3081/dev/" + encodeURIComponent("格式总览") + ".html?cb=" + Date.now() });
+await new Promise((r) => setTimeout(r, 6000));
+console.log(await ev(`(() => { const a = document.querySelector("main aside"); let rule = null; for (const sh of document.styleSheets) { try { for (const r of sh.cssRules) { if (r.cssRules) for (const rr of r.cssRules) if (rr.selectorText && rr.selectorText.includes("xl")) rule = rr.cssText.slice(0, 80); } } catch (e) {} } return JSON.stringify({ mq: matchMedia("(min-width:1280px)").matches, cls: a && a.className, display: a && getComputedStyle(a).display, rule, innerW: innerWidth }); })()`));
+process.exit(0);

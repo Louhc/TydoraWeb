@@ -1,0 +1,15 @@
+const ts = await (await fetch("http://127.0.0.1:9222/json/list")).json();
+const p = ts.find((t) => t.type === "page");
+const ws = new WebSocket(p.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pending = new Map();
+ws.addEventListener("message", (d) => { const m = JSON.parse(d.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } });
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (e) => (await send("Runtime.evaluate", { expression: e, returnByValue: true })).result?.result?.value;
+await send("Page.enable");
+await send("Network.enable"); await send("Network.setCacheDisabled", { cacheDisabled: true });
+await send("Page.navigate", { url: "http://120.77.70.138:3081/dev/" + encodeURIComponent("格式总览") + ".html?cb=" + Date.now() });
+await new Promise((r) => setTimeout(r, 4000));
+console.log("page-inner", await ev(`(() => { const c = document.querySelector(".tydora-blog-content"); return JSON.stringify({ inner: c.innerHTML.length, tail: c.innerHTML.slice(-200), imgs: c.querySelectorAll("img").length, ps: c.querySelectorAll("p").length, bodyChildren: document.body.children.length, afterContent: c.nextElementSibling && c.nextElementSibling.tagName }); })()`));
+console.log("export-page", await ev(`(() => { const e = document.querySelector(".export-page"); return JSON.stringify({ inner: e.innerHTML.length, kids: e.children.length, kid0: e.children[0] && e.children[0].className, kid0inner: e.children[0] && e.children[0].innerHTML.length }); })()`));
+process.exit(0);

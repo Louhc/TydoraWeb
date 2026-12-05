@@ -1,0 +1,17 @@
+import { writeFileSync } from "node:fs";
+const ts = await (await fetch("http://127.0.0.1:9222/json/list")).json();
+const p = ts.find((t) => t.type === "page");
+const ws = new WebSocket(p.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pending = new Map();
+ws.addEventListener("message", (d) => { const m = JSON.parse(d.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } });
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await send("Page.enable");
+await send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 700, deviceScaleFactor: 1, mobile: false });
+await send("Page.navigate", { url: "http://120.77.70.138:3081/dev/?cb=" + Date.now() });
+await sleep(2500);
+const shot = await send("Page.captureScreenshot", { format: "png" });
+writeFileSync(process.env.TEMP + "\\tydora-web-demo\\dev-index.png", Buffer.from(shot.result.data, "base64"));
+console.log("shot ok");
+process.exit(0);

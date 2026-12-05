@@ -1,0 +1,17 @@
+const html = await (await fetch("http://120.77.70.138:3081/dev/" + encodeURIComponent("格式总览") + ".html?cb=" + Date.now())).text();
+const m = html.match(/<div class="tydora-blog-content">([\s\S]*?)<\/div>\s*<footer/);
+console.log("content-len", m ? m[1].length : -1);
+console.log("head", m ? m[1].slice(0, 300) : html.slice(html.indexOf("tydora-blog-content"), html.indexOf("tydora-blog-content") + 300));
+const ts = await (await fetch("http://127.0.0.1:9222/json/list")).json();
+const p = ts.find((t) => t.type === "page");
+const ws = new WebSocket(p.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pending = new Map();
+ws.addEventListener("message", (d) => { const mm = JSON.parse(d.data); if (mm.id && pending.has(mm.id)) { pending.get(mm.id)(mm); pending.delete(mm.id); } });
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (e) => (await send("Runtime.evaluate", { expression: e, returnByValue: true })).result?.result?.value;
+await send("Page.enable");
+await send("Page.navigate", { url: "http://120.77.70.138:3081/dev/" + encodeURIComponent("格式总览") + ".html?cb=" + Date.now() });
+await new Promise((r) => setTimeout(r, 3500));
+console.log("dom", await ev(`(() => { const c = document.querySelector(".tydora-blog-content"); const p = c && c.querySelector("p,h1,h2"); const cs = p && getComputedStyle(p); const r = p && p.getBoundingClientRect(); return JSON.stringify({ children: c && c.children.length, inner: c && c.innerHTML.length, firstTag: p && p.tagName, display: cs && cs.display, color: cs && cs.color, fontSize: cs && cs.fontSize, rect: r && { w: r.width, h: r.height, top: r.top }, contentCS: c && getComputedStyle(c).display }); })()`));
+process.exit(0);

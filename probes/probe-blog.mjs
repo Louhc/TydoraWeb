@@ -1,0 +1,18 @@
+const mk = await (await fetch("http://127.0.0.1:9222/json/new?about:blank", { method: "PUT" })).json();
+const ws = new WebSocket(mk.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pending = new Map();
+ws.addEventListener("message", (d) => { const m = JSON.parse(d.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } });
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (e) => (await send("Runtime.evaluate", { expression: e, returnByValue: true })).result?.result?.value;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await send("Page.enable"); await send("Runtime.enable");
+await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+await send("Page.navigate", { url: "http://120.77.70.138:3081/dev/" + encodeURIComponent("格式总览") + ".html?cb=" + Date.now() });
+await sleep(5000);
+console.log("gap", await ev(`(() => { const h = document.querySelector("article header"); const body = document.querySelector(".tydora-blog-content"); const hb = h.getBoundingClientRect().bottom; const bt = body.getBoundingClientRect().top; const first = body.firstElementChild; return JSON.stringify({ headerBottom: hb, bodyTop: bt, gap: bt - hb, firstTag: first?.tagName, firstMt: first ? getComputedStyle(first).marginTop : null }); })()`));
+const shot = await send("Page.captureScreenshot", { format: "png" });
+const { writeFileSync } = await import("node:fs");
+writeFileSync(process.env.TEMP + "\\tydora-web-demo\\dev-blog-gap.png", Buffer.from(shot.result.data, "base64"));
+await fetch("http://127.0.0.1:9222/json/close/" + mk.id);
+process.exit(0);

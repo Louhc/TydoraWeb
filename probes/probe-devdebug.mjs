@@ -1,0 +1,18 @@
+const ts = await (await fetch("http://127.0.0.1:9222/json/list")).json();
+const p = ts.find((t) => t.type === "page");
+const ws = new WebSocket(p.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pending = new Map();
+ws.addEventListener("message", (d) => { const m = JSON.parse(d.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } });
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (e) => (await send("Runtime.evaluate", { expression: e, returnByValue: true })).result?.result?.value;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await send("Page.enable");
+await send("Network.enable");
+await send("Network.setCacheDisabled", { cacheDisabled: true });
+await send("Page.navigate", { url: "http://120.77.70.138:3081/dev/edit/?cb=" + Date.now() });
+await sleep(8000);
+console.log("dom", await ev(`JSON.stringify({ href: location.href, asides: document.querySelectorAll("aside").length, rows: [...document.querySelectorAll("aside button")].filter(b => b.className.includes("text-left")).length, pm: !!document.querySelector(".ProseMirror"), root: !!document.querySelector(".h-screen"), bodyHead: document.body.textContent.slice(0, 80) })`));
+const bj = await (await fetch("http://120.77.70.138:3081/dev/edit/bundle.js?cb=" + Date.now())).text();
+console.log("bundle-has-readonly", bj.includes("只读展示篇"), "bundle-has-guest", bj.includes("x-guest-id"), "len", bj.length);
+process.exit(0);

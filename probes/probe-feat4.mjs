@@ -1,0 +1,35 @@
+const mk = await (await fetch("http://127.0.0.1:9222/json/new?about:blank", { method: "PUT" })).json();
+const ws = new WebSocket(mk.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pending = new Map(); const errs = [];
+ws.addEventListener("message", (d) => { const m = JSON.parse(d.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } if (m.method === "Runtime.exceptionThrown") errs.push(m.params.exceptionDetails?.exception?.description?.slice(0, 160)); });
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (e) => (await send("Runtime.evaluate", { expression: e, returnByValue: true, awaitPromise: true })).result?.result?.value;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await send("Page.enable"); await send("Runtime.enable");
+await send("Page.navigate", { url: "http://120.77.70.138:3081/dev/edit/?cb=" + Date.now() });
+await sleep(9000);
+const guest = await ev(`localStorage.getItem("tydora-dev-guest")`);
+await ev(`fetch("/dev/api/notes/probe-feat4", { method: "PUT", headers: { "content-type": "application/json", "x-guest-id": ${JSON.stringify(guest)} }, body: JSON.stringify({ title: "probe-feat4", md: "# 补全探针\n\n" }) }).then(r => r.status)`);
+await sleep(800);
+await send("Page.navigate", { url: "http://120.77.70.138:3081/dev/edit/?cb=" + Date.now() });
+await sleep(8000);
+await ev(`[...document.querySelectorAll("aside button")].find(x => x.textContent.includes("probe-feat4"))?.click()`);
+await sleep(2000);
+// place caret at end of a paragraph then type [[
+await ev(`(() => { const ed = document.querySelector(".ProseMirror").editor; ed.commands.focus("end"); })()`);
+await sleep(400);
+await send("Input.insertText", { text: "[[日语" });
+await sleep(900);
+console.log("active-title", await ev(`document.querySelector("header input")?.value`));
+console.log("md-after-type", await ev(`document.querySelector(".ProseMirror").editor.storage.markdown.getMarkdown()`));
+console.log("wiki-ac", await ev(`!!document.querySelector(".wiki-autocomplete")`));
+console.log("wiki-ac-items", await ev(`document.querySelectorAll(".wiki-autocomplete-item, .wiki-autocomplete [class*=item]").length`));
+// select first suggestion via click
+await ev(`document.querySelector(".wiki-autocomplete-item, .wiki-autocomplete [class*=item]")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))`);
+await sleep(900);
+console.log("after-select", await ev(`document.querySelector(".ProseMirror").editor.storage.markdown.getMarkdown().includes("[[日语与排版示例]]")`));
+console.log("errs", JSON.stringify(errs.slice(0, 3)));
+await ev(`fetch("/dev/api/notes/probe-feat4", { method: "DELETE", headers: { "x-guest-id": ${JSON.stringify(guest)} } }).then(r => r.status)`);
+await fetch("http://127.0.0.1:9222/json/close/" + mk.id);
+process.exit(0);

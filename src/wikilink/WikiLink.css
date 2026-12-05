@@ -1,0 +1,67 @@
+/* 链接样式 - 类似行内代码的高亮效果 */
+.wiki-link {
+  color: var(--accent);
+  text-decoration: none;
+  cursor: pointer;
+  background: rgba(var(--accent-rgb, 137, 180, 250), 0.15);
+  padding: 1px 4px;
+  border-radius: 3px;
+  transition: all 0.15s ease;
+}
+
+.wiki-link:hover {
+  background: rgba(var(--accent-rgb, 137, 180, 250), 0.25);
+}
+
+/* 占位链接（目标笔记不存在） */
+.wiki-link[data-exists="false"] {
+  color: var(--text-secondary);
+  background: transparent;
+  opacity: 0.6;
+}
+
+/* 嵌入内容（引用块样式） */
+.wiki-embed {
+  border-left: 4px solid var(--accent);
+  padding: 8px 16px;
+  margin: 12px 0;
+  background: rgba(var(--accent-rgb, 137, 180, 250), 0.05);
+  border-radius: 0 6px 6px 0;
+}
+
+.wiki-embed-content {
+  color: var(--text-primary);
+  font-style: normal;
+}
+
+.wiki-embed-source {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+/* Wiki 链接样式 */
+.tiptap-editor .wiki-link,
+.tiptap-editor .wiki-link-pending,
+a.wiki-link,
+span.wiki-link-pending {
+  color: var(--accent) !important;
+  background: rgba(var(--accent-rgb, 137, 180, 250), 0.15) !important;
+  padding: 1px 4px !important;
+  border-radius: 3px !important;
+  cursor: pointer !important;
+  text-decoration: none !important;
+  border: none !important;
+  font-family: inherit !important;
+  font-size: inherit !important;
+}
+
+.tiptap-editor .wiki-link[data-exists="false"],
+.tiptap-editor .wiki-link-pending[data-exists="false"],
+a.wiki-link[data-exists="false"],
+span.wiki-link-pending[data-exists="false"] {
+  color: var(--text-secondary) !important;
+  background: transparent !important;
+  opacity: 0.6;
+}

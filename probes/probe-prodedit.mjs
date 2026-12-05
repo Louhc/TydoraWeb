@@ -1,0 +1,16 @@
+const mk = await (await fetch("http://127.0.0.1:9222/json/new?about:blank", { method: "PUT" })).json();
+const ws = new WebSocket(mk.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pending = new Map();
+ws.addEventListener("message", (d) => { const m = JSON.parse(d.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } });
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (e) => (await send("Runtime.evaluate", { expression: e, returnByValue: true })).result?.result?.value;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+await send("Page.enable");
+await send("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem("tydora-blog-token","4354e6aca8fe744a2849239079f8ab0476748e016ba95b2f");` });
+await send("Network.enable"); await send("Network.setCacheDisabled", { cacheDisabled: true });
+await send("Page.navigate", { url: "http://120.77.70.138:3081/edit/?cb=" + Date.now() });
+await sleep(10000);
+console.log("prod-edit", await ev(`JSON.stringify({ rows: [...document.querySelectorAll("aside button")].filter(b => b.className.includes("text-left")).length, devBadge: document.body.textContent.includes("DEV"), tree: !!document.querySelector("aside") })`));
+await fetch("http://127.0.0.1:9222/json/close/" + mk.id);
+process.exit(0);

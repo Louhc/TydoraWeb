@@ -1,0 +1,11 @@
+const ts = await (await fetch("http://127.0.0.1:9223/json/list")).json();
+const p = ts.find((t) => t.type === "page" && t.url.includes("1420")) || ts.find((t) => t.type === "page");
+const ws = new WebSocket(p.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pending = new Map();
+ws.addEventListener("message", (d) => { const m = JSON.parse(d.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } });
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (e) => (await send("Runtime.evaluate", { expression: e, returnByValue: true })).result?.result?.value;
+await send("Runtime.enable");
+console.log(await ev(`(() => { const sc = document.querySelector(".tiptap-editor"); const ul = document.querySelector(".tiptap ul:not([data-type=taskList])"); const li = ul && ul.querySelector("li"); const ul2 = ul && ul.querySelector("ul"); const ol = document.querySelector(".tiptap ol"); const h2 = document.querySelector(".tiptap h2"); const g = (el) => el && getComputedStyle(el); return JSON.stringify({ scrollerClass: sc && sc.className, ul: ul && { ls: g(ul).listStyleType, pl: g(ul).paddingLeft, m: g(ul).margin }, li: li && { ls: g(li).listStyleType, m: g(li).margin, display: g(li).display }, ul2: ul2 && g(ul2).listStyleType, ol: ol && { ls: g(ol).listStyleType, pl: g(ol).paddingLeft }, h2: h2 && { bb: g(h2).borderBottomWidth, fs: g(h2).fontSize, fw: g(h2).fontWeight, m: g(h2).margin } }); })()`));
+process.exit(0);

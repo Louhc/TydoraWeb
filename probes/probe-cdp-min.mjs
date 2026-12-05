@@ -1,0 +1,15 @@
+const ts = await (await fetch("http://127.0.0.1:9222/json/list")).json();
+const pages = ts.filter((t) => t.type === "page");
+console.log("pages", pages.map((p) => p.url.slice(0, 60)));
+const target = pages.find((p) => p.url.startsWith("about:blank")) || pages[pages.length - 1];
+console.log("using", target.url.slice(0, 60));
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+const opened = await Promise.race([new Promise((r) => ws.addEventListener("open", () => r("open"), { once: true })), new Promise((r) => setTimeout(() => r("timeout"), 8000))]);
+console.log("ws", opened);
+if (opened !== "open") process.exit(1);
+let id = 0; const pending = new Map();
+ws.addEventListener("message", (d) => { const m = JSON.parse(d.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } });
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const t = await Promise.race([send("Runtime.evaluate", { expression: "1+1", returnByValue: true }), new Promise((r) => setTimeout(() => r("eval-timeout"), 8000))]);
+console.log("eval", JSON.stringify(t).slice(0, 120));
+process.exit(0);

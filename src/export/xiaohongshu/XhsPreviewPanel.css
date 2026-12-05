@@ -1,0 +1,619 @@
+/* 小红书图文卡片预览（右侧栏，可拖拽调宽；导出时全屏显示） */
+.xhs-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  /* 占满父容器高度并**允许收缩** ✓：否则卡片列表撑高面板，底部按钮被挤出窗口 ✗ */
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  min-width: 0;
+  flex-shrink: 0;
+  background: var(--bg-secondary);
+  border-left: 1px solid var(--border);
+  color: var(--text-primary);
+  font-family: var(--font-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+}
+/* 全屏模式：铺满整个窗口 */
+.xhs-panel.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  border-left: none;
+}
+/* 侧栏左侧拖拽把手 */
+.xhs-resize-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 5px;
+  height: 100%;
+  cursor: col-resize;
+  z-index: 5;
+}
+.xhs-panel.resizing {
+  user-select: none;
+}
+.xhs-panel.resizing .xhs-resize-handle {
+  background: var(--accent);
+  opacity: 0.3;
+}
+
+.xhs-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 6px;
+  flex-shrink: 0;
+}
+.xhs-panel-title {
+  font-weight: 700;
+  font-size: 14px;
+}
+.xhs-panel-icon {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+/* 标题栏全屏/还原按钮 */
+.xhs-fullscreen-btn {
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: color 0.12s, background 0.12s;
+}
+.xhs-fullscreen-btn:hover {
+  color: var(--accent);
+  background: var(--bg-hover, rgba(0, 0, 0, 0.06));
+}
+
+/* 标题栏关闭按钮：始终可点，全屏时同样可用 ✓ */
+.xhs-header-close {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.xhs-header-close:hover {
+  color: var(--danger);
+  background: var(--bg-hover, rgba(0, 0, 0, 0.06));
+}
+/* 关闭按钮；在状态栏中作为内联按钮使用 */
+.xhs-close {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.12s, background 0.12s, border-color 0.12s;
+}
+.xhs-close:hover:not(:disabled) {
+  color: var(--danger);
+  background: var(--bg-surface);
+  border-color: var(--danger);
+}
+.xhs-close:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.xhs-toolbar {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 2px 12px 6px;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  flex-shrink: 0;
+}
+.xhs-toolbar-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.xhs-select {
+  background: var(--bg-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  padding: 5px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.xhs-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.xhs-segmented {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.xhs-segmented button {
+  background: var(--bg-primary);
+  border: none;
+  color: var(--text-secondary);
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+.xhs-segmented button + button {
+  border-left: 1px solid var(--border);
+}
+.xhs-segmented button.active {
+  background: var(--accent);
+  color: var(--bg-primary);
+}
+.xhs-segmented button:hover:not(:disabled):not(.active) {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+.xhs-segmented button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.xhs-check {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  color: var(--text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.xhs-check input {
+  cursor: pointer;
+}
+
+.xhs-status {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.xhs-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.xhs-status .xhs-status-close {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  opacity: 0.8;
+}
+.xhs-status .xhs-status-close:hover:not(:disabled) {
+  color: var(--accent);
+  background: transparent;
+  border-color: transparent;
+  opacity: 1;
+}
+.xhs-status-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.xhs-status-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.xhs-help-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  opacity: 0.8;
+  cursor: pointer;
+}
+.xhs-help-btn:hover {
+  color: var(--accent);
+  opacity: 1;
+}
+.xhs-status-hint {
+  color: var(--accent);
+}
+.xhs-status-building {
+  color: var(--text-secondary);
+}
+.xhs-status-error {
+  color: var(--danger);
+}
+
+.xhs-cards {
+  flex: 1;
+  /* ⚠️ 必须显式写 min-height: 0 ✓：flex 子项默认 min-height: auto，
+     内容再高也不会缩小 ✗ → 面板被撑出窗口、卡片滚不动（用户实测 ✓） */
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 18px 28px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+/* 全屏预览：卡片网格多行排列；一行放不下的卡片自动换行，超出时纵向滚动 */
+.xhs-panel.fullscreen .xhs-cards {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  /* 整行水平居中；卡片之间的间距由 gap(18px) 控制，保持紧凑 */
+  justify-content: center;
+  /* 多行时垂直整体居中；溢出时回退为从顶部排列，避免首行被裁切导致滚动不到 */
+  align-content: safe center;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 14px 20px;
+}
+
+.xhs-card-item {
+  position: relative;
+  border: none;
+  background: none;
+  padding: 0;
+  /* 悬停时鼠标变为加号 */
+  cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><path d='M12 5v14M5 12h14' stroke='%23ffffff' stroke-width='3.5' stroke-linecap='round'/><path d='M12 5v14M5 12h14' stroke='%23222222' stroke-width='1.8' stroke-linecap='round'/></svg>")
+      12 12,
+    zoom-in;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+  flex-shrink: 0;
+}
+/* 卡片 DOM 宿主：实际宽高由 JS 按缩放比例设置 */
+.xhs-card-dom-host {
+  position: relative;
+  display: block;
+  overflow: hidden;
+}
+/* 卡片内图片：可点击选中、可拖拽移动 */
+.xhs-card-dom-host img[data-xhs-img-hash] {
+  cursor: grab;
+  -webkit-user-drag: none;
+  user-select: none;
+  transition: filter 0.12s ease;
+}
+.xhs-card-dom-host img[data-xhs-img-hash]:hover {
+  filter: brightness(1.02);
+}
+.xhs-card-dom-host img.xhs-img-selected {
+  outline: 2px solid var(--accent, #4f8cff);
+  outline-offset: 2px;
+  border-radius: 4px;
+  box-shadow: 0 0 0 4px rgba(79, 140, 255, 0.25);
+}
+.xhs-card-dom-host img.xhs-img-dragging {
+  cursor: grabbing;
+  opacity: 0.92;
+}
+.xhs-card-view {
+  position: absolute;
+  top: 8px;
+  right: 46px;
+  height: 30px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 15px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  /* 卡片宿主（.xhs-card-dom-host）在 DOM 中位于按钮之后，同为定位元素会盖住按钮；
+     显式提升层级，让 hover 时按钮可见、可点击（拖拽中图片 z-index:20 仍会暂时盖住它） */
+  z-index: 10;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+.xhs-card-download {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  z-index: 10;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+.xhs-card-item:hover .xhs-card-download,
+.xhs-card-item:hover .xhs-card-view {
+  opacity: 1;
+}
+.xhs-card-download:hover,
+.xhs-card-view:hover {
+  background: rgba(0, 0, 0, 0.78);
+}
+
+.xhs-action-btn {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-primary);
+  padding: 6px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.xhs-action-btn:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--bg-primary);
+  border-color: var(--accent);
+}
+.xhs-action-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.xhs-action-primary {
+  background: var(--accent);
+  color: var(--bg-primary);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.xhs-action-primary:hover:not(:disabled) {
+  opacity: 0.88;
+}
+.xhs-action-error {
+  color: var(--danger);
+  font-size: 12px;
+  width: 100%;
+}
+.xhs-action-ok {
+  color: var(--accent);
+  font-size: 12px;
+  width: 100%;
+}
+
+/* 放大查看：覆盖整个窗口 */
+.xhs-zoom-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  background: rgba(0, 0, 0, 0.6);
+  overflow: auto;
+}
+/* 左右切换按钮：固定在遮罩两侧垂直居中 */
+.xhs-zoom-nav {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1310;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+.xhs-zoom-nav:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.78);
+}
+.xhs-zoom-nav:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+.xhs-zoom-prev {
+  left: 16px;
+}
+.xhs-zoom-next {
+  right: 16px;
+}
+/* 舞台容器：铺满遮罩，让卡片始终保持在中央 */
+.xhs-zoom-body {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.xhs-zoom-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* 放大舞台内的卡片宿主：整卡等比缩放（尺寸由 JS 设置） */
+.xhs-zoom-dom {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.5);
+}
+/* 关闭按钮固定在舞台右上角 */
+.xhs-zoom-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 15px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease;
+}
+.xhs-zoom-close:hover {
+  background: rgba(0, 0, 0, 0.78);
+}
+/* 页码固定在舞台底部居中 */
+.xhs-zoom-page {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.6;
+  font-family: var(--font-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+}
+
+/* ── 使用说明弹窗 ── */
+.xhs-help-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+}
+.xhs-help-body {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 460px;
+  max-height: 100%;
+  border-radius: 12px;
+  background: var(--bg-secondary, #ffffff);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 44px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+.xhs-help-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.xhs-help-title {
+  font-weight: 700;
+  font-size: 14px;
+}
+.xhs-help-close {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+}
+.xhs-help-close:hover {
+  background: var(--bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--danger);
+}
+.xhs-help-content {
+  padding: 14px 16px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-primary);
+}
+.xhs-help-content p {
+  margin: 0 0 10px;
+}
+.xhs-help-content h4 {
+  margin: 12px 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.xhs-help-content ul {
+  margin: 0 0 4px;
+  padding-left: 18px;
+}
+.xhs-help-content li {
+  margin-bottom: 4px;
+}
+.xhs-help-example {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-code, rgba(0, 0, 0, 0.05));
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono, ui-monospace, "Cascadia Code", Consolas, monospace);
+  color: var(--text-primary);
+}
+.xhs-help-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+}
+

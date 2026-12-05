@@ -1,0 +1,51 @@
+const mk = await (await fetch("http://127.0.0.1:9222/json/new?about:blank", { method: "PUT" })).json();
+const ws = new WebSocket(mk.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pending = new Map(); const errs = [];
+ws.addEventListener("message", (d) => {
+  const m = JSON.parse(d.data);
+  if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
+  if (m.method === "Runtime.exceptionThrown") errs.push(m.params.exceptionDetails?.exception?.description?.slice(0, 200));
+});
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (e) => (await send("Runtime.evaluate", { expression: e, returnByValue: true, awaitPromise: true })).result?.result?.value;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const key = (k, code, vk, mod = 0) => send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, modifiers: mod });
+const keyup = (k, code, vk, mod = 0) => send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers: mod });
+await send("Page.enable"); await send("Runtime.enable");
+await send("Network.enable"); await send("Network.setCacheDisabled", { cacheDisabled: true });
+await send("Page.navigate", { url: "http://120.77.70.138:3081/dev/edit/?cb=" + Date.now() });
+await sleep(9000);
+const guest = await ev(`localStorage.getItem("tydora-dev-guest")`);
+const md = "# 查找探针\n\nalpha beta alpha\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n";
+await ev(`fetch("/dev/api/notes/probe-feat2", { method: "PUT", headers: { "content-type": "application/json", "x-guest-id": ${JSON.stringify(guest)} }, body: JSON.stringify({ title: "probe-feat2", md: ${JSON.stringify(md)} }) }).then(r => r.status)`);
+await sleep(800);
+await send("Page.navigate", { url: "http://120.77.70.138:3081/dev/edit/?cb=" + Date.now() });
+await sleep(8000);
+await ev(`[...document.querySelectorAll("aside button")].find(x => x.textContent.includes("probe-feat2"))?.click()`);
+await sleep(2000);
+console.log("errs-after-open", JSON.stringify(errs.slice(0, 2)));
+console.log("pm-alive", await ev(`!!document.querySelector(".ProseMirror")`));
+// table toolbar: real mouse click on a td
+const tdBox = await ev(`(() => { const r = document.querySelector(".tiptap-editor td").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+await send("Input.dispatchMouseEvent", { type: "mousePressed", x: tdBox.x, y: tdBox.y, button: "left", buttons: 1, clickCount: 1 });
+await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: tdBox.x, y: tdBox.y, button: "left", buttons: 0, clickCount: 1 });
+await sleep(900);
+console.log("table-toolbar", await ev(`!!document.querySelector(".table-floating-toolbar")`));
+// find/replace via synthetic window keydown
+await ev(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "h", ctrlKey: true, bubbles: true }))`);
+await sleep(700);
+console.log("fr-open", await ev(`!!document.querySelector("input[placeholder^='查找']")`));
+await ev(`(() => { const i = document.querySelector("input[placeholder^='查找']"); const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set; set.call(i, "alpha"); i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+await sleep(900);
+console.log("fr-count", await ev(`document.querySelector(".absolute.right-4 span.font-mono")?.textContent`));
+console.log("fr-hl", await ev(`document.querySelectorAll(".search-highlight").length`));
+await ev(`[...document.querySelectorAll(".absolute.right-4 button")].find(b => b.textContent === "全替")?.click()`);
+await sleep(1500);
+console.log("fr-debug", await ev(`JSON.stringify({ out: (window.__frOut || "").slice(0, 40), apply: window.__frApply || null })`));
+console.log("live-md", await ev(`document.querySelector(".ProseMirror")?.editor?.storage?.markdown?.getMarkdown()`));
+console.log("api-md", await ev(`fetch("/dev/api/notes/probe-feat2", { headers: { "x-guest-id": ${JSON.stringify(guest)} } }).then(r => r.json()).then(n => n.md)`));
+console.log("errs", JSON.stringify(errs.slice(0, 4)));
+await ev(`fetch("/dev/api/notes/probe-feat2", { method: "DELETE", headers: { "x-guest-id": ${JSON.stringify(guest)} } }).then(r => r.status)`);
+await fetch("http://127.0.0.1:9222/json/close/" + mk.id);
+process.exit(0);
