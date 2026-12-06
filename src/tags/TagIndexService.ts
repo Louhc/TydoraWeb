@@ -1,6 +1,7 @@
 // src/tags/TagIndexService.ts
 // 纯内存标签索引服务（已剥离 Tauri 磁盘扫描，支持增量更新与订阅通知）
 
+import { extractTagsFromMarkdown } from "@shared/tydora-format";
 import { stripInlineHtml } from "../utils/markdownText";
 
 /** 解析 Markdown 文本中的所有 #标签 */
@@ -19,35 +20,9 @@ export function parseTags(content: string): string[] {
   return Array.from(tags);
 }
 
-/** 解析单个文件内容，抽取标签 */
+/** 解析单个文件内容，抽取标签（与服务端博客 SSG 共享同一规则） */
 export function extractTagsFromContent(content: string): string[] {
-  const tags = new Set<string>();
-
-  // 1. 从 frontmatter 的 tags 字段解析
-  const frontmatterMatch = content.match(/^---\s*\n([\s\S]*?)\n---/);
-  if (frontmatterMatch) {
-    const fm = frontmatterMatch[1];
-    const tagsLineMatch = fm.match(/^tags:\s*\[([^\]]*)\]/m) || fm.match(/^tags:\s*([^\n]*)/m);
-    if (tagsLineMatch) {
-      const raw = tagsLineMatch[1] || "";
-      raw.split(/[,，\s]+/).forEach((t) => {
-        const clean = t.trim().replace(/^['"](.*)['"]$/, "$1");
-        if (clean) tags.add(clean.replace(/^#/, ""));
-      });
-    }
-    // YAML 列表风格
-    const listMatches = [...fm.matchAll(/^\s*-\s*#?([^\n#]+)/gm)];
-    listMatches.forEach((m) => {
-      const clean = m[1].trim().replace(/^['"](.*)['"]$/, "$1");
-      if (clean) tags.add(clean);
-    });
-  }
-
-  // 2. 从正文解析 #标签
-  const body = frontmatterMatch ? content.slice(frontmatterMatch[0].length) : content;
-  parseTags(body).forEach((t) => tags.add(t));
-
-  return Array.from(tags);
+  return extractTagsFromMarkdown(content);
 }
 
 export interface TagIndex {

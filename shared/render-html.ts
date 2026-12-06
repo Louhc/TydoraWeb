@@ -1,0 +1,900 @@
+/**
+ * 统一的 `.tydora` Markdown → 静态博客正文 HTML 渲染器（零 DOM / 零 Tauri / 零浏览器依赖）。
+ *
+ * 完整还原 Tydora 语法：
+ * - `{{Hilite|id|文字}}`、`{{Color|id|文字}}`、`{{Font|family|文字}}`
+ * - `{{Straight|c|w|文字}}`、`{{Wavy|c|w|文字}}`、`{{Double|...}}`、`{{Dashed|...}}`、`{{Dotted|...}}`
+ * - `{{Ruby|漢字|かんじ}}`（含表格内管道保护与嵌套翻转）
+ * - `==高亮==`、行内 `$...$` 与块级 `$$...$$`（KaTeX 服务端预渲染）
+ * - 围栏代码块（lowlight 语法高亮 + 语言标签 + 一键复制按钮）
+ * - GFM 表格（横向滚动容器）、任务列表、15 种 Callout（含 `-`/`+` 原生 `<details>` 折叠）
+ * - 行内 `#标签` 与 `[[双链]]`、正文标题锚点与目录（TOC）同步输出
+ */
+
+import MarkdownIt from "markdown-it";
+import katex from "katex";
+import { common, createLowlight } from "lowlight";
+import { HIGHLIGHT_COLORS, TEXT_COLORS } from "./palette";
+import {
+  buildUnderlineCss,
+  decodeColorParam,
+  decodeFontParam,
+  escAttr,
+  findTopLevelSeparator,
+  matchTemplateAt,
+  normalizePaletteColor,
+  rewriteTemplates,
+  splitFirstParam,
+  splitParams,
+  toTranslucentColor,
+  UNDERLINE_WIDTH_RE,
+  type UnderlineStyle,
+} from "./markdown-templates";
+import {
+  countMarkdownWords,
+  estimateReadingMinutes,
+  extractExcerpt,
+  extractTagsFromMarkdown,
+  normalizeHeadingText,
+  splitFrontmatter,
+} from "./tydora-format";
+
+const lowlight = createLowlight(common);
+
+export interface ArticleTocItem {
+  id: string;
+  level: number;
+  text: string;
+}
+
+export interface RenderOptions {
+  /** 文章标题（若正文首块为与 title 相同的 H1，则跳过该重复标题，不动文中其余 H1） */
+  title?: string;
+  /** 部署路径前缀（prod 为 ""，dev 为 "/dev"） */
+  basePath?: string;
+  /** `[[WikiLink]]` 目标解析函数，返回链接 URL 或 null */
+  wikiLinkResolver?: (target: string) => string | null;
+}
+
+export interface RenderedArticle {
+  html: string;
+  toc: ArticleTocItem[];
+  words: number;
+  readingMinutes: number;
+  excerpt: string;
+  tags: string[];
+  hasMath: boolean;
+}
+
+// ── 工具函数 ────────────────────────────────────────────────────────────────
+
+function escHtml(s: string): string {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+interface HastNode {
+  type: string;
+  value?: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+}
+
+function hastToHtml(node: HastNode): string {
+  if (node.type === "text") {
+    return escHtml(node.value ?? "");
+  }
+  if (node.type === "root") {
+    return (node.children ?? []).map(hastToHtml).join("");
+  }
+  if (node.type === "element" && node.tagName) {
+    const classNames = node.properties?.className;
+    const cls = Array.isArray(classNames)
+      ? classNames.map(String).join(" ")
+      : typeof classNames === "string"
+        ? classNames
+        : "";
+    const attr = cls ? ` class="${escAttr(cls)}"` : "";
+    const inner = (node.children ?? []).map(hastToHtml).join("");
+    return `<${node.tagName}${attr}>${inner}</${node.tagName}>`;
+  }
+  return "";
+}
+
+function highlightCode(code: string, lang: string): { html: string; langClass: string } {
+  const cleanLang = lang.trim().toLowerCase().split(/\s+/)[0] || "";
+  if (cleanLang && lowlight.registered(cleanLang)) {
+    try {
+      const tree = lowlight.highlight(cleanLang, code) as unknown as HastNode;
+      return { html: hastToHtml(tree), langClass: `language-${escAttr(cleanLang)}` };
+    } catch {
+      // fallback to plain escaped code
+    }
+  }
+  return {
+    html: escHtml(code),
+    langClass: cleanLang ? `language-${escAttr(cleanLang)}` : "language-text",
+  };
+}
+
+// ── 表格内模板管道保护（与 ruby.ts / markdown-templates.ts 保持一致） ──────
+
+function protectTemplatePipesInSource(src: string): string {
+  if (!src.includes("{{")) return src;
+  const lines = src.split("\n");
+  let fenceChar: "`" | "~" | null = null;
+  let fenceLen = 0;
+
+  for (let li = 0; li < lines.length; li++) {
+    const raw = lines[li];
+    const trimmed = raw.trimStart();
+    if (fenceChar) {
+      const closeRe = fenceChar === "`" ? /^(`{3,})\s*$/ : /^(~{3,})\s*$/;
+      const m = trimmed.match(closeRe);
+      if (m && m[1].length >= fenceLen) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+      continue;
+    }
+    const openMatch = trimmed.match(/^(`{3,}|~{3,})/);
+    if (openMatch) {
+      fenceChar = openMatch[1][0] as "`" | "~";
+      fenceLen = openMatch[1].length;
+      continue;
+    }
+    if (!raw.includes("{{") || !raw.includes("|")) continue;
+
+    lines[li] = rewriteOutsideCodeAndMath(raw, (seg) => {
+      let out = "";
+      let i = 0;
+      while (i < seg.length) {
+        const m = matchTemplateAt(seg, i);
+        if (m) {
+          const slice = seg.slice(m.start, m.end).replace(/\|/g, "\u0001");
+          out += slice;
+          i = m.end;
+        } else {
+          out += seg[i++];
+        }
+      }
+      return out;
+    });
+  }
+  return lines.join("\n");
+}
+
+/** 仅对行内代码段与 `$...$` 数学公式之外的片段执行转换，防止代码示例里的语法被误改写 */
+function rewriteOutsideCodeAndMath(text: string, fn: (segment: string) => string): string {
+  let out = "";
+  let buf = "";
+  let i = 0;
+
+  const flush = () => {
+    if (buf) {
+      out += fn(buf);
+      buf = "";
+    }
+  };
+
+  while (i < text.length) {
+    // 1. 反引号代码段
+    if (text[i] === "`") {
+      let tickLen = 0;
+      while (i + tickLen < text.length && text[i + tickLen] === "`") tickLen++;
+      const delim = "`".repeat(tickLen);
+      let searchFrom = i + tickLen;
+      let closeIdx = -1;
+      while ((searchFrom = text.indexOf(delim, searchFrom)) !== -1) {
+        let end = searchFrom + tickLen;
+        while (end < text.length && text[end] === "`") end++;
+        if (end - searchFrom === tickLen) {
+          closeIdx = searchFrom;
+          break;
+        }
+        searchFrom = end;
+      }
+      if (closeIdx >= 0) {
+        flush();
+        out += text.slice(i, closeIdx + tickLen);
+        i = closeIdx + tickLen;
+        continue;
+      }
+      buf += text.slice(i, i + tickLen);
+      i += tickLen;
+      continue;
+    }
+
+    // 2. 转义字符
+    if (text[i] === "\\" && i + 1 < text.length) {
+      buf += text[i] + text[i + 1];
+      i += 2;
+      continue;
+    }
+
+    // 3. 行内 $...$ 公式（跳过 $$ 与价格 $5）
+    if (
+      text[i] === "$" &&
+      text[i + 1] !== "$" &&
+      (i === 0 || text[i - 1] !== "$") &&
+      text[i + 1] !== " " &&
+      text[i + 1] !== "\t"
+    ) {
+      let m = i + 1;
+      while ((m = text.indexOf("$", m)) !== -1) {
+        let p = m - 1;
+        while (p >= 0 && text[p] === "\\") p--;
+        if ((m - p) % 2 === 1) break;
+        m++;
+      }
+      if (
+        m > i + 1 &&
+        text[m - 1] !== " " &&
+        text[m - 1] !== "\t" &&
+        !(text[m + 1] >= "0" && text[m + 1] <= "9")
+      ) {
+        flush();
+        out += text.slice(i, m + 1);
+        i = m + 1;
+        continue;
+      }
+    }
+
+    buf += text[i++];
+  }
+
+  flush();
+  return out;
+}
+
+// ── Tydora 模板渲染（Hilite / Color / Font / Underlines / Ruby / ==mark==） ──
+
+const UNDERLINE_STYLE_BY_NAME: Record<string, UnderlineStyle> = {
+  Straight: "straight",
+  Wavy: "wavy",
+  Double: "double",
+  Dashed: "dashed",
+  Dotted: "dotted",
+};
+
+function renderTydoraTemplatesInText(text: string): string {
+  return rewriteOutsideCodeAndMath(text, (segment) => {
+    let rewritten = segment;
+    if (rewritten.includes("{{")) {
+      rewritten = rewriteTemplates(rewritten, (match, inner) => {
+        switch (match.name) {
+          case "Hilite": {
+            const { param, content } = splitFirstParam(inner);
+            const color = decodeColorParam(param, HIGHLIGHT_COLORS);
+            if (!color) return null;
+            const bg = toTranslucentColor(color);
+            return `<mark class="md-hilite" data-color="${escAttr(color)}" style="background-color: ${escAttr(bg)}">${content}</mark>`;
+          }
+          case "Color": {
+            const { param, content } = splitFirstParam(inner);
+            const color = decodeColorParam(param, TEXT_COLORS);
+            if (!color) return null;
+            return `<span class="md-color" data-color="${escAttr(color)}" style="color: ${escAttr(color)}">${content}</span>`;
+          }
+          case "Font": {
+            const { param, content } = splitFirstParam(inner);
+            const family = decodeFontParam(param);
+            if (!family) return null;
+            return `<span class="md-font" data-font="${escAttr(family)}" style="font-family: ${escAttr(family)}">${content}</span>`;
+          }
+          case "Straight":
+          case "Wavy":
+          case "Double":
+          case "Dashed":
+          case "Dotted": {
+            const style = UNDERLINE_STYLE_BY_NAME[match.name];
+            const parts = splitParams(inner, 2);
+            if (!parts) return null;
+            const [colorParam, widthParam, content] = parts;
+            const rawColor = colorParam.trim();
+            const color = rawColor ? decodeColorParam(rawColor, TEXT_COLORS) : null;
+            if (rawColor && !color) return null;
+            const width = widthParam.trim();
+            if (width && !UNDERLINE_WIDTH_RE.test(width)) return null;
+            const css = buildUnderlineCss(style, color || "var(--accent)", width || null);
+            const attrs = [
+              'class="md-underline"',
+              `data-style="${style}"`,
+              color ? `data-color="${escAttr(color)}"` : "",
+              width ? `data-width="${escAttr(width)}"` : "",
+              `style="${escAttr(css)}"`,
+            ]
+              .filter(Boolean)
+              .join(" ");
+            return `<span ${attrs}>${content}</span>`;
+          }
+          case "Ruby": {
+            // 嵌套模板若未能翻转，返回 null 交由 rewriteTemplates 退回错误块
+            if (inner.includes("{{")) return null;
+            const sep = findTopLevelSeparator(inner);
+            if (!sep) return null;
+            const base = inner.slice(0, sep.index).trim();
+            const rt = inner.slice(sep.index + 1).trim();
+            if (!base || !rt) return null;
+            return `<ruby class="md-ruby">${escHtml(base)}<rp>(</rp><rt>${escHtml(rt)}</rt><rp>)</rp></ruby>`;
+          }
+          default:
+            return null;
+        }
+      });
+    }
+
+    // 支持 ==高亮== 简写
+    if (rewritten.includes("==")) {
+      rewritten = rewritten.replace(
+        /==(?!\s)([^=\n]+?)(?<!\s)==/g,
+        '<mark class="md-hilite">$1</mark>',
+      );
+    }
+
+    // 补全退回 HTML 形式保存的 mark/span 的行内 style（编辑器保存时刻意不写 style，避免与 #tag 冲突）
+    if (rewritten.includes("data-color=") || rewritten.includes("md-underline") || rewritten.includes("data-font=")) {
+      rewritten = hydrateFallbackHtmlTags(rewritten);
+    }
+
+    return rewritten;
+  });
+}
+
+function hydrateFallbackHtmlTags(text: string): string {
+  // <mark data-color="...">
+  let out = text.replace(/<mark\b([^>]*)>/gi, (full, attrs: string) => {
+    if (/\bstyle\s*=/i.test(attrs)) return full;
+    const cm = attrs.match(/\bdata-color\s*=\s*"([^"]+)"/i);
+    if (!cm) return full;
+    const color = normalizePaletteColor(cm[1], HIGHLIGHT_COLORS);
+    const bg = toTranslucentColor(color);
+    const cls = /\bclass\s*=/i.test(attrs) ? "" : ' class="md-hilite"';
+    return `<mark${cls}${attrs} style="background-color: ${escAttr(bg)}">`;
+  });
+
+  // <span class="md-underline" data-style="...">
+  out = out.replace(/<span\b([^>]*)>/gi, (full, attrs: string) => {
+    if (/\bstyle\s*=/i.test(attrs)) return full;
+    if (/\bmd-underline\b/.test(attrs)) {
+      const sm = attrs.match(/\bdata-style\s*=\s*"([^"]+)"/i);
+      const style = (sm?.[1] || "straight") as UnderlineStyle;
+      const cm = attrs.match(/\bdata-color\s*=\s*"([^"]+)"/i);
+      const wm = attrs.match(/\bdata-width\s*=\s*"([^"]+)"/i);
+      const color = cm ? normalizePaletteColor(cm[1], TEXT_COLORS) : "var(--accent)";
+      const css = buildUnderlineCss(style, color, wm?.[1] ?? null);
+      return `<span${attrs} style="${escAttr(css)}">`;
+    }
+    const cm = attrs.match(/\bdata-color\s*=\s*"([^"]+)"/i);
+    if (cm) {
+      const color = normalizePaletteColor(cm[1], TEXT_COLORS);
+      const cls = /\bclass\s*=/i.test(attrs) ? "" : ' class="md-color"';
+      return `<span${cls}${attrs} style="color: ${escAttr(color)}">`;
+    }
+    const fm = attrs.match(/\bdata-font\s*=\s*"([^"]+)"/i);
+    if (fm) {
+      const family = decodeFontParam(fm[1]);
+      if (family) {
+        return `<span${attrs} style="font-family: ${escAttr(family)}">`;
+      }
+    }
+    return full;
+  });
+
+  return out;
+}
+
+// ── KaTeX 数学插件（与 src/Editor/extensions/math.ts 同规则） ──────────────
+
+function isValidMathDelim(state: any, pos: number) {
+  const max = state.posMax;
+  let canOpen = true;
+  let canClose = true;
+  const prevChar = pos > 0 ? state.src.charCodeAt(pos - 1) : -1;
+  const nextChar = pos + 1 <= max ? state.src.charCodeAt(pos + 1) : -1;
+  if (prevChar === 32 || prevChar === 9 || (nextChar >= 48 && nextChar <= 57)) {
+    canClose = false;
+  }
+  if (nextChar === 32 || nextChar === 9) {
+    canOpen = false;
+  }
+  return { canOpen, canClose };
+}
+
+function mathInlineRule(state: any, silent: boolean) {
+  if (state.src[state.pos] !== "$") return false;
+  if (state.src[state.pos + 1] === "$") return false;
+  if (state.pos > 0 && state.src[state.pos - 1] === "$") return false;
+
+  const res = isValidMathDelim(state, state.pos);
+  if (!res.canOpen) {
+    if (!silent) state.pending += "$";
+    state.pos += 1;
+    return true;
+  }
+
+  const start = state.pos + 1;
+  let match = start;
+  while ((match = state.src.indexOf("$", match)) !== -1) {
+    let pos = match - 1;
+    while (state.src[pos] === "\\") pos -= 1;
+    if ((match - pos) % 2 === 1) break;
+    match += 1;
+  }
+
+  if (match === -1) {
+    if (!silent) state.pending += "$";
+    state.pos = start;
+    return true;
+  }
+  if (match - start === 0) {
+    if (!silent) state.pending += "$$";
+    state.pos = start + 1;
+    return true;
+  }
+
+  const resClose = isValidMathDelim(state, match);
+  if (!resClose.canClose) {
+    if (!silent) state.pending += "$";
+    state.pos = start;
+    return true;
+  }
+
+  if (!silent) {
+    const token = state.push("math_inline", "math", 0);
+    token.markup = "$";
+    token.content = state.src.slice(start, match);
+  }
+  state.pos = match + 1;
+  return true;
+}
+
+function mathBlockRule(state: any, start: number, end: number, silent: boolean) {
+  let next = start;
+  let lastPos = 0;
+  let found = false;
+  let pos = state.bMarks[start] + state.tShift[start];
+  let max = state.eMarks[start];
+  let lastLine = "";
+
+  if (pos + 2 > max) return false;
+  if (state.src.slice(pos, pos + 2) !== "$$") return false;
+
+  pos += 2;
+  let firstLine = state.src.slice(pos, max);
+
+  let singleLine = false;
+  if (firstLine.trim().slice(-2) === "$$") {
+    firstLine = firstLine.trim().slice(0, -2);
+    found = true;
+    singleLine = true;
+  }
+
+  while (!found) {
+    next++;
+    if (next >= end) break;
+    pos = state.bMarks[next] + state.tShift[next];
+    max = state.eMarks[next];
+    if (pos < max && state.tShift[next] < state.blkIndent) break;
+    if (state.src.slice(pos, max).trim().slice(-2) === "$$") {
+      lastPos = state.src.slice(0, max).lastIndexOf("$$");
+      lastLine = state.src.slice(pos, lastPos);
+      found = true;
+    }
+  }
+
+  if (!found) return false;
+  if (silent) return true;
+
+  state.line = next + 1;
+  const token = state.push("math_block", "math", 0);
+  token.block = true;
+  token.content =
+    (firstLine && firstLine.trim() ? firstLine + (singleLine ? "" : "\n") : "") +
+    state.getLines(start + 1, next, state.tShift[start], true) +
+    (lastLine && lastLine.trim() ? lastLine : "");
+  token.map = [start, state.line];
+  token.markup = "$$";
+  return true;
+}
+
+function renderKatex(latex: string, displayMode: boolean): string {
+  try {
+    return katex.renderToString(latex.trim(), {
+      displayMode,
+      throwOnError: false,
+      strict: false,
+    });
+  } catch {
+    return `<code class="math-error">${escHtml(latex)}</code>`;
+  }
+}
+
+// ── Callout（15 种类型，与 src/Editor/extensions/callout.ts 同步） ─────────
+
+const CALLOUT_TYPES: Record<string, { icon: string; label: string }> = {
+  note: { icon: "ℹ️", label: "Note" },
+  tip: { icon: "💡", label: "Tip" },
+  important: { icon: "❗", label: "Important" },
+  warning: { icon: "⚠️", label: "Warning" },
+  caution: { icon: "🚫", label: "Caution" },
+  abstract: { icon: "📝", label: "Abstract" },
+  info: { icon: "ℹ️", label: "Info" },
+  success: { icon: "✅", label: "Success" },
+  question: { icon: "❓", label: "Question" },
+  failure: { icon: "❌", label: "Failure" },
+  danger: { icon: "⛔", label: "Danger" },
+  bug: { icon: "🕷", label: "Bug" },
+  example: { icon: "📋", label: "Example" },
+  quote: { icon: "💬", label: "Quote" },
+  faq: { icon: "❔", label: "FAQ" },
+};
+
+const CALLOUT_RE = new RegExp(
+  `^\\[!(${Object.keys(CALLOUT_TYPES).join("|")})\\]([-+])?(?:[ \\t]+([^\\n]*))?(?:\\n|$)`,
+  "i",
+);
+
+// ── 行内 #tag 与 [[WikiLink]] 转换（作用于 inline 子 text token） ──────────
+
+const INLINE_TAG_OR_WIKI_RE =
+  /\[\[([^\]|\n]+?)(?:\|([^\]\n]+?))?\]\]|(?<=^|\s|[\(\[\{，,。！？；;：:"'`])#([^\s#\]\)\}，,。！？；;：:"'`、/\\]+(?:\/[^\s#\]\)\}，,。！？；;：:"'`、/\\]+)*)/g;
+
+function transformTextTokens(
+  children: any[],
+  TokenCtor: any,
+  basePath: string,
+  wikiLinkResolver?: (target: string) => string | null,
+): any[] {
+  const result: any[] = [];
+  let inLink = 0;
+
+  for (const child of children) {
+    if (child.type === "link_open") {
+      inLink++;
+      result.push(child);
+      continue;
+    }
+    if (child.type === "link_close") {
+      inLink = Math.max(0, inLink - 1);
+      result.push(child);
+      continue;
+    }
+    if (inLink > 0 || child.type !== "text" || (!child.content.includes("#") && !child.content.includes("[["))) {
+      result.push(child);
+      continue;
+    }
+
+    const src: string = child.content;
+    INLINE_TAG_OR_WIKI_RE.lastIndex = 0;
+    let last = 0;
+    let match: RegExpExecArray | null;
+    let matched = false;
+
+    while ((match = INLINE_TAG_OR_WIKI_RE.exec(src)) !== null) {
+      const idx = match.index;
+      // 跳过纯数字 #123
+      if (match[3] && /^\d+$/.test(match[3])) continue;
+
+      matched = true;
+      if (idx > last) {
+        const t = new TokenCtor("text", "", 0);
+        t.content = src.slice(last, idx);
+        result.push(t);
+      }
+
+      const htmlTok = new TokenCtor("html_inline", "", 0);
+      if (match[1] !== undefined) {
+        const target = match[1].trim();
+        const label = (match[2] || target).trim();
+        const href = wikiLinkResolver ? wikiLinkResolver(target) : null;
+        htmlTok.content = href
+          ? `<a class="wiki-link" href="${escAttr(href)}">${escHtml(label)}</a>`
+          : `<span class="wiki-link wiki-link-unresolved">${escHtml(label)}</span>`;
+      } else if (match[3]) {
+        const tag = match[3].trim();
+        const homeHref = `${basePath || ""}/?tag=${encodeURIComponent(tag)}`;
+        htmlTok.content = `<a class="md-tag" href="${escAttr(homeHref)}">#${escHtml(tag)}</a>`;
+      }
+      result.push(htmlTok);
+      last = idx + match[0].length;
+    }
+
+    if (!matched) {
+      result.push(child);
+    } else if (last < src.length) {
+      const t = new TokenCtor("text", "", 0);
+      t.content = src.slice(last);
+      result.push(t);
+    }
+  }
+
+  return result;
+}
+
+// ── 主渲染入口 ──────────────────────────────────────────────────────────────
+
+export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {}): RenderedArticle {
+  const basePath = (options.basePath || "").replace(/\/+$/, "");
+  const normalizedTitle = options.title ? normalizeHeadingText(options.title) : "";
+  const { body: bodyWithoutFm } = splitFrontmatter(rawMd);
+  const protectedSrc = protectTemplatePipesInSource(bodyWithoutFm);
+
+  const toc: ArticleTocItem[] = [];
+  let hasMath = false;
+
+  const md = new MarkdownIt({
+    html: true,
+    linkify: true,
+    typographer: false,
+    breaks: false,
+  });
+
+  // 1. 数学规则
+  md.inline.ruler.after("escape", "math_inline", mathInlineRule as any);
+  md.block.ruler.after("blockquote", "math_block", mathBlockRule as any, {
+    alt: ["paragraph", "reference", "blockquote", "list"],
+  });
+  md.renderer.rules.math_inline = (tokens: any, idx: number) => {
+    hasMath = true;
+    return `<span class="tydora-math-inline">${renderKatex(tokens[idx].content, false)}</span>`;
+  };
+  md.renderer.rules.math_block = (tokens: any, idx: number) => {
+    hasMath = true;
+    return `<div class="tydora-math-block"><div class="tydora-math-scroll">${renderKatex(tokens[idx].content, true)}</div></div>\n`;
+  };
+
+  // 2. Core 规则（inline 之前）：Callout 识别、重复首 H1 裁剪、任务列表检测、Tydora 行内模板重写
+  md.core.ruler.before("inline", "tydora_pre_inline", (state: any) => {
+    const tokens: any[] = state.tokens;
+
+    // 2a. 若文档第一个顶级块是与 title 相同的 H1，跳过该重复标题（绝不误删文中其它 H1）
+    if (
+      normalizedTitle &&
+      tokens.length >= 3 &&
+      tokens[0].type === "heading_open" &&
+      tokens[0].tag === "h1" &&
+      tokens[1].type === "inline" &&
+      tokens[2].type === "heading_close"
+    ) {
+      const h1Text = normalizeHeadingText(tokens[1].content);
+      if (h1Text === normalizedTitle) {
+        tokens.splice(0, 3);
+      }
+    }
+
+    // 2b. 识别 Callout blockquote
+    for (let i = 0; i < tokens.length; i++) {
+      if (tokens[i].type !== "blockquote_open") continue;
+      const pOpen = tokens[i + 1];
+      const inlineTok = tokens[i + 2];
+      if (!pOpen || pOpen.type !== "paragraph_open" || !inlineTok || inlineTok.type !== "inline") {
+        continue;
+      }
+      const m = inlineTok.content.match(CALLOUT_RE);
+      if (!m) continue;
+
+      const type = m[1].toLowerCase();
+      const modifier = m[2] || "";
+      const customTitle = (m[3] || "").trim();
+      const info = CALLOUT_TYPES[type];
+
+      // 找到配对的 blockquote_close
+      let depth = 0;
+      let closeIdx = -1;
+      for (let j = i; j < tokens.length; j++) {
+        if (tokens[j].type === "blockquote_open") depth++;
+        else if (tokens[j].type === "blockquote_close") {
+          depth--;
+          if (depth === 0) {
+            closeIdx = j;
+            break;
+          }
+        }
+      }
+      if (closeIdx < 0) continue;
+
+      tokens[i].meta = {
+        ...(tokens[i].meta || {}),
+        callout: { type, modifier, title: customTitle || info.label, icon: info.icon },
+      };
+      tokens[closeIdx].meta = {
+        ...(tokens[closeIdx].meta || {}),
+        calloutFoldable: modifier === "-" || modifier === "+",
+      };
+
+      const rest = inlineTok.content.slice(m[0].length);
+      if (rest.trim() === "" && tokens[i + 3]?.type === "paragraph_close") {
+        // 首段仅有 [!TYPE] 标记 → 移除空首段
+        tokens.splice(i + 1, 3);
+        closeIdx -= 3;
+      } else {
+        inlineTok.content = rest;
+      }
+
+      // Callout 内换行保留为硬换行（与 src/Editor/extensions/callout.ts 一致）
+      for (let k = i + 1; k < closeIdx; k++) {
+        if (tokens[k].type === "inline" && typeof tokens[k].content === "string") {
+          tokens[k].content = tokens[k].content.replace(/\n/g, "  \n");
+        }
+      }
+    }
+
+    // 2c. 识别任务列表项 (- [ ] / - [x])
+    for (let i = 0; i < tokens.length - 2; i++) {
+      if (tokens[i].type !== "list_item_open") continue;
+      if (tokens[i + 1].type !== "paragraph_open" || tokens[i + 2].type !== "inline") continue;
+      const tm = tokens[i + 2].content.match(/^\[([ xX])\]\s+/);
+      if (!tm) continue;
+      const checked = tm[1].toLowerCase() === "x";
+      tokens[i].attrJoin("class", "task-list-item");
+      tokens[i + 2].content = tokens[i + 2].content.slice(tm[0].length);
+      tokens[i + 2].meta = { ...(tokens[i + 2].meta || {}), taskCheckbox: checked };
+      // 给外层 bullet_list_open 补上 task-list 类
+      for (let b = i - 1; b >= 0; b--) {
+        if (tokens[b].type === "bullet_list_open") {
+          tokens[b].attrJoin("class", "task-list");
+          break;
+        }
+        if (tokens[b].type === "ordered_list_open") break;
+      }
+    }
+
+    // 2d. 标题分配 TOC 锚点 ID + Tydora 行内模板重写
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok.type === "heading_open") {
+        const level = Number(tok.tag.slice(1));
+        const inlineTok = tokens[i + 1];
+        if (level >= 2 && level <= 3 && inlineTok?.type === "inline") {
+          const id = `toc-${toc.length}`;
+          const text = normalizeHeadingText(inlineTok.content);
+          if (text) {
+            tok.attrSet("id", id);
+            tok.meta = { ...(tok.meta || {}), tocId: id };
+            toc.push({ id, level, text });
+          }
+        }
+      }
+      if (tok.type === "inline" && typeof tok.content === "string") {
+        tok.content = renderTydoraTemplatesInText(tok.content);
+      }
+    }
+  });
+
+  // 3. Core 规则（inline 之后）：行内 #tag / [[WikiLink]] + 任务列表 checkbox + /assets/ 前缀
+  md.core.ruler.after("inline", "tydora_post_inline", (state: any) => {
+    for (const tok of state.tokens) {
+      if (tok.type !== "inline" || !Array.isArray(tok.children)) continue;
+
+      tok.children = transformTextTokens(
+        tok.children,
+        state.Token,
+        basePath,
+        options.wikiLinkResolver,
+      );
+
+      // 任务列表复选框插入段首
+      if (tok.meta && typeof tok.meta.taskCheckbox === "boolean") {
+        const cb = new state.Token("html_inline", "", 0);
+        cb.content = `<input type="checkbox" class="task-checkbox" disabled${tok.meta.taskCheckbox ? " checked" : ""} aria-label="任务项">`;
+        tok.children.unshift(cb);
+      }
+
+      // 图片路径前缀重写 + 懒加载
+      for (const child of tok.children) {
+        if (child.type === "image") {
+          const src = child.attrGet("src") || "";
+          if (basePath && src.startsWith("/assets/")) {
+            child.attrSet("src", `${basePath}${src}`);
+          }
+          child.attrSet("loading", "lazy");
+          child.attrSet("decoding", "async");
+        }
+        // 外链安全属性
+        if (child.type === "link_open") {
+          const href = child.attrGet("href") || "";
+          if (/^https?:\/\//i.test(href)) {
+            child.attrSet("target", "_blank");
+            child.attrSet("rel", "noopener noreferrer");
+          }
+        }
+      }
+    }
+  });
+
+  // 4. Renderer 规则定制
+  const defaultBlockquoteOpen =
+    md.renderer.rules.blockquote_open ||
+    ((tokens, idx, opts, _env, self) => self.renderToken(tokens, idx, opts));
+  const defaultBlockquoteClose =
+    md.renderer.rules.blockquote_close ||
+    ((tokens, idx, opts, _env, self) => self.renderToken(tokens, idx, opts));
+
+  md.renderer.rules.blockquote_open = (tokens: any, idx: number, opts: any, env: any, self: any) => {
+    const callout = tokens[idx].meta?.callout;
+    if (!callout) return defaultBlockquoteOpen(tokens, idx, opts, env, self);
+    const titleHtml = `<span class="callout-icon" aria-hidden="true">${callout.icon}</span><span>${escHtml(callout.title)}</span>`;
+    if (callout.modifier === "-" || callout.modifier === "+") {
+      const openAttr = callout.modifier === "+" ? " open" : "";
+      return `<details class="callout callout-${escAttr(callout.type)} callout-foldable"${openAttr}><summary class="callout-title callout-title-${escAttr(callout.type)}">${titleHtml}</summary><div class="callout-body">\n`;
+    }
+    return `<div class="callout callout-${escAttr(callout.type)}"><div class="callout-title callout-title-${escAttr(callout.type)}">${titleHtml}</div><div class="callout-body">\n`;
+  };
+
+  md.renderer.rules.blockquote_close = (tokens: any, idx: number, opts: any, env: any, self: any) => {
+    const foldable = tokens[idx].meta?.calloutFoldable;
+    if (typeof foldable === "boolean") {
+      return foldable ? `</div></details>\n` : `</div></div>\n`;
+    }
+    return defaultBlockquoteClose(tokens, idx, opts, env, self);
+  };
+
+  // 代码块：lowlight 高亮 + 语言标签 + 一键复制按钮
+  const renderCodeCard = (code: string, langRaw: string) => {
+    const lang = langRaw.trim().split(/\s+/)[0] || "text";
+    const { html, langClass } = highlightCode(code, lang);
+    return (
+      `<div class="code-block" data-lang="${escAttr(lang)}">` +
+      `<div class="code-block-head">` +
+      `<span class="code-block-lang">${escHtml(lang)}</span>` +
+      `<button type="button" class="code-block-copy" data-copy-code>复制</button>` +
+      `</div>` +
+      `<pre><code class="hljs ${langClass}">${html}</code></pre>` +
+      `</div>\n`
+    );
+  };
+
+  md.renderer.rules.fence = (tokens: any, idx: number) =>
+    renderCodeCard(tokens[idx].content, tokens[idx].info || "");
+  md.renderer.rules.code_block = (tokens: any, idx: number) =>
+    renderCodeCard(tokens[idx].content, "text");
+
+  // 表格横向滚动容器
+  md.renderer.rules.table_open = () => `<div class="table-scroll"><table>\n`;
+  md.renderer.rules.table_close = () => `</table></div>\n`;
+
+  // 消毒原始 html_inline / html_block，阻断 <script>、on* 事件与 javascript: URL（不影响安全排版标签）
+  const sanitizeRawHtml = (raw: string): string =>
+    raw
+      .replace(/<\/?script\b[^>]*>/gi, (m) => escHtml(m))
+      .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+      .replace(/(\b(?:href|src)\s*=\s*["']?)\s*javascript:/gi, "$1#");
+  md.renderer.rules.html_block = (tokens: any, idx: number) => sanitizeRawHtml(tokens[idx].content);
+  md.renderer.rules.html_inline = (tokens: any, idx: number) => sanitizeRawHtml(tokens[idx].content);
+
+  // 标题尾部悬浮锚点
+  const defaultHeadingClose =
+    md.renderer.rules.heading_close ||
+    ((tokens, idx, opts, _env, self) => self.renderToken(tokens, idx, opts));
+  md.renderer.rules.heading_close = (tokens: any, idx: number, opts: any, env: any, self: any) => {
+    // 找对应的 heading_open
+    const open = tokens[idx - 2];
+    const tocId = open?.meta?.tocId;
+    const anchor = tocId
+      ? `<a class="heading-anchor" href="#${escAttr(tocId)}" aria-label="章节链接">#</a>`
+      : "";
+    return anchor + defaultHeadingClose(tokens, idx, opts, env, self);
+  };
+
+  const html = md.render(protectedSrc);
+  const words = countMarkdownWords(rawMd);
+  const readingMinutes = estimateReadingMinutes(words);
+  const excerpt = extractExcerpt(rawMd, 150, options.title);
+  const tags = extractTagsFromMarkdown(rawMd);
+
+  return {
+    html,
+    toc,
+    words,
+    readingMinutes,
+    excerpt,
+    tags,
+    hasMath,
+  };
+}

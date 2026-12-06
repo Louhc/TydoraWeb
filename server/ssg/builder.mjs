@@ -1,0 +1,203 @@
+/**
+ * 静态博客构建器（直接读取 `.tydora` 源文件 → 调用 `shared/render-html.ts` → 输出轻量外链静态页）。
+ */
+import path from "node:path";
+import { unlink } from "node:fs/promises";
+import { renderTydoraMarkdown } from "../dist/shared.mjs";
+import { syncBlogStaticAssets } from "./assets.mjs";
+import {
+  postHref,
+  renderAboutPage,
+  renderArchivePage,
+  renderArticlePage,
+  renderHomePage,
+} from "./templates.mjs";
+
+function formatDate(ts) {
+  const d = new Date(ts || Date.now());
+  return Number.isNaN(d.getTime()) ? new Date().toISOString().slice(0, 10) : d.toISOString().slice(0, 10);
+}
+
+export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = false }) {
+  let cachedAssetVersion = null;
+
+  async function ensureAssets(force = false) {
+    if (!cachedAssetVersion || force) {
+      const { version } = await syncBlogStaticAssets(staticDir);
+      cachedAssetVersion = version;
+    }
+    return cachedAssetVersion;
+  }
+
+  /** 读取所有已发布文章并完成服务端渲染，返回倒序列表 */
+  async function loadPublishedEntries() {
+    const meta = vault.getMeta();
+    const rawEntries = [];
+
+    for (const [slug, m] of Object.entries(meta)) {
+      if (!m?.published) continue;
+      try {
+        const doc = await vault.readDoc(slug);
+        const updated = doc.updated || m.publishedAt || Date.now();
+        rawEntries.push({
+          slug,
+          title: doc.title || slug,
+          body: doc.body || "",
+          updated,
+          date: formatDate(updated),
+        });
+      } catch {
+        // 源文件缺失时跳过，不阻塞全站构建
+      }
+    }
+
+    rawEntries.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+
+    // 构造已发布文章映射，供 [[WikiLink]] 解析为可点击链接
+    const wikiMap = new Map();
+    for (const e of rawEntries) {
+      const href = postHref(basePath, e.slug);
+      wikiMap.set(e.slug, href);
+      wikiMap.set(e.title, href);
+      const baseName = e.slug.split("/").pop();
+      if (baseName && !wikiMap.has(baseName)) wikiMap.set(baseName, href);
+    }
+    const wikiLinkResolver = (target) => wikiMap.get(target) ?? null;
+
+    return rawEntries.map((entry) => {
+      const rendered = renderTydoraMarkdown(entry.body, {
+        title: entry.title,
+        basePath,
+        wikiLinkResolver,
+      });
+      return {
+        slug: entry.slug,
+        title: entry.title,
+        date: entry.date,
+        updated: entry.updated,
+        excerpt: rendered.excerpt,
+        words: rendered.words,
+        readingMinutes: rendered.readingMinutes,
+        tags: rendered.tags,
+        toc: rendered.toc,
+        hasMath: rendered.hasMath,
+        bodyHtml: rendered.html,
+      };
+    });
+  }
+
+  function buildSearchIndex(entries) {
+    return entries.map((p) => ({
+      slug: p.slug,
+      title: p.title,
+      date: p.date,
+      excerpt: p.excerpt,
+      tags: p.tags,
+      url: postHref(basePath, p.slug),
+    }));
+  }
+
+  async function writeIndexPages(entries, assetVersion) {
+    const searchIndex = buildSearchIndex(entries);
+    await Promise.all([
+      vault.writeAtomic(
+        path.join(staticDir, "index.html"),
+        renderHomePage({ posts: entries, searchIndex, basePath, assetVersion }),
+      ),
+      vault.writeAtomic(
+        path.join(staticDir, "archive.html"),
+        renderArchivePage({ posts: entries, searchIndex, basePath, assetVersion }),
+      ),
+      vault.writeAtomic(
+        path.join(staticDir, "about.html"),
+        renderAboutPage({ searchIndex, basePath, assetVersion, noAuth }),
+      ),
+    ]);
+  }
+
+  async function writeArticleHtml(entries, index, searchIndex, assetVersion) {
+    const post = entries[index];
+    const prev = index > 0 ? entries[index - 1] : null;
+    const next = index < entries.length - 1 ? entries[index + 1] : null;
+    const html = renderArticlePage({
+      post,
+      bodyHtml: post.bodyHtml,
+      toc: post.toc,
+      hasMath: post.hasMath,
+      prev,
+      next,
+      searchIndex,
+      basePath,
+      assetVersion,
+    });
+    const target = path.join(staticDir, `${post.slug}.html`);
+    await vault.writeAtomic(target, html);
+    return { target, bytes: Buffer.byteLength(html, "utf8") };
+  }
+
+  /**
+   * 发布单篇文章：
+   * 直接读取 `.tydora` 源文件生成该文章与相邻文章（刷新上下篇链接）以及首页/归档/关于页。
+   */
+  async function publishPost(slug) {
+    const assetVersion = await ensureAssets(false);
+    const entries = await loadPublishedEntries();
+    const searchIndex = buildSearchIndex(entries);
+    const idx = entries.findIndex((e) => e.slug === slug);
+    if (idx < 0) {
+      throw new Error(`post not found or not published: ${slug}`);
+    }
+
+    // 重建当前文章及其相邻两篇（更新 prev/next 卡片与 searchIndex）
+    const targets = new Set([idx]);
+    if (idx - 1 >= 0) targets.add(idx - 1);
+    if (idx + 1 < entries.length) targets.add(idx + 1);
+
+    let mainBytes = 0;
+    for (const i of targets) {
+      const res = await writeArticleHtml(entries, i, searchIndex, assetVersion);
+      if (i === idx) mainBytes = res.bytes;
+    }
+
+    await writeIndexPages(entries, assetVersion);
+    return {
+      url: postHref(basePath, slug),
+      bytes: mainBytes,
+      words: entries[idx].words,
+      tags: entries[idx].tags,
+    };
+  }
+
+  /** 取消发布或删除后清理对应静态文件并重建索引 */
+  async function removePostStatic(slug) {
+    await unlink(path.join(staticDir, `${slug}.html`)).catch(() => {});
+    const assetVersion = await ensureAssets(false);
+    const entries = await loadPublishedEntries();
+    await writeIndexPages(entries, assetVersion);
+  }
+
+  /** 全量重建：同步最新外链静态资源 + 从 `.tydora` 源码重建全部已发布文章与索引页 */
+  async function rebuildAll() {
+    const assetVersion = await ensureAssets(true);
+    const entries = await loadPublishedEntries();
+    const searchIndex = buildSearchIndex(entries);
+
+    let rebuilt = 0;
+    for (let i = 0; i < entries.length; i++) {
+      await writeArticleHtml(entries, i, searchIndex, assetVersion);
+      rebuilt++;
+    }
+    await writeIndexPages(entries, assetVersion);
+
+    const totalPublishedMeta = Object.values(vault.getMeta()).filter((m) => m?.published).length;
+    const skipped = Math.max(0, totalPublishedMeta - rebuilt);
+    return { rebuilt, skipped, assetVersion };
+  }
+
+  return {
+    ensureAssets,
+    publishPost,
+    removePostStatic,
+    rebuildAll,
+  };
+}

@@ -1,0 +1,402 @@
+/**
+ * Tydora 行内模板语法 `{{模板|参数|内容}}` 的纯文本公共部件（前后端共用，零 DOM / 零 TipTap 依赖）。
+ *
+ * 约定（见 AGENTS.md 第 6 条）：
+ * - 链序：Hilite 外 → Color → Ruby 最内
+ * - 配平扫描（深度计数）处理嵌套模板，支持表格管道保护占位符 `\u0001`
+ * - 解析不了的模板形态退回 `<span data-template-error>` 错误块，两 mode 判据一致
+ */
+
+/** 目前认识的模板名 */
+export const TEMPLATE_NAMES = [
+  "Ruby",
+  "Color",
+  "Hilite",
+  "Font",
+  "Straight",
+  "Wavy",
+  "Double",
+  "Dashed",
+  "Dotted",
+] as const;
+export type TemplateName = (typeof TEMPLATE_NAMES)[number];
+
+/** 参数分隔符：竖线，或表格管道保护产生的 `\u0001`（Ruby 也兼容 `:`）。 */
+const SEPARATORS = ["|", "\u0001"];
+
+export interface TemplateMatch {
+  /** 模板名（大小写敏感） */
+  name: TemplateName;
+  /** 第一个分隔符之后的全部原文（含后续分隔符与嵌套模板） */
+  inner: string;
+  /** 在源文本里的区间 `[start, end)` */
+  start: number;
+  end: number;
+}
+
+/**
+ * 在 `text[pos]` 处尝试匹配一个模板，返回最外层匹配。不匹配返回 null。
+ */
+export function matchTemplateAt(text: string, pos: number): TemplateMatch | null {
+  if (text.charCodeAt(pos) !== 123 /* { */ || text.charCodeAt(pos + 1) !== 123) return null;
+
+  let i = pos + 2;
+  const nameStart = i;
+  while (i < text.length && /[A-Za-z]/.test(text[i])) i++;
+  if (i === nameStart) return null;
+  const rawName = text.slice(nameStart, i);
+  const name = TEMPLATE_NAMES.find((n) => n === rawName);
+  if (!name) return null;
+
+  // 名字后必须是分隔符（Ruby 额外接受 `:` 备用写法）
+  const sepCh = text[i] ?? "";
+  if (!SEPARATORS.includes(sepCh) && !(name === "Ruby" && sepCh === ":")) return null;
+  i++;
+
+  // Ruby 是严格单行语法；换行后不能继续寻找配对的 `}}`。
+  const innerStart = i;
+  let depth = 0;
+  while (i < text.length) {
+    if (name === "Ruby" && text[i] === "\n") return null;
+    if (text.charCodeAt(i) === 123 && text.charCodeAt(i + 1) === 123) {
+      depth++;
+      i += 2;
+      continue;
+    }
+    if (text.charCodeAt(i) === 125 /* } */ && text.charCodeAt(i + 1) === 125) {
+      if (depth === 0) {
+        return { name, inner: text.slice(innerStart, i), start: pos, end: i + 2 };
+      }
+      depth--;
+      i += 2;
+      continue;
+    }
+    i++;
+  }
+  return null;
+}
+
+/** 把 `inner` 按第一个分隔符切成 `[第一个参数, 其余内容]` */
+export function splitFirstParam(inner: string): { param: string; content: string } {
+  for (let i = 0; i < inner.length; i++) {
+    if (inner[i] === "|" || inner[i] === "\u0001") {
+      return { param: inner.slice(0, i).trim(), content: inner.slice(i + 1) };
+    }
+  }
+  return { param: inner.trim(), content: "" };
+}
+
+/**
+ * 按深度 0 的分隔符把 `inner` 切成 `n + 1` 段：前 n 段是参数，最后一段是内容。
+ * 分隔符数量不足 n 时返回 null。
+ */
+export function splitParams(inner: string, n: number): string[] | null {
+  let depth = 0;
+  let seps = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch === "{" && inner[i + 1] === "{") { depth++; i++; continue; }
+    if (ch === "}" && inner[i + 1] === "}") { depth--; i++; continue; }
+    if (depth === 0 && (ch === "|" || ch === "\u0001")) seps++;
+  }
+  if (seps < n) return null;
+
+  const parts: string[] = [];
+  depth = 0;
+  let start = 0;
+  for (let i = 0; i < inner.length && parts.length < n; i++) {
+    const ch = inner[i];
+    if (ch === "{" && inner[i + 1] === "{") { depth++; i++; continue; }
+    if (ch === "}" && inner[i + 1] === "}") { depth--; i++; continue; }
+    if (depth === 0 && (ch === "|" || ch === "\u0001")) {
+      parts.push(inner.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(inner.slice(start));
+  return parts;
+}
+
+/**
+ * 内容是否不能安全写成模板。返回原因字符串或 null（安全）。
+ */
+export function templateUnsafeReason(text: string): string | null {
+  if (text.includes("\u0001")) return "含表格管道占位符";
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "{" && text[i + 1] === "{") {
+      depth++;
+      i++;
+      continue;
+    }
+    if (text[i] === "}" && text[i + 1] === "}") {
+      depth--;
+      i++;
+      if (depth < 0) return "花括号不配平";
+      continue;
+    }
+    if (text[i] === "|" && depth === 0) return "含模板外的 |";
+  }
+  return depth === 0 ? null : "花括号不配平";
+}
+
+/** 找出深度 0 的第一个分隔符 */
+export function findTopLevelSeparator(text: string): { index: number; char: string } | null {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "{" && text[i + 1] === "{") {
+      depth++;
+      i++;
+      continue;
+    }
+    if (text[i] === "}" && text[i + 1] === "}") {
+      depth--;
+      i++;
+      continue;
+    }
+    if (depth === 0 && (text[i] === "|" || text[i] === "\u0001" || text[i] === ":")) {
+      return { index: i, char: text[i] };
+    }
+  }
+  return null;
+}
+
+/**
+ * Ruby 的本体恰好是一个完整模板时，翻转嵌套方向：
+ * `{{Ruby|{{Hilite|yellow|漢字}}|かんじ}}` → `{{Hilite|yellow|{{Ruby|漢字|かんじ}}}}`
+ */
+function flipRubyBaseTemplate(m: TemplateMatch): string | null {
+  if (m.name !== "Ruby") return null;
+  const sep = findTopLevelSeparator(m.inner);
+  if (!sep) return null;
+  const baseRaw = m.inner.slice(0, sep.index).trim();
+  const rest = m.inner.slice(sep.index + 1);
+  const innerTmpl = matchTemplateAt(baseRaw, 0);
+  if (!innerTmpl || innerTmpl.end !== baseRaw.length) return null;
+  const rt = rest.trim();
+  if (!rt || findTopLevelSeparator(rt)) return null;
+  const { param, content } = splitFirstParam(innerTmpl.inner);
+  if (!content) return null;
+  return `{{${innerTmpl.name}${sep.char}${param}${sep.char}{{Ruby${sep.char}${content}${sep.char}${rt}}}}}`;
+}
+
+function matchTemplateErrorAt(text: string, pos: number): { html: string; end: number } | null {
+  if (text.charCodeAt(pos) !== 123 || text.charCodeAt(pos + 1) !== 123) return null;
+  const head = /^\{\{\s*(Ruby|Color|Hilite|Font|Straight|Wavy|Double|Dashed|Dotted)\b/.exec(text.slice(pos));
+  if (!head) return null;
+  const closeIdx = text.indexOf("}}", pos);
+  const newlineIdx = text.indexOf("\n", pos);
+  const endsAtNewline = newlineIdx >= 0 && (closeIdx < 0 || newlineIdx < closeIdx);
+  const end = endsAtNewline ? newlineIdx : closeIdx >= 0 ? closeIdx + 2 : text.length;
+  const raw = text.slice(pos, end);
+  const reason =
+    head[1] === "Ruby" && raw.includes("{{", 4)
+      ? "⚠ 错误：本体里不能再放模板"
+      : "⚠ 错误：模板写法无法解析";
+  const safe = raw.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  return { html: `<span data-template-error data-reason="${reason}">${safe}</span>`, end };
+}
+
+/**
+ * 递归重写文本里的模板。
+ * `options.emitErrors` 默认 true（编辑器与 HTML 渲染一致）；摘要/纯文本提取可设为 false 以保留原文。
+ */
+export function rewriteTemplates(
+  text: string,
+  render: (match: TemplateMatch, rewrittenInner: string) => string | null,
+  options?: { emitErrors?: boolean },
+): string {
+  const emitErrors = options?.emitErrors ?? true;
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const m = matchTemplateAt(text, i);
+    if (!m) {
+      if (emitErrors) {
+        const err = matchTemplateErrorAt(text, i);
+        if (err) {
+          out += err.html;
+          i = err.end;
+          continue;
+        }
+      }
+      out += text[i];
+      i++;
+      continue;
+    }
+    const flipped = flipRubyBaseTemplate(m);
+    if (flipped) {
+      out += rewriteTemplates(flipped, render, options);
+      i = m.end;
+      continue;
+    }
+    const rendered = render(m, rewriteTemplates(m.inner, render, options));
+    if (rendered === null) {
+      if (emitErrors && m.inner.includes("{{")) {
+        const raw = text.slice(m.start, m.end);
+        const reason = m.name === "Ruby" ? "⚠ 错误：本体里不能再放模板" : "⚠ 错误：模板写法无法解析";
+        const safe = raw.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+        out += `<span data-template-error data-reason="${reason}">${safe}</span>`;
+      } else {
+        out += text.slice(m.start, m.end);
+      }
+      i = m.end;
+      continue;
+    }
+    out += rendered;
+    i = m.end;
+  }
+  return out;
+}
+
+/** 错误块 HTML */
+export function templateErrorHtml(raw: string, name: TemplateName): string {
+  const reason = name === "Ruby" ? "⚠ 错误：本体里不能再放模板" : "⚠ 错误：模板写法无法解析";
+  const safe = raw.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  return `<span data-template-error data-reason="${reason}">${safe}</span>`;
+}
+
+/** 坏模板终点位置 */
+export function templateErrorEndAt(text: string, pos: number): number | null {
+  return matchTemplateErrorAt(text, pos)?.end ?? null;
+}
+
+// ── 颜色与样式编解码 ───────────────────────────────────────────────────────
+
+export interface PaletteEntry {
+  id: string;
+  color: string;
+}
+
+export function escAttr(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+export function encodeColorParam(color: string, palette: PaletteEntry[]): string {
+  const c = String(color ?? "").trim();
+  const hit = palette.find((p) => p.color.toLowerCase() === c.toLowerCase());
+  return hit ? hit.id : c;
+}
+
+const COLOR_PARAM_RE = /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+|rgba?\([\d\s.,%]+\)|hsla?\([\d\s.,%deg]+\))$/;
+
+export function decodeColorParam(param: string, palette: PaletteEntry[]): string | null {
+  const p = String(param ?? "").trim();
+  if (!p) return null;
+  const hit = palette.find((c) => c.id === p);
+  if (hit) return hit.color;
+  return COLOR_PARAM_RE.test(p) ? p : null;
+}
+
+export function normalizePaletteColor(color: string, palette: PaletteEntry[]): string {
+  const c = String(color ?? "").trim();
+  const hit = palette.find((p) => p.id === c);
+  return hit ? hit.color : c;
+}
+
+export function toTranslucentColor(color: string, alpha = 0.38): string {
+  const c = color.trim();
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);
+  if (m) {
+    const hex = m[1].length === 3 ? m[1].split("").map((ch) => ch + ch).join("") : m[1];
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+  return `color-mix(in srgb, ${c} ${Math.round(alpha * 100)}%, transparent)`;
+}
+
+export function colorTemplateHtml(color: string, inner: string): string {
+  return `<span data-color="${escAttr(color)}">${inner}</span>`;
+}
+
+export function colorHtmlTags(color: string | null | undefined, palette: PaletteEntry[]): [string, string] {
+  return [color ? `<span data-color="${escAttr(normalizePaletteColor(color, palette))}">` : "<span>", "</span>"];
+}
+
+export function hiliteHtmlTags(color: string | null | undefined, palette: PaletteEntry[]): [string, string] {
+  return [color ? `<mark data-color="${escAttr(normalizePaletteColor(color, palette))}">` : "<mark>", "</mark>"];
+}
+
+export function hiliteTemplateHtml(color: string, inner: string): string {
+  return `<mark data-color="${escAttr(color)}">${inner}</mark>`;
+}
+
+const FONT_FAMILY_PARAM_RE = /^[\p{L}\p{N} _\-'",]+$/u;
+
+export function decodeFontParam(param: string): string | null {
+  const p = String(param ?? "").trim();
+  if (!p || !FONT_FAMILY_PARAM_RE.test(p)) return null;
+  return p;
+}
+
+export function fontTemplateHtml(family: string, inner: string): string {
+  return `<span data-font="${escAttr(family)}">${inner}</span>`;
+}
+
+export function fontHtmlTags(family: string | null | undefined): [string, string] {
+  return [family ? `<span data-font="${escAttr(family)}">` : "<span>", "</span>"];
+}
+
+export type UnderlineStyle = "straight" | "wavy" | "double" | "dashed" | "dotted";
+
+export const UNDERLINE_WIDTH_RE = /^\d+(?:\.\d+)?(?:px|em|rem)?$/;
+
+export function underlineWidthToCss(width: string | null | undefined): string {
+  const w = String(width ?? "").trim();
+  if (!w) return "2px";
+  if (/^\d+(?:\.\d+)?$/.test(w)) return `${w}px`;
+  return UNDERLINE_WIDTH_RE.test(w) ? w : "2px";
+}
+
+/** 下划线样式的行内 CSS（编辑器与静态博客共用） */
+export function buildUnderlineCss(
+  style: UnderlineStyle,
+  color: string,
+  width: string | null | undefined,
+): string {
+  const t = underlineWidthToCss(width);
+  if (style === "wavy") {
+    return [
+      "text-decoration-line: underline",
+      "text-decoration-style: wavy",
+      `text-decoration-color: ${color}`,
+      `text-decoration-thickness: ${t}`,
+      "text-underline-offset: .18em",
+      "text-decoration-skip-ink: none",
+    ].join("; ");
+  }
+  const borderWidth = style === "double" ? `max(3px, ${t})` : t;
+  const borderStyle = style === "straight" ? "solid" : style;
+  return [`border-bottom: ${borderWidth} ${borderStyle} ${color}`, "padding-bottom: .12em"].join("; ");
+}
+
+export function underlineTemplateHtml(
+  style: UnderlineStyle,
+  color: string | null,
+  width: string | null,
+  inner: string,
+): string {
+  const attrs = [
+    `class="md-underline"`,
+    `data-style="${style}"`,
+    color ? `data-color="${escAttr(color)}"` : "",
+    width ? `data-width="${escAttr(width)}"` : "",
+  ].filter(Boolean).join(" ");
+  return `<span ${attrs}>${inner}</span>`;
+}
+
+export function underlineHtmlTags(
+  style: UnderlineStyle,
+  color: string | null | undefined,
+  width: string | null | undefined,
+): [string, string] {
+  const attrs = [
+    'class="md-underline"',
+    `data-style="${style}"`,
+    color ? `data-color="${escAttr(color)}"` : "",
+    width ? `data-width="${escAttr(width)}"` : "",
+  ].filter(Boolean).join(" ");
+  return [`<span ${attrs}>`, "</span>"];
+}

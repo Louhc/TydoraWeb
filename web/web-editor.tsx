@@ -281,7 +281,6 @@ export interface WebEditorHandle {
   setSearchHighlight: (query: string) => void;
   clearSearchHighlight: () => void;
   setSearchHighlightCurrent: (mdFrom: number, mdTo: number) => void;
-  cloneDomForPublish: () => HTMLElement | null;
   cloneDomForExport: () => HTMLElement | null;
 }
 
@@ -446,10 +445,6 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
         if (editor && !editor.isDestroyed) {
           (editor.commands as any).setSearchHighlightCurrent?.(mdFrom, mdTo);
         }
-      },
-      cloneDomForPublish: () => {
-        if (!editor || editor.isDestroyed) return null;
-        return editor.view.dom.cloneNode(true) as HTMLElement;
       },
       cloneDomForExport: () => {
         if (!editor || editor.isDestroyed) return null;

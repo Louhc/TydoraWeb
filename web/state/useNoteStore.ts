@@ -19,6 +19,7 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
   const [activeSlug, setActiveSlug] = useState("");
   const [title, setTitle] = useState("");
   const [md, setMd] = useState("");
+  const [created, setCreated] = useState<number | undefined>(undefined);
   const [loading, setLoading] = useState(true);
 
   const activeSlugRef = useRef(activeSlug);
@@ -84,6 +85,7 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
         setActiveSlug(slug);
         setTitle(detail.title);
         setMd(detail.md);
+        setCreated(detail.created);
         LinkIndexService.upsertNote(slug, detail.title, detail.md);
         TagIndexService.upsertNote(slug, detail.title, detail.md);
       } catch (e) {
@@ -183,6 +185,7 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
         setActiveSlug("");
         setTitle("");
         setMd("");
+        setCreated(undefined);
       }
       onToastRef.current("已删除文章", "danger");
     } catch (e) {
@@ -235,6 +238,7 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
     currentNote,
     title,
     md,
+    created,
     loading,
     readOnly,
     saveStatus,

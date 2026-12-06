@@ -1,0 +1,447 @@
+/**
+ * 公网博客 HTML 模板（极简学术/技术风，外链 CSS/JS，安全转义，零 inline XSS）。
+ */
+
+export function escHtml(s) {
+  return String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
+}
+
+/**
+ * 安全的 `<script>` 内嵌 JSON 序列化：
+ * 转义 `<` / `>` / `&` 与 U+2028/U+2029，彻底杜绝 `</script>` 闭合注入。
+ */
+export function safeJsonForScript(data) {
+  return JSON.stringify(data)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+/** 对 slug 每段做 encodeURIComponent，杜绝单引号/特殊字符引发的 URL 或属性注入 */
+export function postHref(basePath, slug) {
+  const prefix = (basePath || "").replace(/\/+$/, "");
+  const encoded = String(slug)
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+  return `${prefix}/${encoded}.html`;
+}
+
+export function siteHref(basePath, rel) {
+  const prefix = (basePath || "").replace(/\/+$/, "");
+  const clean = rel.startsWith("/") ? rel : `/${rel}`;
+  return `${prefix}${clean}`;
+}
+
+// ── 极简线稿图标（Lucide 风格） ──────────────────────────────────────────
+const ic = (body) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+
+const ICON_SEARCH = ic('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>');
+const ICON_SUN = ic(
+  '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+);
+const ICON_PEN = ic('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>');
+const ICON_ARROW_L = ic('<path d="M19 12H5M12 19l-7-7 7-7"/>');
+const ICON_ARROW_R = ic('<path d="M5 12h14M12 5l7 7-7 7"/>');
+const ICON_CAL = ic('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>');
+const ICON_FILE = ic(
+  '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v8h6M16 13H8M16 17H8"/>',
+);
+const ICON_CLOCK = ic('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>');
+const ICON_SPARK = ic('<path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"/>');
+const ICON_LAYERS = ic('<path d="M12 2L2 7l10 5 10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/>');
+const ICON_BOOK = ic(
+  '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+);
+const ICON_TERM = ic('<path d="M4 17l6-6-6-6M12 19h8"/>');
+
+function renderShell({
+  title,
+  description,
+  activeNav,
+  basePath,
+  assetVersion,
+  includeProse = false,
+  includeKatex = false,
+  searchIndex = [],
+  bodyHtml,
+  topSlotHtml = "",
+}) {
+  const v = encodeURIComponent(assetVersion || "1");
+  const staticBase = siteHref(basePath, "/static");
+  const homeUrl = siteHref(basePath, "/");
+  const archiveUrl = siteHref(basePath, "/archive.html");
+  const aboutUrl = siteHref(basePath, "/about.html");
+  const editUrl = siteHref(basePath, "/edit/");
+
+  const navItems = [
+    [homeUrl, "文章", "home"],
+    [archiveUrl, "归档", "archive"],
+    [aboutUrl, "关于", "about"],
+  ]
+    .map(
+      ([href, label, key]) =>
+        `<a href="${escHtml(href)}"${activeNav === key ? ' class="active"' : ""}>${label}</a>`,
+    )
+    .join("");
+
+  const cssLinks = [
+    `<link rel="stylesheet" href="${escHtml(staticBase)}/tokens.css?v=${v}">`,
+    includeProse ? `<link rel="stylesheet" href="${escHtml(staticBase)}/prose.css?v=${v}">` : "",
+    includeKatex ? `<link rel="stylesheet" href="${escHtml(staticBase)}/katex/katex.min.css?v=${v}">` : "",
+    `<link rel="stylesheet" href="${escHtml(staticBase)}/blog.css?v=${v}">`,
+  ]
+    .filter(Boolean)
+    .join("\n  ");
+
+  const safeIndex = safeJsonForScript(searchIndex);
+
+  return `<!doctype html>
+<html lang="zh-CN" data-theme="black-yellow">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>${escHtml(title)}</title>
+  ${description ? `<meta name="description" content="${escHtml(description)}">` : ""}
+  <script>(function(){try{var t=localStorage.getItem("blog-theme")||"black-yellow";document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t==="white"?"light":"dark";}catch(e){}})();</script>
+  ${cssLinks}
+</head>
+<body>
+  ${topSlotHtml}
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a href="${escHtml(homeUrl)}" class="site-brand">
+        <span class="site-brand-dot" aria-hidden="true"></span>
+        <span>Tydora Blog</span>
+      </a>
+      <div class="site-header-right">
+        <nav class="site-nav" aria-label="主导航">${navItems}</nav>
+        <button type="button" class="header-btn" data-open-search title="搜索文章 (⌘K / Ctrl+K)" aria-label="搜索文章">
+          ${ICON_SEARCH}
+          <kbd class="header-kbd">⌘K</kbd>
+        </button>
+        <button type="button" id="theme-toggle" class="header-btn header-btn-icon" title="切换明暗主题" aria-label="切换明暗主题">
+          ${ICON_SUN}
+        </button>
+        <a href="${escHtml(editUrl)}" class="header-btn header-edit-link" title="打开写作后台">
+          ${ICON_PEN}
+          <span>写作</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  ${bodyHtml}
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <span>© ${new Date().getFullYear()} Tydora Blog · Written &amp; Rendered with <span class="hero-accent">.tydora</span></span>
+      <span class="site-footer-mono">static · zero runtime framework</span>
+    </div>
+  </footer>
+
+  <div id="search-overlay" class="search-overlay" hidden role="dialog" aria-modal="true" aria-label="搜索文章">
+    <div class="search-modal">
+      <div class="search-input-row">
+        ${ICON_SEARCH}
+        <input id="search-input" class="search-input" type="search" placeholder="搜索标题、标签或摘要..." autocomplete="off">
+        <kbd class="search-esc">ESC</kbd>
+      </div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+  </div>
+
+  <script>window.__blogIndex=${safeIndex};</script>
+  <script defer src="${escHtml(staticBase)}/blog.js?v=${v}"></script>
+</body>
+</html>
+`;
+}
+
+function groupPostsByYear(posts) {
+  const map = new Map();
+  for (const post of posts) {
+    const year = (post.date || "").slice(0, 4) || "----";
+    if (!map.has(year)) map.set(year, []);
+    map.get(year).push(post);
+  }
+  return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+}
+
+function collectTagStats(posts) {
+  const counts = new Map();
+  for (const post of posts) {
+    for (const tag of post.tags || []) {
+      counts.set(tag, (counts.get(tag) || 0) + 1);
+    }
+  }
+  return Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
+  const tagStats = collectTagStats(posts);
+  const yearGroups = groupPostsByYear(posts);
+
+  const tagPillsHtml = [
+    `<button type="button" class="tag-pill active" data-tag="">全部文章</button>`,
+    ...tagStats.map(
+      ([tag, count]) =>
+        `<button type="button" class="tag-pill" data-tag="${escHtml(tag)}">#${escHtml(tag)}<span class="tag-pill-count">${count}</span></button>`,
+    ),
+    `<span id="post-count-badge" class="post-count-badge">${posts.length} 篇</span>`,
+  ].join("");
+
+  const groupsHtml = yearGroups
+    .map(([year, items]) => {
+      const cards = items
+        .map((p) => {
+          const href = postHref(basePath, p.slug);
+          const tagsAttr = (p.tags || []).join("\u001f");
+          const tagsChips = (p.tags || [])
+            .map(
+              (t) =>
+                `<button type="button" class="post-tag-chip" data-filter-tag="${escHtml(t)}">#${escHtml(t)}</button>`,
+            )
+            .join("");
+
+          return `<article class="post-item" data-tags="${escHtml(tagsAttr)}">
+        <div class="post-item-head">
+          <h2 class="post-item-title"><a class="post-item-link" href="${escHtml(href)}">${escHtml(p.title)}</a></h2>
+          <time class="post-item-date" datetime="${escHtml(p.date)}">${escHtml(p.date)}</time>
+        </div>
+        ${p.excerpt ? `<p class="post-item-excerpt">${escHtml(p.excerpt)}</p>` : ""}
+        <div class="post-item-meta">
+          <span class="meta-stat">${ICON_FILE}${p.words} 字</span>
+          <span class="meta-stat">${ICON_CLOCK}${p.readingMinutes} min</span>
+          ${tagsChips ? `<div class="post-tags">${tagsChips}</div>` : ""}
+        </div>
+      </article>`;
+        })
+        .join("\n");
+
+      return `<section class="year-group">
+      <div class="year-header">
+        <span class="year-label">${escHtml(year)}</span>
+        <div class="year-rule" aria-hidden="true"></div>
+      </div>
+      <div class="post-list">
+        ${cards}
+      </div>
+    </section>`;
+    })
+    .join("\n");
+
+  const bodyHtml = `<main class="page-wrap">
+    <section class="hero">
+      <h1 class="hero-title">Tydora Blog</h1>
+      <p class="hero-desc">笔记、密码学、语言与随笔 — Written &amp; Rendered with <span class="hero-accent">.tydora</span></p>
+      <div id="tag-filter" class="tag-filter-bar" role="toolbar" aria-label="按标签筛选文章">
+        ${tagPillsHtml}
+      </div>
+    </section>
+
+    <div class="year-groups">
+      ${groupsHtml || '<div class="empty-state">暂无已发布文章</div>'}
+    </div>
+    <div id="filter-empty" class="empty-state" hidden>该标签下暂无文章</div>
+  </main>`;
+
+  return renderShell({
+    title: "Tydora Blog",
+    description: "笔记、密码学、语言与随笔 — Written & Rendered with .tydora",
+    activeNav: "home",
+    basePath,
+    assetVersion,
+    searchIndex,
+    bodyHtml,
+  });
+}
+
+export function renderArchivePage({ posts, searchIndex, basePath, assetVersion }) {
+  const yearGroups = groupPostsByYear(posts);
+
+  const sections = yearGroups
+    .map(([year, items]) => {
+      const list = items
+        .map(
+          (p) => `<div class="archive-item">
+          <span class="archive-dot" aria-hidden="true"></span>
+          <time class="archive-date" datetime="${escHtml(p.date)}">${escHtml(p.date)}</time>
+          <a class="archive-link" href="${escHtml(postHref(basePath, p.slug))}">${escHtml(p.title)}</a>
+        </div>`,
+        )
+        .join("\n");
+
+      return `<section class="year-group">
+      <div class="year-header">
+        <span class="year-label">${escHtml(year)}</span>
+        <div class="year-rule" aria-hidden="true"></div>
+      </div>
+      <div class="archive-timeline">
+        ${list}
+      </div>
+    </section>`;
+    })
+    .join("\n");
+
+  const bodyHtml = `<main class="page-wrap">
+    <section class="hero">
+      <h1 class="hero-title">归档</h1>
+      <p class="hero-desc">共收录 ${posts.length} 篇文章，按更新时间倒序排列。</p>
+    </section>
+    <div class="year-groups">
+      ${sections || '<div class="empty-state">暂无已发布文章</div>'}
+    </div>
+  </main>`;
+
+  return renderShell({
+    title: "归档 · Tydora Blog",
+    description: "Tydora Blog 文章归档",
+    activeNav: "archive",
+    basePath,
+    assetVersion,
+    searchIndex,
+    bodyHtml,
+  });
+}
+
+export function renderAboutPage({ searchIndex, basePath, assetVersion, noAuth = false }) {
+  const editUrl = siteHref(basePath, "/edit/");
+  const feat = (icon, name, desc) =>
+    `<div class="about-feat"><span class="about-feat-ic">${icon}</span><div class="about-feat-title">${name}</div><div class="about-feat-desc">${desc}</div></div>`;
+
+  const bodyHtml = `<main class="page-wrap">
+    <section class="hero">
+      <h1 class="hero-title">关于 Tydora Blog</h1>
+      <p class="hero-desc">围绕密码学、系统工程与日常语言学习构建的极简静态数字花园。</p>
+    </section>
+    <div class="about-card">
+      <p>所有文章均在自研的 <span class="hero-accent">Tydora</span> 网页端工作台撰写，以纯文本 JSON 信封 <code class="hero-accent">.tydora</code> 持久化存储，并由服务端共享解析器直接编译为轻量级静态页面与外链可缓存资源。</p>
+      <div class="about-grid">
+        ${feat(ICON_LAYERS, "服务端直出 SSG", "直接从 .tydora 源码生成干净静态 HTML，外链可缓存 CSS 与独立 KaTeX woff2 字体")}
+        ${feat(ICON_BOOK, "学术排版扩展", "原生支持 LaTeX 数学公式、日文注音、语义高亮、下划线与 15 种 Callout 提示框")}
+        ${feat(ICON_TERM, "纯文本单一真相源", "前后台共用字数、大纲、标签与模板解析契约，序列化逐字节一致")}
+      </div>
+      <p>写作后台：<a class="hero-accent" href="${escHtml(editUrl)}">${escHtml(editUrl)}</a>${noAuth ? "（演示实例，免 Token）" : "（单用户 Token 鉴权）"}。</p>
+    </div>
+  </main>`;
+
+  return renderShell({
+    title: "关于 · Tydora Blog",
+    description: "关于 Tydora Blog",
+    activeNav: "about",
+    basePath,
+    assetVersion,
+    searchIndex,
+    bodyHtml,
+  });
+}
+
+export function renderArticlePage({
+  post,
+  bodyHtml,
+  toc,
+  hasMath,
+  prev,
+  next,
+  searchIndex,
+  basePath,
+  assetVersion,
+}) {
+  const homeUrl = siteHref(basePath, "/");
+  const editUrl = `${siteHref(basePath, "/edit/")}?file=${encodeURIComponent(post.slug)}`;
+  const hasToc = Array.isArray(toc) && toc.length > 0;
+
+  const tocHtml = hasToc
+    ? `<aside class="article-toc" aria-label="文章目录">
+        <div class="article-toc-sticky">
+          <div class="article-toc-label">目录</div>
+          <nav class="article-toc-nav">
+            ${toc
+              .map(
+                (item) =>
+                  `<a href="#${escHtml(item.id)}" data-toc="${escHtml(item.id)}" class="toc-link${item.level === 3 ? " level-3" : ""}">${escHtml(item.text)}</a>`,
+              )
+              .join("\n            ")}
+          </nav>
+        </div>
+      </aside>`
+    : "";
+
+  const tagsHtml = (post.tags || [])
+    .map(
+      (tag) =>
+        `<a class="post-tag-chip" href="${escHtml(homeUrl)}?tag=${encodeURIComponent(tag)}">#${escHtml(tag)}</a>`,
+    )
+    .join("");
+
+  const renderPnCard = (item, dir) => {
+    if (!item) return `<span></span>`;
+    const href = postHref(basePath, item.slug);
+    const label =
+      dir === "next"
+        ? `<span>下一篇</span>${ICON_ARROW_R}`
+        : `${ICON_ARROW_L}<span>上一篇</span>`;
+    return `<a href="${escHtml(href)}" class="pn-card ${dir}">
+      <div class="pn-label">${label}</div>
+      <div class="pn-title">${escHtml(item.title)}</div>
+    </a>`;
+  };
+
+  const mainHtml = `<main class="article-shell">
+    <div class="article-layout${hasToc ? " has-toc" : ""}">
+      <article class="article-main">
+        <div class="article-crumb">
+          <a href="${escHtml(homeUrl)}">${ICON_ARROW_L}<span>返回文章列表</span></a>
+          <a href="${escHtml(editUrl)}">${ICON_PEN}<span>编辑此文</span></a>
+        </div>
+
+        <header class="article-header">
+          <h1 class="article-title">${escHtml(post.title)}</h1>
+          <div class="article-meta">
+            <span class="meta-stat article-meta-date">${ICON_CAL}<time datetime="${escHtml(post.date)}">${escHtml(post.date)}</time></span>
+            <span class="meta-stat">${ICON_FILE}${post.words} 字</span>
+            <span class="meta-stat">${ICON_CLOCK}${post.readingMinutes} min read</span>
+            ${tagsHtml ? `<div class="post-tags">${tagsHtml}</div>` : ""}
+          </div>
+        </header>
+
+        <div class="prose">
+          ${bodyHtml}
+        </div>
+
+        <footer class="article-footer">
+          <div class="article-footer-bar">
+            <span class="colophon-pill">${ICON_SPARK}<span>创作于 Tydora · 静态构建</span></span>
+            <button type="button" id="back-to-top" class="back-to-top">回到顶部 ↑</button>
+          </div>
+          <div class="pn-grid">
+            ${renderPnCard(prev, "prev")}
+            ${renderPnCard(next, "next")}
+          </div>
+        </footer>
+      </article>
+      ${tocHtml}
+    </div>
+  </main>`;
+
+  return renderShell({
+    title: `${post.title} · Tydora Blog`,
+    description: post.excerpt || post.title,
+    activeNav: "home",
+    basePath,
+    assetVersion,
+    includeProse: true,
+    includeKatex: hasMath,
+    searchIndex,
+    topSlotHtml:
+      '<div class="reading-progress" aria-hidden="true"><div id="reading-progress-bar" class="reading-progress-bar"></div></div>',
+    bodyHtml: mainHtml,
+  });
+}

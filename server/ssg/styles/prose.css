@@ -1,0 +1,584 @@
+/* ========== Tydora 静态博客正文排版样式（独立外链，零 !important 污染） ========== */
+
+.prose {
+  font-size: 16px;
+  line-height: 1.85;
+  color: var(--text-primary);
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose > :last-child {
+  margin-bottom: 0;
+}
+
+/* ── 段落与文本修饰 ── */
+.prose p {
+  margin: 1.1em 0;
+}
+
+.prose strong {
+  font-weight: 650;
+  color: var(--text-strong, var(--text-primary));
+}
+
+.prose em {
+  font-style: italic;
+}
+
+.prose del {
+  opacity: 0.65;
+  text-decoration: line-through;
+}
+
+.prose hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 2.2em 0;
+}
+
+/* ── 标题与悬浮锚点 ── */
+.prose h1,
+.prose h2,
+.prose h3,
+.prose h4,
+.prose h5,
+.prose h6 {
+  color: var(--text-primary);
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  scroll-margin-top: 84px;
+}
+
+.prose h1 {
+  font-size: 1.75em;
+  margin: 2.2em 0 0.8em;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--border);
+}
+
+.prose h2 {
+  font-size: 1.375em;
+  margin: 2.2em 0 0.75em;
+  padding-bottom: 0.4em;
+  border-bottom: 1px solid var(--border);
+}
+
+.prose h3 {
+  font-size: 1.15em;
+  margin: 1.8em 0 0.6em;
+}
+
+.prose h4 {
+  font-size: 1.02em;
+  margin: 1.5em 0 0.5em;
+}
+
+.prose h5,
+.prose h6 {
+  font-size: 0.92em;
+  margin: 1.3em 0 0.4em;
+  color: var(--text-secondary);
+}
+
+.prose .heading-anchor {
+  margin-left: 0.45em;
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  font-weight: 400;
+  color: var(--accent);
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.prose h2:hover .heading-anchor,
+.prose h3:hover .heading-anchor,
+.prose .heading-anchor:focus {
+  opacity: 0.85;
+}
+
+/* ── 链接、双链与行内标签 ── */
+.prose a:not(.heading-anchor):not(.md-tag):not(.wiki-link) {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+  transition: text-decoration-color 0.15s ease;
+}
+
+.prose a:not(.heading-anchor):not(.md-tag):not(.wiki-link):hover {
+  text-decoration-color: var(--accent);
+}
+
+.prose .wiki-link {
+  display: inline;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.95em;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  text-decoration: none;
+  transition: background 0.15s ease;
+}
+
+.prose a.wiki-link:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.prose .wiki-link-unresolved {
+  color: var(--text-secondary);
+  background: var(--bg-hover);
+}
+
+.prose .md-tag {
+  display: inline-block;
+  padding: 0 7px;
+  margin: 0 1px;
+  border-radius: 999px;
+  font-size: 0.82em;
+  line-height: 1.65;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  text-decoration: none;
+  vertical-align: baseline;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.prose .md-tag:hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* ── Tydora 行内扩展：高亮、颜色、下划线、注音、错误块 ── */
+.prose mark,
+.prose mark.md-hilite {
+  color: inherit;
+  background-color: rgba(255, 229, 143, 0.36);
+  padding: 0.08em 0.22em;
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.prose .md-underline {
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.prose ruby.md-ruby {
+  ruby-position: over;
+  ruby-align: center;
+}
+
+.prose ruby.md-ruby rt {
+  font-size: 0.56em;
+  font-weight: 500;
+  line-height: 1.1;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.prose [data-template-error] {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--danger, #e06c75);
+  background: color-mix(in srgb, var(--danger, #e06c75) 12%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--danger, #e06c75) 45%, transparent);
+}
+
+/* ── 列表与任务列表 ── */
+.prose ul,
+.prose ol {
+  margin: 1.05em 0;
+  padding-left: 1.5em;
+}
+
+.prose ul {
+  list-style: disc;
+}
+
+.prose ul ul {
+  list-style: circle;
+}
+
+.prose ol {
+  list-style: decimal;
+}
+
+.prose li {
+  margin: 0.42em 0;
+  line-height: 1.8;
+}
+
+.prose li::marker {
+  color: var(--text-tertiary);
+}
+
+.prose li > p {
+  margin: 0.35em 0;
+}
+
+.prose ul.task-list {
+  list-style: none;
+  padding-left: 0.2em;
+}
+
+.prose li.task-list-item {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55em;
+}
+
+.prose .task-checkbox {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  transform: translateY(2px);
+  flex-shrink: 0;
+}
+
+/* ── 引用块 ── */
+.prose blockquote {
+  margin: 1.4em 0;
+  padding: 0.75em 1.1em;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 0.96em;
+}
+
+.prose blockquote > :first-child {
+  margin-top: 0;
+}
+
+.prose blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+/* ── Callouts（15 种类型，支持 <details> 折叠） ── */
+.prose .callout {
+  margin: 1.5em 0;
+  padding: 0.9em 1.1em;
+  border-left: 3.5px solid var(--callout-color, var(--accent));
+  border-radius: 0 10px 10px 0;
+  background: var(--callout-bg, var(--bg-secondary));
+}
+
+.prose .callout-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  font-size: 0.9em;
+  font-weight: 650;
+  color: var(--callout-color, var(--accent));
+  margin-bottom: 0.45em;
+  list-style: none;
+}
+
+.prose details.callout > summary.callout-title {
+  cursor: pointer;
+  user-select: none;
+}
+
+.prose details.callout > summary.callout-title::-webkit-details-marker {
+  display: none;
+}
+
+.prose details.callout > summary.callout-title::after {
+  content: "▸";
+  margin-left: auto;
+  font-size: 0.8em;
+  opacity: 0.75;
+  transition: transform 0.15s ease;
+}
+
+.prose details.callout[open] > summary.callout-title::after {
+  content: "▾";
+}
+
+.prose details.callout:not([open]) > summary.callout-title {
+  margin-bottom: 0;
+}
+
+.prose .callout-body > :first-child {
+  margin-top: 0;
+}
+
+.prose .callout-body > :last-child {
+  margin-bottom: 0;
+}
+
+.prose .callout-note,
+.prose .callout-abstract,
+.prose .callout-info,
+.prose .callout-faq {
+  --callout-color: #3b82f6;
+  --callout-bg: rgba(59, 130, 246, 0.08);
+}
+
+.prose .callout-tip,
+.prose .callout-success {
+  --callout-color: #22c55e;
+  --callout-bg: rgba(34, 197, 94, 0.08);
+}
+
+.prose .callout-important,
+.prose .callout-question,
+.prose .callout-example {
+  --callout-color: #a855f7;
+  --callout-bg: rgba(168, 85, 247, 0.08);
+}
+
+.prose .callout-warning {
+  --callout-color: #eab308;
+  --callout-bg: rgba(234, 179, 8, 0.09);
+}
+
+.prose .callout-caution,
+.prose .callout-failure,
+.prose .callout-danger,
+.prose .callout-bug {
+  --callout-color: #ef4444;
+  --callout-bg: rgba(239, 68, 68, 0.08);
+}
+
+.prose .callout-quote {
+  --callout-color: #9ca3af;
+  --callout-bg: rgba(156, 163, 175, 0.1);
+}
+
+/* ── 行内代码与代码块 ── */
+.prose code:not(.hljs) {
+  font-family: var(--font-mono);
+  font-size: 0.87em;
+  padding: 0.15em 0.42em;
+  border-radius: 5px;
+  background: var(--bg-code-inline);
+  color: var(--text-code);
+}
+
+.prose .code-block {
+  margin: 1.5em 0;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-code);
+  overflow: hidden;
+}
+
+.prose .code-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-secondary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+
+.prose .code-block-lang {
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+.prose .code-block-copy {
+  padding: 2px 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.prose .code-block-copy:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border);
+}
+
+.prose .code-block-copy.copied {
+  color: var(--accent);
+}
+
+.prose .code-block pre {
+  margin: 0;
+  padding: 15px 16px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.68;
+  tab-size: 2;
+}
+
+.prose .code-block pre code {
+  display: block;
+  font-family: inherit;
+  background: transparent;
+  padding: 0;
+  color: var(--text-primary);
+}
+
+/* 语法高亮配色（跟随深/浅主题自动切换） */
+:root {
+  --hljs-keyword: #ff7b72;
+  --hljs-string: #a5d6ff;
+  --hljs-comment: #8b949e;
+  --hljs-number: #79c0ff;
+  --hljs-built_in: #ffa657;
+  --hljs-title: #d2a8ff;
+}
+
+html[data-theme="white"] {
+  --hljs-keyword: #cf222e;
+  --hljs-string: #0a3069;
+  --hljs-comment: #6e7781;
+  --hljs-number: #0550ae;
+  --hljs-built_in: #953800;
+  --hljs-title: #8250df;
+}
+
+.prose .hljs-keyword,
+.prose .hljs-selector-tag,
+.prose .hljs-type,
+.prose .hljs-meta {
+  color: var(--hljs-keyword);
+}
+
+.prose .hljs-string,
+.prose .hljs-attribute,
+.prose .hljs-symbol,
+.prose .hljs-bullet,
+.prose .hljs-addition,
+.prose .hljs-template-tag,
+.prose .hljs-template-variable {
+  color: var(--hljs-string);
+}
+
+.prose .hljs-title,
+.prose .hljs-name,
+.prose .hljs-section {
+  color: var(--hljs-title);
+}
+
+.prose .hljs-comment,
+.prose .hljs-quote,
+.prose .hljs-deletion {
+  color: var(--hljs-comment);
+  font-style: italic;
+}
+
+.prose .hljs-number,
+.prose .hljs-literal,
+.prose .hljs-regexp,
+.prose .hljs-params,
+.prose .hljs-variable {
+  color: var(--hljs-number);
+}
+
+.prose .hljs-built_in,
+.prose .hljs-operator {
+  color: var(--hljs-built_in);
+}
+
+.prose .hljs-emphasis {
+  font-style: italic;
+}
+
+.prose .hljs-strong {
+  font-weight: 650;
+}
+
+/* ── 数学公式（KaTeX） ── */
+.prose .tydora-math-inline {
+  display: inline-block;
+  margin: 0 0.1em;
+}
+
+.prose .tydora-math-block {
+  margin: 1.65em 0;
+  padding: 1.25em 1.25em;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+  text-align: center;
+}
+
+.prose .tydora-math-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+}
+
+.prose .tydora-math-block .katex-display {
+  margin: 0;
+  text-align: center;
+}
+
+.prose .katex {
+  font-size: 1.08em;
+}
+
+/* ── 表格 ── */
+.prose .table-scroll {
+  margin: 1.5em 0;
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14.5px;
+  text-align: left;
+}
+
+.prose thead {
+  background: var(--bg-secondary);
+}
+
+.prose th {
+  padding: 10px 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border);
+}
+
+.prose td {
+  padding: 10px 14px;
+  color: var(--text-secondary);
+  border-top: 1px solid var(--border);
+}
+
+.prose tbody tr:first-child td {
+  border-top: none;
+}
+
+.prose tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+/* ── 图片 ── */
+.prose img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1.5em auto;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}

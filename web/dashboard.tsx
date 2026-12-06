@@ -103,7 +103,7 @@ export default function Dashboard() {
     if (!store.activeSlug || publishing) return;
     setPublishing(true);
     try {
-      await publishNoteDocument({ slug: store.activeSlug, title: store.title, md: store.md, mode, editorHandle: editorRef.current, flushSave: store.flushSave });
+      await publishNoteDocument({ slug: store.activeSlug, title: store.title, md: store.md, flushSave: store.flushSave });
       store.markPublished(store.activeSlug);
       toast(`《${store.title || store.activeSlug}》已发布`, "success");
     } catch (e) { toast(`发布失败：${(e as Error).message}`, "danger"); }
@@ -143,7 +143,7 @@ export default function Dashboard() {
           hasActiveNote={!!store.activeSlug} publishing={publishing}
           onToggleLeft={layout.toggleLeft} onToggleRight={layout.toggleRight} onChangeMode={setMode}
           onPublish={() => void handlePublish()} onOpenXhs={() => setXhsOpen(true)}
-          onExport={() => { downloadTydoraFile(store.activeSlug, store.title, store.md); toast("已导出 .tydora", "success"); }}
+          onExport={() => { downloadTydoraFile(store.activeSlug, store.title, store.md, store.created); toast("已导出 .tydora", "success"); }}
           onCopySource={() => void navigator.clipboard.writeText(store.md).then(() => toast("已复制源码", "info")).catch(() => toast("复制失败", "danger"))}
           onRequestDelete={() => setDelOpen(true)}
         />

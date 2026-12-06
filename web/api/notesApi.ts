@@ -29,6 +29,8 @@ export interface NoteDetail {
   slug: string;
   title: string;
   md: string;
+  created?: number;
+  updated?: number;
 }
 
 export interface SaveNotePayload {
@@ -38,13 +40,12 @@ export interface SaveNotePayload {
 
 export interface PublishPayload {
   slug: string;
-  title: string;
-  html: string;
 }
 
 export interface PublishResponse {
   ok: boolean;
   url: string;
+  bytes?: number;
 }
 
 export interface UploadAssetResponse {
