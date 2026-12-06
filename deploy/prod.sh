@@ -1,7 +1,8 @@
 #!/bin/bash
 # prod 部署：仅在用户确认后执行。pull main → 依赖有变则 ci → build → restart prod → Bearer rebuild。
 set -euo pipefail
-KEY=${ALIYUN_KEY:-C:\\Users\\lenovo\\.ssh\\aliyun}
+# Windows 请用 prod.ps1（本机 bash 可能为 WSL，无 ssh key）；此脚本供 unix/Git Bash。
+KEY=${ALIYUN_KEY:-$HOME/.ssh/aliyun}
 ssh -i "$KEY" -o BatchMode=yes root@120.77.70.138 bash -s <<'EOF'
 set -euo pipefail
 cd /opt/TydoraWeb

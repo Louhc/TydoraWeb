@@ -1,7 +1,8 @@
 #!/bin/bash
 # dev 部署：pull dev → 依赖有变则 ci → build → restart dev → rebuild dev。本机执行，ssh 上服务器。
 set -euo pipefail
-KEY=${ALIYUN_KEY:-C:\\Users\\lenovo\\.ssh\\aliyun}
+# Windows 请用 dev.ps1（本机 bash 可能为 WSL，无 ssh key）；此脚本供 unix/Git Bash。
+KEY=${ALIYUN_KEY:-$HOME/.ssh/aliyun}
 ssh -i "$KEY" -o BatchMode=yes root@120.77.70.138 bash -s <<'EOF'
 set -euo pipefail
 cd /opt/TydoraWeb-dev

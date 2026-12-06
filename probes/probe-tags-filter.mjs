@@ -1,0 +1,26 @@
+// 首页标签筛选实测：API 发布临时 tagged 篇 → .tag-pill 筛选 → 清理
+const mk = await (await fetch("http://127.0.0.1:9222/json/new?about:blank", { method: "PUT" })).json();
+const ws = new WebSocket(mk.webSocketDebuggerUrl);
+await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+let id = 0; const pending = new Map();
+ws.addEventListener("message", (d) => { const m = JSON.parse(d.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } });
+const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async (e) => (await send("Runtime.evaluate", { expression: e, returnByValue: true, awaitPromise: true })).result?.result?.value;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const B = "http://120.77.70.138:3081";
+const G = `localStorage.getItem("tydora-dev-guest")`;
+await send("Page.enable"); await send("Runtime.enable");
+await send("Page.navigate", { url: B + "/dev/?cb=" + Date.now() });
+await sleep(3000);
+const md = "# tag-probe\n\n#甲标签 正文。\n";
+console.log("create", await ev(`fetch("/dev/api/notes/tag-probe", { method: "PUT", headers: { "content-type": "application/json", "x-guest-id": ${G} }, body: JSON.stringify({ title: "tag-probe", md: ${JSON.stringify(md)} }) }).then(r => r.status)`));
+console.log("publish", await ev(`fetch("/dev/api/publish", { method: "POST", headers: { "content-type": "application/json", "x-guest-id": ${G} }, body: JSON.stringify({ slug: "tag-probe" }) }).then(r => r.status)`));
+await send("Page.navigate", { url: B + "/dev/?cb=" + Date.now() });
+await sleep(3500);
+console.log("pills", JSON.stringify(await ev(`[...document.querySelectorAll("#tag-filter .tag-pill")].map(p => p.textContent)`)));
+await ev(`[...document.querySelectorAll("#tag-filter .tag-pill")].find(p => p.textContent.includes("甲标签"))?.click()`);
+await sleep(600);
+console.log("filtered", JSON.stringify(await ev(`[...document.querySelectorAll(".post-item")].filter(i => getComputedStyle(i).display !== "none").map(i => i.querySelector(".post-item-title")?.textContent)`)));
+console.log("clean", await ev(`fetch("/dev/api/unpublish/tag-probe", { method: "POST", headers: { "x-guest-id": ${G} } }).then(r => r.status)`), await ev(`fetch("/dev/api/notes/tag-probe", { method: "DELETE", headers: { "x-guest-id": ${G} } }).then(r => r.status)`));
+await fetch("http://127.0.0.1:9222/json/close/" + mk.id);
+process.exit(0);
