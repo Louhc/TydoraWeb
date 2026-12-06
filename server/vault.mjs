@@ -60,6 +60,7 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
   const historyDir = path.join(rootDir, ".history");
   const metaFile = path.join(rootDir, "meta.json");
   const markersFile = path.join(rootDir, "tree-markers.json");
+  const templatesFile = path.join(rootDir, "templates.json");
 
   await mkdir(vaultDir, { recursive: true });
   await mkdir(historyDir, { recursive: true });
@@ -122,6 +123,74 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
       starred: [...treeMarkers.starred],
       initialized: treeMarkers.initialized,
     };
+  }
+
+  function normalizeTemplateList(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const id = String(item.id || "").trim().slice(0, 80);
+      const label = String(item.label || "").trim().slice(0, 60);
+      if (!id || !label || seen.has(id)) continue;
+      seen.add(id);
+      const desc = String(item.desc || "").trim().slice(0, 120);
+      const md = String(item.md ?? "").slice(0, 65536);
+      out.push({ id, label, desc, md });
+      if (out.length >= 50) break;
+    }
+    return out;
+  }
+
+  let templatesStore = { templates: [], defaultTemplateId: "blank", initialized: false };
+  try {
+    const loadedTpl = JSON.parse(await readFile(templatesFile, "utf8"));
+    if (loadedTpl && typeof loadedTpl === "object") {
+      templatesStore = {
+        templates: normalizeTemplateList(loadedTpl.templates),
+        defaultTemplateId:
+          typeof loadedTpl.defaultTemplateId === "string" && loadedTpl.defaultTemplateId.trim()
+            ? loadedTpl.defaultTemplateId.trim().slice(0, 80)
+            : "blank",
+        initialized: true,
+      };
+    }
+  } catch {
+    templatesStore = { templates: [], defaultTemplateId: "blank", initialized: false };
+  }
+
+  function getTemplates() {
+    return {
+      templates: templatesStore.templates.map((t) => ({ ...t })),
+      defaultTemplateId: templatesStore.defaultTemplateId,
+      initialized: templatesStore.initialized,
+    };
+  }
+
+  async function saveTemplates(next) {
+    const templates = normalizeTemplateList(next?.templates);
+    const rawDef =
+      typeof next?.defaultTemplateId === "string" && next.defaultTemplateId.trim()
+        ? next.defaultTemplateId.trim().slice(0, 80)
+        : "blank";
+    templatesStore = {
+      templates,
+      defaultTemplateId: rawDef,
+      initialized: true,
+    };
+    await writeAtomic(
+      templatesFile,
+      JSON.stringify(
+        {
+          templates: templatesStore.templates,
+          defaultTemplateId: templatesStore.defaultTemplateId,
+        },
+        null,
+        2,
+      ) + "\n",
+    );
+    return getTemplates();
   }
 
   async function saveMeta() {
@@ -498,6 +567,8 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
     },
     getTreeMarkers,
     saveTreeMarkers,
+    getTemplates,
+    saveTemplates,
     readDoc,
     docExists,
     writeDoc,

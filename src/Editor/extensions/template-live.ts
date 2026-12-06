@@ -3,6 +3,7 @@ import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { DOMParser as PMDOMParser, Fragment } from "@tiptap/pm/model";
 import { Mapping } from "@tiptap/pm/transform";
 import {
+  isValidTemplateSource,
   matchTemplateAt,
   renderRegisteredTemplate,
   rewriteTemplates,
@@ -220,8 +221,8 @@ export const TemplateLive = Extension.create({
           if (rendered && rendered !== raw) {
             const parsed = parseHtmlFragment(rendered);
             if (parsed) frag = convertFragment(parsed, outerMarks);
-          } else if (m.inner.includes("{{")) {
-            // 配平但渲染不了（如注音本体里塞模板）→ 错误块，与刷新后一致
+          } else if (!isValidTemplateSource(raw)) {
+            // 配平但参数/嵌套不合法（如 {{Ruby|a|b|c}} 或注音本体里塞模板）→ 错误块，与刷新后及博客端一致
             const parsed = parseHtmlFragment(templateErrorHtml(raw, m.name));
             if (parsed) frag = convertFragment(parsed, outerMarks);
           }

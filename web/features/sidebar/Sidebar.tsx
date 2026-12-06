@@ -51,6 +51,7 @@ import {
 import TreeContextMenu, { type TreeContextMenuItem } from "./TreeContextMenu";
 import FolderPickerModal, { type MoveTargetEntry } from "./FolderPickerModal";
 import { useTreeMarquee } from "./useTreeMarquee";
+import type { SettingsTabId } from "../settings/SettingsModal";
 
 const EXP_KEY = IS_DEMO ? "tydora-demo-expanded" : "tydora-expanded";
 const SORT_KEY = IS_DEMO ? "tydora-demo-sort" : "tydora-tree-sort";
@@ -277,7 +278,7 @@ interface SidebarProps {
   onUnpublishNote: (slug: string) => Promise<void>;
   onTogglePinNote: (slug: string, pinned: boolean) => Promise<boolean>;
   onEnableProtection: (slug: string) => Promise<{ ok: boolean; error?: string }>;
-  onOpenSettings: (tab?: "general" | "editor" | "theme" | "actions" | "shortcuts" | "about") => void;
+  onOpenSettings: (tab?: SettingsTabId) => void;
   onToast: (text: string, type?: "success" | "info" | "danger") => void;
 }
 

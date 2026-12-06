@@ -8,42 +8,28 @@ import {
   Folder,
   FolderPlus,
   Loader2,
+  Plus,
   RotateCcw,
+  SlidersHorizontal,
 } from "lucide-react";
 import { isValidSlug } from "@shared/tydora-format";
 import type { NoteSummary } from "../../api/notesApi";
+import { renderTemplateContent, type ArticleTemplate } from "../../state/useTemplates";
+import TemplateEditorForm from "../settings/TemplateEditorForm";
 
 interface NewArticleViewProps {
   notes: NoteSummary[];
   folders?: string[];
   initialDir?: string;
+  initialTitle?: string;
   canCancel: boolean;
+  templates: ReadonlyArray<ArticleTemplate>;
+  defaultTemplateId: string;
+  onCreateTemplate: (input: { label: string; desc?: string; md: string }) => Promise<ArticleTemplate | null>;
+  onOpenTemplateManager: () => void;
   onCancel: () => void;
   onCreate: (payload: { slug: string; title: string; initialMd: string }) => Promise<boolean>;
 }
-
-type TemplateId = "blank" | "outline" | "frontmatter";
-
-const TEMPLATES: ReadonlyArray<{
-  id: TemplateId;
-  label: string;
-  desc: string;
-  md: string;
-}> = [
-  { id: "blank", label: "空白文档", desc: "直接开始自由书写", md: "" },
-  {
-    id: "outline",
-    label: "结构大纲",
-    desc: "含背景 / 正文 / 小结章节",
-    md: "## 背景\n\n\n## 正文\n\n\n## 小结\n\n",
-  },
-  {
-    id: "frontmatter",
-    label: "带标签头",
-    desc: "预置 YAML tags 属性块",
-    md: "---\ntags: []\n---\n\n",
-  },
-];
 
 /** 从标题生成默认 slug 片段（保留中文与空格，剔除非法路径字符） */
 function slugSegmentFromTitle(raw: string): string {
@@ -89,29 +75,59 @@ export default function NewArticleView({
   notes,
   folders = [],
   initialDir = "",
+  initialTitle = "",
   canCancel,
+  templates,
+  defaultTemplateId,
+  onCreateTemplate,
+  onOpenTemplateManager,
   onCancel,
   onCreate,
 }: NewArticleViewProps) {
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initialTitle);
   const [dir, setDir] = useState(() => normalizeDirPath(initialDir));
   const [customDirOpen, setCustomDirOpen] = useState(false);
   const [customDirDraft, setCustomDirDraft] = useState("");
   const [customDirs, setCustomDirs] = useState<string[]>([]);
   const [slugPart, setSlugPart] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
-  const [template, setTemplate] = useState<TemplateId>("blank");
+  const [templateId, setTemplateId] = useState<string>(
+    () => defaultTemplateId || templates[0]?.id || "blank",
+  );
+  const [templateTouched, setTemplateTouched] = useState(false);
+  const [inlineCreateOpen, setInlineCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const titleInputRef = useRef<HTMLInputElement>(null);
   const customDirInputRef = useRef<HTMLInputElement>(null);
 
-  // 当用户从侧栏不同文件夹点击 "+" 时同步初始目录
+  // 未手动切换模板时跟随默认模板（含异步从服务端拉取完成后的同步）；所选模板被删除时回退
+  useEffect(() => {
+    const exists = templates.some((t) => t.id === templateId);
+    if (!templateTouched) {
+      const target = templates.some((t) => t.id === defaultTemplateId)
+        ? defaultTemplateId
+        : templates[0]?.id || "blank";
+      if (target !== templateId) setTemplateId(target);
+      return;
+    }
+    if (!exists) {
+      const fallback = templates.some((t) => t.id === defaultTemplateId)
+        ? defaultTemplateId
+        : templates[0]?.id || "blank";
+      setTemplateId(fallback);
+    }
+  }, [templates, defaultTemplateId, templateId, templateTouched]);
+
+  // 当用户从侧栏不同文件夹点击 "+" 或点击缺失双链时同步初始目录与预填标题
   useEffect(() => {
     const normalized = normalizeDirPath(initialDir);
     setDir(normalized);
+    setTitle(initialTitle);
+    setSlugTouched(false);
+    setSlugPart("");
     titleInputRef.current?.focus();
-  }, [initialDir]);
+  }, [initialDir, initialTitle]);
 
   useEffect(() => {
     if (customDirOpen) {
@@ -119,23 +135,29 @@ export default function NewArticleView({
     }
   }, [customDirOpen]);
 
-  // Esc 快捷键取消并返回当前文章
+  // Esc 快捷键：优先收起内联面板，其次取消并返回当前文章
   useEffect(() => {
-    if (!canCancel) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (customDirOpen) {
-          setCustomDirOpen(false);
-          setCustomDirDraft("");
-          return;
-        }
+      if (e.key !== "Escape") return;
+      if (inlineCreateOpen) {
+        e.preventDefault();
+        setInlineCreateOpen(false);
+        return;
+      }
+      if (customDirOpen) {
+        e.preventDefault();
+        setCustomDirOpen(false);
+        setCustomDirDraft("");
+        return;
+      }
+      if (canCancel) {
         e.preventDefault();
         onCancel();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canCancel, customDirOpen, onCancel]);
+  }, [canCancel, customDirOpen, inlineCreateOpen, onCancel]);
 
   const existingDirs = useMemo(() => {
     const base = extractExistingDirs(notes);
@@ -188,20 +210,43 @@ export default function NewArticleView({
     setCustomDirDraft("");
   };
 
+  const selectedTemplate = useMemo(
+    () => templates.find((t) => t.id === templateId) ?? templates[0],
+    [templates, templateId],
+  );
+
+  const previewMd = useMemo(() => {
+    if (!selectedTemplate?.md) return "";
+    const previewTitle = title.trim() || finalSlug.split("/").pop() || "未命名文章";
+    const previewSlug = finalSlug || (dir ? `${dir}/${previewTitle}` : previewTitle);
+    return renderTemplateContent(selectedTemplate.md, {
+      title: previewTitle,
+      slug: previewSlug,
+      dir,
+    });
+  }, [selectedTemplate, title, finalSlug, dir]);
+
   const handleSubmit = async () => {
+    if (inlineCreateOpen) return;
     if (customDirOpen) {
       confirmCustomDir();
       return;
     }
     if (!validation.ok || submitting) return;
     setSubmitting(true);
-    const tpl = TEMPLATES.find((t) => t.id === template) ?? TEMPLATES[0];
     const resolvedTitle = title.trim() || finalSlug.split("/").pop() || finalSlug;
+    const initialMd = selectedTemplate
+      ? renderTemplateContent(selectedTemplate.md, {
+          title: resolvedTitle,
+          slug: finalSlug,
+          dir,
+        })
+      : "";
     try {
       await onCreate({
         slug: finalSlug,
         title: resolvedTitle,
-        initialMd: tpl.md,
+        initialMd,
       });
     } finally {
       setSubmitting(false);
@@ -436,19 +481,52 @@ export default function NewArticleView({
             </div>
           </div>
 
-          {/* 3. 起稿方式 */}
-          <div className="space-y-2">
-            <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
-              初始内容
+          {/* 3. 起稿方式（内置 + 自定义模板） */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
+                初始内容（模板）
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-inline-new-tpl="1"
+                  onClick={() => setInlineCreateOpen((v) => !v)}
+                  className={`px-2 py-0.5 rounded-md text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer border ${
+                    inlineCreateOpen
+                      ? "bg-t-accent/15 text-[var(--accent)] border-t-accent/40 font-medium"
+                      : "text-[var(--text-secondary)] border-transparent hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>新建模板</span>
+                </button>
+                <button
+                  type="button"
+                  data-manage-templates="1"
+                  onClick={onOpenTemplateManager}
+                  className="px-2 py-0.5 rounded-md text-[11px] inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  <span>管理模板</span>
+                </button>
+              </div>
             </div>
+
             <div className="flex flex-wrap gap-2">
-              {TEMPLATES.map((t) => {
-                const active = template === t.id;
+              {templates.map((t) => {
+                const active = selectedTemplate?.id === t.id;
+                const isDef = t.id === defaultTemplateId;
                 return (
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setTemplate(t.id)}
+                    data-template-option={t.id}
+                    data-active={active ? "1" : "0"}
+                    onClick={() => {
+                      setTemplateId(t.id);
+                      setTemplateTouched(true);
+                    }}
                     className={`px-3 py-1.5 rounded-md text-xs transition-colors cursor-pointer border flex items-center gap-2 ${
                       active
                         ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border-t-accent/45 font-medium"
@@ -456,13 +534,56 @@ export default function NewArticleView({
                     }`}
                   >
                     <span>{t.label}</span>
-                    <span className="text-[10px] text-[var(--text-tertiary)] hidden sm:inline">
-                      {t.desc}
-                    </span>
+                    {!t.builtin && (
+                      <span className="px-1 py-0.5 leading-none rounded bg-t-accent/12 text-[var(--accent)] text-[9.5px] font-medium">
+                        自定义
+                      </span>
+                    )}
+                    {isDef && t.id !== "blank" && (
+                      <span className="text-[9.5px] text-[var(--text-tertiary)]">默认</span>
+                    )}
+                    {t.desc && (
+                      <span className="text-[10px] text-[var(--text-tertiary)] hidden sm:inline">
+                        {t.desc}
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
+
+            {inlineCreateOpen ? (
+              <TemplateEditorForm
+                heading="新建自定义模板"
+                submitText="创建并选用"
+                onSubmit={async (values) => {
+                  const created = await onCreateTemplate(values);
+                  if (created) {
+                    setTemplateId(created.id);
+                    setTemplateTouched(true);
+                    setInlineCreateOpen(false);
+                  }
+                }}
+                onCancel={() => setInlineCreateOpen(false)}
+              />
+            ) : (
+              previewMd.trim().length > 0 && (
+                <div
+                  data-template-preview="1"
+                  className="rounded-lg bg-t-panel/60 border border-t-border/45 px-3 py-2.5 space-y-1"
+                >
+                  <div className="flex items-center justify-between text-[10.5px] text-[var(--text-tertiary)]">
+                    <span>模板内容预览</span>
+                    {selectedTemplate?.md.includes("{{") && (
+                      <span>占位符已按当前标题与日期实时替换</span>
+                    )}
+                  </div>
+                  <pre className="m-0 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)] whitespace-pre-wrap break-words max-h-36 overflow-y-auto">
+                    {previewMd}
+                  </pre>
+                </div>
+              )
+            )}
           </div>
         </div>
 

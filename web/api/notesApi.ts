@@ -144,6 +144,19 @@ export interface TreeMarkersPayload {
   initialized?: boolean;
 }
 
+export interface StoredTemplateItem {
+  id: string;
+  label: string;
+  desc: string;
+  md: string;
+}
+
+export interface TemplatesPayload {
+  templates: StoredTemplateItem[];
+  defaultTemplateId: string;
+  initialized?: boolean;
+}
+
 export interface UploadAssetResponse {
   ok: boolean;
   url: string;
@@ -353,6 +366,17 @@ export const notesApi = {
     signal?: AbortSignal,
   ): Promise<{ ok: boolean; folded: string[]; starred: string[]; initialized: boolean }> {
     return requestJson("PUT", "/api/tree-markers", payload, { signal });
+  },
+
+  getTemplates(signal?: AbortSignal): Promise<TemplatesPayload> {
+    return requestJson<TemplatesPayload>("GET", "/api/templates", undefined, { signal });
+  },
+
+  saveTemplates(
+    payload: { templates: StoredTemplateItem[]; defaultTemplateId: string },
+    signal?: AbortSignal,
+  ): Promise<{ ok: boolean } & TemplatesPayload> {
+    return requestJson("PUT", "/api/templates", payload, { signal });
   },
 
   getNote(slug: string, signal?: AbortSignal): Promise<NoteDetail> {

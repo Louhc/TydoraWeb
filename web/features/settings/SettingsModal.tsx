@@ -7,16 +7,20 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FilePlus2,
   FileText,
   Images,
   Info,
   KeyRound,
   Keyboard,
+  LayoutTemplate,
   Lock,
   LogOut,
   Palette,
   PenLine,
+  Pencil,
   Pin,
+  Plus,
   RotateCcw,
   Search,
   Settings,
@@ -37,9 +41,18 @@ import {
   type FontPreset,
   type MenuDensity,
 } from "../../state/useSettings";
+import { type ArticleTemplate } from "../../state/useTemplates";
 import { CODE_THEMES, type CodeTheme } from "@/themes/codeThemes";
+import TemplateEditorForm from "./TemplateEditorForm";
 
-export type SettingsTabId = "general" | "editor" | "theme" | "actions" | "shortcuts" | "about";
+export type SettingsTabId =
+  | "general"
+  | "editor"
+  | "templates"
+  | "theme"
+  | "actions"
+  | "shortcuts"
+  | "about";
 
 interface SettingsModalProps {
   open: boolean;
@@ -51,12 +64,21 @@ interface SettingsModalProps {
   currentNote: NoteSummary | undefined;
   activeSlug: string;
   activeTitle: string;
+  activeMd: string;
   hasActiveNote: boolean;
   readOnly: boolean;
   showLogout: boolean;
+  builtinTemplates: ReadonlyArray<ArticleTemplate>;
+  customTemplates: ReadonlyArray<ArticleTemplate>;
+  allTemplates: ReadonlyArray<ArticleTemplate>;
+  defaultTemplateId: string;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onResetSettings: () => void;
   onThemeChange: (next: ThemeId) => void;
+  onCreateTemplate: (input: { label: string; desc?: string; md: string }) => Promise<ArticleTemplate | null>;
+  onUpdateTemplate: (id: string, patch: { label: string; desc?: string; md: string }) => Promise<boolean>;
+  onDeleteTemplate: (id: string) => Promise<boolean>;
+  onSetDefaultTemplate: (id: string) => Promise<void>;
   onTogglePin: (slug: string, pinned: boolean) => Promise<boolean>;
   onEnableProtection: (slug: string, token?: string) => Promise<{ ok: boolean; error?: string }>;
   onUnlockProtection: (slug: string, token: string) => Promise<{ ok: boolean; error?: string }>;
@@ -87,6 +109,12 @@ const NAV_ITEMS: ReadonlyArray<NavDef> = [
     label: "编辑器",
     icon: PenLine,
     keywords: ["编辑器", "editor", "宽度", "字体", "字号", "行高", "段间距", "打字机", "行号", "代码块", "工具栏", "排版"],
+  },
+  {
+    id: "templates",
+    label: "文章模板",
+    icon: LayoutTemplate,
+    keywords: ["模板", "template", "新建", "自定义模板", "默认模板", "大纲", "变量", "占位符"],
   },
   {
     id: "theme",
@@ -394,12 +422,21 @@ export default function SettingsModal({
   currentNote,
   activeSlug,
   activeTitle,
+  activeMd,
   hasActiveNote,
   readOnly,
   showLogout,
+  builtinTemplates,
+  customTemplates,
+  allTemplates,
+  defaultTemplateId,
   onUpdateSettings,
   onResetSettings,
   onThemeChange,
+  onCreateTemplate,
+  onUpdateTemplate,
+  onDeleteTemplate,
+  onSetDefaultTemplate,
   onTogglePin,
   onEnableProtection,
   onUnlockProtection,
@@ -418,6 +455,11 @@ export default function SettingsModal({
   const [showUnlockToken, setShowUnlockToken] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [unlockBusy, setUnlockBusy] = useState(false);
+  const [tplDraft, setTplDraft] = useState<
+    | { mode: "create"; label: string; desc: string; md: string }
+    | { mode: "edit"; id: string; label: string; desc: string; md: string }
+    | null
+  >(null);
 
   const protectedNotes = useMemo(() => notes.filter((n) => n.protected), [notes]);
 
@@ -429,6 +471,7 @@ export default function SettingsModal({
     setUnlockToken("");
     setShowUnlockToken(false);
     setUnlockError(null);
+    setTplDraft(null);
   }, [open, initialTab]);
 
   // 自动选中当前打开的受保护文章，否则选中第一篇受保护文章
@@ -886,6 +929,203 @@ export default function SettingsModal({
                       />
                     }
                   />
+                </SettingsCard>
+              </>
+            )}
+
+            {activeTab === "templates" && (
+              <>
+                <SettingsCard title="默认新建模板">
+                  <SettingsRow
+                    title="默认选中的初始模板"
+                    desc="点击「新建文章」时默认预选该模板，随时可在新建页切换"
+                    control={
+                      <select
+                        aria-label="默认新建模板"
+                        data-default-template-select="1"
+                        value={defaultTemplateId}
+                        onChange={(e) => void onSetDefaultTemplate(e.target.value)}
+                        className="h-8 px-2.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] cursor-pointer max-w-[200px]"
+                      >
+                        {allTemplates.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.label}
+                            {t.builtin ? "（内置）" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    }
+                  />
+                </SettingsCard>
+
+                <section className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                    <h3 className="text-[11px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wider">
+                      自定义模板（{customTemplates.length}）
+                    </h3>
+                    <div className="flex items-center gap-1.5">
+                      {hasActiveNote && (
+                        <button
+                          type="button"
+                          data-save-current-as-tpl="1"
+                          onClick={() =>
+                            setTplDraft({
+                              mode: "create",
+                              label: `${activeTitle || activeSlug} 模板`,
+                              desc: "提取自当前文章",
+                              md: activeMd,
+                            })
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-[var(--bg-primary)] border border-t-border/60 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-t-accent/60 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <FilePlus2 className="w-3 h-3 text-[var(--accent)]" />
+                          <span>当前文章存为模板</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-new-template-btn="1"
+                        onClick={() =>
+                          setTplDraft({
+                            mode: "create",
+                            label: "",
+                            desc: "",
+                            md: "# {{title}}\n\n> 日期：{{date}}\n\n",
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-[var(--bg-secondary)] text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 transition-opacity cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3 stroke-[2.5]" />
+                        <span>新建模板</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {tplDraft && (
+                    <TemplateEditorForm
+                      key={tplDraft.mode === "edit" ? tplDraft.id : `new-${tplDraft.label}`}
+                      heading={tplDraft.mode === "edit" ? `编辑模板「${tplDraft.label}」` : "新建自定义模板"}
+                      initialLabel={tplDraft.label}
+                      initialDesc={tplDraft.desc}
+                      initialMd={tplDraft.md}
+                      submitText={tplDraft.mode === "edit" ? "保存修改" : "创建模板"}
+                      onCancel={() => setTplDraft(null)}
+                      onSubmit={async (vals) => {
+                        if (tplDraft.mode === "edit") {
+                          const ok = await onUpdateTemplate(tplDraft.id, vals);
+                          if (ok) setTplDraft(null);
+                        } else {
+                          const created = await onCreateTemplate(vals);
+                          if (created) setTplDraft(null);
+                        }
+                      }}
+                    />
+                  )}
+
+                  {customTemplates.length === 0 ? (
+                    <div className="rounded-xl bg-t-bg/60 border border-t-border/45 px-4 py-6 text-center text-xs text-[var(--text-tertiary)]">
+                      还没有自定义模板，点击右上角「新建模板」或将当前文章保存为模板。
+                    </div>
+                  ) : (
+                    <div className="rounded-xl bg-t-bg/60 border border-t-border/45 divide-y divide-t-border/35 overflow-hidden">
+                      {customTemplates.map((tpl) => {
+                        const isDef = defaultTemplateId === tpl.id;
+                        return (
+                          <div
+                            key={tpl.id}
+                            data-custom-template-row={tpl.id}
+                            className="px-4 py-3 flex items-start justify-between gap-3"
+                          >
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[13px] font-medium text-[var(--text-primary)] truncate">
+                                  {tpl.label}
+                                </span>
+                                {isDef && (
+                                  <span className="px-1.5 py-0.5 rounded bg-t-accent/15 text-[var(--accent)] text-[10px] font-medium shrink-0">
+                                    默认
+                                  </span>
+                                )}
+                              </div>
+                              {tpl.desc && (
+                                <div className="text-[11px] text-[var(--text-tertiary)] truncate">
+                                  {tpl.desc}
+                                </div>
+                              )}
+                              <pre className="mt-1.5 px-2.5 py-1.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/40 text-[10.5px] font-mono text-[var(--text-secondary)] max-h-16 overflow-hidden whitespace-pre-wrap break-all leading-relaxed">
+                                {tpl.md.trim() || "（空内容）"}
+                              </pre>
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0 pt-0.5">
+                              {!isDef && (
+                                <button
+                                  type="button"
+                                  title="设为默认新建模板"
+                                  onClick={() => void onSetDefaultTemplate(tpl.id)}
+                                  className="px-2 py-1 rounded-md text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                                >
+                                  设为默认
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                title="编辑模板"
+                                aria-label={`编辑模板 ${tpl.label}`}
+                                onClick={() =>
+                                  setTplDraft({
+                                    mode: "edit",
+                                    id: tpl.id,
+                                    label: tpl.label,
+                                    desc: tpl.desc,
+                                    md: tpl.md,
+                                  })
+                                }
+                                className="p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                title="删除模板"
+                                aria-label={`删除模板 ${tpl.label}`}
+                                onClick={() => void onDeleteTemplate(tpl.id)}
+                                className="p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--danger)] hover:bg-t-danger/10 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                <SettingsCard title="内置模板（可基于此派生自定义模板）">
+                  {builtinTemplates.map((tpl) => (
+                    <SettingsRow
+                      key={tpl.id}
+                      title={tpl.label}
+                      desc={tpl.desc}
+                      control={
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTplDraft({
+                              mode: "create",
+                              label: `${tpl.label}（自定义）`,
+                              desc: tpl.desc,
+                              md: tpl.md,
+                            })
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-t-accent/60 transition-colors cursor-pointer"
+                        >
+                          基于此新建
+                        </button>
+                      }
+                    />
+                  ))}
                 </SettingsCard>
               </>
             )}

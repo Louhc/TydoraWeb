@@ -168,6 +168,13 @@
   -webkit-box-decoration-break: clone;
 }
 
+/* 高亮包裹 ruby 时注音一起高亮：rt 高出 mark 行盒、底色盖不到，
+   经 --hilite-bg（mark 行内 style 写入）取同色；==普通高亮== 退默认底色。 */
+.prose mark .md-ruby rt {
+  background-color: var(--hilite-bg, rgba(255, 229, 143, 0.36));
+  border-radius: 2px;
+}
+
 .prose .md-underline {
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;

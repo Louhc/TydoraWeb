@@ -21,7 +21,11 @@ import {
   indentOnInput,
 } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
-import { tydoraMarkdownLanguage } from "@/Editor/markdown-language";
+import {
+  templateErrorShorthandTag,
+  templateShorthandTag,
+  tydoraMarkdownLanguage,
+} from "@/Editor/markdown-language";
 import type { ModeSyncAnchor } from "./editor/commands";
 
 const externalSync = Annotation.define<boolean>();
@@ -49,6 +53,12 @@ const mdHighlight = HighlightStyle.define([
   { tag: tags.special(tags.string), color: "var(--hljs-string)" },
   { tag: tags.contentSeparator, color: "var(--text-secondary)" },
   { tag: tags.meta, color: "var(--hljs-comment)" },
+  { tag: templateShorthandTag, color: "var(--accent)" },
+  {
+    tag: templateErrorShorthandTag,
+    color: "var(--danger, #e06c75)",
+    textDecoration: "underline wavy var(--danger, #e06c75)",
+  },
 ]);
 
 const cmTheme = EditorView.theme({

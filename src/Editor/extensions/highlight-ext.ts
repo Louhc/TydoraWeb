@@ -17,9 +17,12 @@ import {
   installTemplateRuleOnce,
   hiliteHtmlTags,
   registerTemplateRenderer,
+  rewriteMarkShorthand,
   splitFirstParam,
   templateUnsafeReason,
+  withProtectedCodeAndMath,
 } from "../markdown-templates";
+import { installMarkdownRuleOnce } from "./markdown-setup";
 
 /**
  * 把调色板颜色变成**半透明**版本 ✓（高亮底色淡一点 ✓，但文字颜色不受影响 ✓）。
@@ -92,26 +95,70 @@ export function applyMarkToInlineNodes(
     return false;
   }
 }
+/** 判断无色 highlight 连续 run 能否安全序列化为 `==...==` 简写（含包裹 ruby 等行内节点） */
+function canSerializeEqShorthand(parent: any, index: number, mark: any, dir: 1 | -1): boolean {
+  const nodes: any[] = [];
+  let i = dir === 1 ? index : index - 1;
+  while (i >= 0 && i < parent.childCount) {
+    const child = parent.child(i);
+    if (!(child.marks ?? []).some((m: any) => m.eq(mark))) break;
+    if (dir === 1) nodes.push(child);
+    else nodes.unshift(child);
+    i += dir;
+  }
+  if (nodes.length === 0) return false;
+  for (const child of nodes) {
+    if (child.isText) {
+      const t = child.text ?? "";
+      if (t.includes("\n") || t.includes("==")) return false;
+    }
+  }
+  const first = nodes[0];
+  if (first.isText) {
+    const t = first.text ?? "";
+    if (!t || /\s/.test(t[0]) || t[0] === "=") return false;
+  }
+  const last = nodes[nodes.length - 1];
+  if (last.isText) {
+    const t = last.text ?? "";
+    if (!t || /\s/.test(t[t.length - 1]) || t[t.length - 1] === "=") return false;
+  }
+  return true;
+}
+
 export const TydoraHighlight = Highlight.extend({
   // 高亮（==text==）去掉默认的「行首或空白」前缀限制，支持行中即时渲染
   addInputRules() {
-    return [markInputRule({ find: /(==(?!\s+==)((?:[^=]+))==(?!\s+==))$/, type: this.type })];
+    return [
+      markInputRule({
+        find: /(==(?!\s+==)((?:[^=]+))==(?!\s+==))$/,
+        type: this.type,
+        getAttributes: () => ({ shorthand: "==" }),
+      }),
+    ];
   },
   // ⚠️ 底色要**半透明** ✓、文字颜色**继承** ✓（用户要求：淡一点、不要改文字颜色 ✓）。
   // 底色仍由行内 style 给出（调色板颜色 + alpha ✓）；行内**只写 background-color**，
   // 不写 color ✓ —— 文字颜色交给 CSS 的 `color: inherit` ✓。
   addAttributes() {
     const parent = (this.parent?.() ?? {}) as Record<string, any>;
-    if (!parent.color) return parent;
+    const shorthandAttr = {
+      default: null,
+      parseHTML: (el: HTMLElement) => el.getAttribute("data-shorthand") || null,
+      renderHTML: () => ({}),
+    };
+    if (!parent.color) return { ...parent, shorthand: shorthandAttr };
     return {
       ...parent,
+      shorthand: shorthandAttr,
       color: {
         ...parent.color,
         renderHTML: (attributes: Record<string, any>) =>
           attributes.color
             ? {
                 "data-color": attributes.color,
-                style: `background-color: ${toTranslucentColor(attributes.color)}`,
+                // --hilite-bg 供被包裹 ruby 的注音（绝对定位 ::after）取同色高亮
+                style: `background-color: ${toTranslucentColor(attributes.color)}; --hilite-bg: ${toTranslucentColor(attributes.color)}`,
               }
             : {},
       },
@@ -136,13 +183,25 @@ export const TydoraHighlight = Highlight.extend({
           open(_state: any, mark: any, parent: any, index: number) {
             const run = collectMarkRunText(parent, index, mark, 1);
             const color = mark.attrs.color ? encodeColorParam(mark.attrs.color, HIGHLIGHT_COLORS) : "";
-            if (!color || templateUnsafeReason(run)) return hiliteHtmlTags(color || null, HIGHLIGHT_COLORS)[0];
+            if (!color) {
+              if (mark.attrs.shorthand === "==" && canSerializeEqShorthand(parent, index, mark, 1)) {
+                return "==";
+              }
+              return hiliteHtmlTags(null, HIGHLIGHT_COLORS)[0];
+            }
+            if (templateUnsafeReason(run)) return hiliteHtmlTags(color, HIGHLIGHT_COLORS)[0];
             return `{{Hilite|${color}|`;
           },
           close(_state: any, mark: any, parent: any, index: number) {
             const run = collectMarkRunText(parent, index, mark, -1);
             const color = mark.attrs.color ? encodeColorParam(mark.attrs.color, HIGHLIGHT_COLORS) : "";
-            if (!color || templateUnsafeReason(run)) return hiliteHtmlTags(color || null, HIGHLIGHT_COLORS)[1];
+            if (!color) {
+              if (mark.attrs.shorthand === "==" && canSerializeEqShorthand(parent, index, mark, -1)) {
+                return "==";
+              }
+              return hiliteHtmlTags(null, HIGHLIGHT_COLORS)[1];
+            }
+            if (templateUnsafeReason(run)) return hiliteHtmlTags(color, HIGHLIGHT_COLORS)[1];
             return "}}";
           },
         },
@@ -155,6 +214,18 @@ export const TydoraHighlight = Highlight.extend({
               return hiliteTemplateHtml(color, content);
             });
             installTemplateRuleOnce(markdownit);
+            // 解析 ==高亮== 简写（与博客 SSG 共用 rewriteMarkShorthand，兼容内部嵌套 {{Ruby|...}} 与单 '='）
+            if (installMarkdownRuleOnce(markdownit, "md_mark_shorthand")) {
+              markdownit.core.ruler.before("inline", "md_mark_shorthand", (state: any) => {
+                for (const token of state.tokens ?? []) {
+                  if (token?.type !== "inline" || typeof token.content !== "string") continue;
+                  if (!token.content.includes("==")) continue;
+                  token.content = withProtectedCodeAndMath(token.content, (chunk) =>
+                    rewriteMarkShorthand(chunk, '<mark data-shorthand="==">', "</mark>"),
+                  );
+                }
+              });
+            }
           },
         },
       },

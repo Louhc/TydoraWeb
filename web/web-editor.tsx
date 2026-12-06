@@ -42,6 +42,7 @@ import { TableFloatingToolbar as TableFloatingToolbarComponent } from "@/Editor/
 import { SearchHighlight } from "@/Editor/extensions/search-highlight";
 import { WikiLink } from "@/Editor/extensions/wiki-link";
 import { Tag } from "@/Editor/extensions/tag";
+import { TemplateError } from "@/Editor/extensions/template-error";
 import { TemplateLive } from "@/Editor/extensions/template-live";
 import { Callout } from "@/Editor/extensions/callout";
 import { StripStyle } from "@/Editor/extensions/strip-style";
@@ -277,6 +278,7 @@ export function buildWebExtensions(opts?: {
     Ruby,
     RubyMeasure,
     Underline,
+    TemplateError,
     TemplateLive,
     Toc,
     CodeBlockToolbar,
@@ -315,9 +317,25 @@ interface WebEditorProps {
   editable?: boolean;
   showLineNumbers?: boolean;
   typewriterMode?: boolean;
+  existingNotes?: ReadonlyArray<{ slug: string; title: string }>;
   onUploadImage?: (file: File) => Promise<string | null>;
   onContextMenu?: (pos: { x: number; y: number }) => void;
   onMathClick?: (info: { latex: string; block: boolean; pos: number }) => void;
+}
+
+function buildWikiTargetSet(
+  list: ReadonlyArray<{ slug: string; title: string }>,
+): Set<string> {
+  const targets = new Set<string>();
+  for (const n of list) {
+    if (n.slug) {
+      targets.add(n.slug);
+      const base = n.slug.split("/").pop();
+      if (base) targets.add(base);
+    }
+    if (n.title) targets.add(n.title);
+  }
+  return targets;
 }
 
 const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor(
@@ -327,6 +345,7 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     editable = true,
     showLineNumbers = false,
     typewriterMode = false,
+    existingNotes,
     onUploadImage,
     onContextMenu,
     onMathClick,
@@ -341,6 +360,8 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
   editableRef.current = editable;
   const onMathClickRef = useRef(onMathClick);
   onMathClickRef.current = onMathClick;
+  const existingNotesRef = useRef(existingNotes);
+  existingNotesRef.current = existingNotes;
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -387,6 +408,12 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
       },
     },
     onCreate: ({ editor: ed }) => {
+      const wkStorage = (ed.storage as any)?.wikiLink;
+      if (wkStorage && existingNotesRef.current) {
+        const targets = buildWikiTargetSet(existingNotesRef.current);
+        wkStorage.checkExists = (name: string) => targets.has(name);
+        wkStorage.listeners?.forEach((fn: () => void) => fn());
+      }
       const initial = (ed.storage as any).markdown?.getMarkdown?.() as string | undefined;
       if (typeof initial === "string") {
         lastEmittedRef.current = initial;
@@ -406,6 +433,16 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
       editor.setEditable(editable);
     }
   }, [editor, editable]);
+
+  // 笔记列表变化时同步 WikiLink 存在/缺失状态（不触发文档事务）
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !existingNotes) return;
+    const wkStorage = (editor.storage as any)?.wikiLink;
+    if (!wkStorage) return;
+    const targets = buildWikiTargetSet(existingNotes);
+    wkStorage.checkExists = (name: string) => targets.has(name);
+    wkStorage.listeners?.forEach((fn: () => void) => fn());
+  }, [editor, existingNotes]);
 
   // 外部受控更新（例如查找替换）同步回 TipTap 且不回环触发 onChange
   useEffect(() => {

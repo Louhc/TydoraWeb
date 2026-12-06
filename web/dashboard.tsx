@@ -18,6 +18,7 @@ import { useAuth } from "./state/useAuth";
 import { useNoteStore } from "./state/useNoteStore";
 import { useSettings, type AppSettings } from "./state/useSettings";
 import { useSidebarLayout } from "./state/useSidebarLayout";
+import { useTemplates } from "./state/useTemplates";
 import { useTheme, type ThemeId } from "./state/useTheme";
 import { useFindReplace } from "./state/useFindReplace";
 import { BLOG_FRONTEND_URL } from "./api/notesApi";
@@ -123,6 +124,7 @@ function Workspace({
   } | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [composeDir, setComposeDir] = useState<string | null>(null);
+  const [composeTitle, setComposeTitle] = useState("");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [ac, setAc] = useState<{ kind: "wiki" | "tag"; query: string; x: number; y: number; from: number } | null>(null);
   const [mathDialog, setMathDialog] = useState<MathDialogState | null>(null);
@@ -155,6 +157,7 @@ function Workspace({
   }, []);
 
   const store = useNoteStore({ autoSave: settings.autoSave, onToast: toast });
+  const templates = useTemplates({ onToast: toast });
   const notesRef = useRef(store.notes);
   notesRef.current = store.notes;
   const fr = useFindReplace({ md: store.md, mode, activeSlug: store.activeSlug, editorRef, sourceRef, onApplyMd: store.editMd });
@@ -304,12 +307,33 @@ function Workspace({
   // 双链与标签交互事件桥接
   useEffect(() => {
     const onWikiClick = (e: Event) => {
-      const name = decodeURIComponent((e as CustomEvent).detail?.noteName ?? "");
-      const target = notesRef.current.find((n) => n.title === name || n.slug === name || n.slug.endsWith(`/${name}`));
+      const rawName = String((e as CustomEvent).detail?.noteName ?? "");
+      let name = rawName;
+      try {
+        name = decodeURIComponent(rawName);
+      } catch {
+        /* keep raw */
+      }
+      const cleanName = name.trim();
+      if (!cleanName) return;
+      const target = notesRef.current.find(
+        (n) => n.title === cleanName || n.slug === cleanName || n.slug.endsWith(`/${cleanName}`),
+      );
       if (target) {
         setComposeDir(null);
+        setComposeTitle("");
         void store.open(target.slug);
+        return;
       }
+      // 目标笔记不存在：切入新建文章视图并预填目标名称（支持 子目录/名称）
+      const normalized = cleanName.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+      const slashIdx = normalized.lastIndexOf("/");
+      const nextDir = slashIdx >= 0 ? normalized.slice(0, slashIdx) : "";
+      const nextTitle = slashIdx >= 0 ? normalized.slice(slashIdx + 1) : normalized;
+      void store.flushSave();
+      setComposeTitle(nextTitle);
+      setComposeDir(nextDir);
+      if (layout.isMobile) layout.closeAll();
     };
     const onTagClick = (e: Event) => {
       setSelectedTag((e as CustomEvent).detail?.tag ?? null);
@@ -346,7 +370,7 @@ function Workspace({
       window.removeEventListener("tag-trigger", onTagAc);
       window.removeEventListener("math-dialog-open", onMathOpen);
     };
-  }, [store.open, layout.setRightOpen]);
+  }, [store.open, store.flushSave, layout.setRightOpen, layout.isMobile, layout.closeAll]);
 
   const handleMathClick = useCallback((info: { latex: string; block: boolean; pos: number }) => {
     setMathDialog({
@@ -440,6 +464,7 @@ function Workspace({
 
   const handleOpenCreate = useCallback((initialDir = "") => {
     void store.flushSave();
+    setComposeTitle("");
     setComposeDir(initialDir);
     if (layout.isMobile) layout.closeAll();
   }, [store.flushSave, layout.isMobile, layout.closeAll]);
@@ -734,8 +759,16 @@ function Workspace({
             notes={store.notes}
             folders={store.folders}
             initialDir={composeDir}
+            initialTitle={composeTitle}
             canCancel={!!store.activeSlug}
-            onCancel={() => setComposeDir(null)}
+            templates={templates.allTemplates}
+            defaultTemplateId={templates.defaultTemplateId}
+            onCreateTemplate={templates.createTemplate}
+            onOpenTemplateManager={() => openSettings("templates")}
+            onCancel={() => {
+              setComposeDir(null);
+              setComposeTitle("");
+            }}
             onCreate={handleCreateSubmit}
           />
         ) : !store.activeSlug ? (
@@ -767,6 +800,7 @@ function Workspace({
                 editable={!store.readOnly}
                 showLineNumbers={settings.irLineNumbers}
                 typewriterMode={settings.typewriterMode}
+                existingNotes={store.notes}
                 onUploadImage={handleUploadImage}
                 onContextMenu={setCtxPos}
                 onMathClick={handleMathClick}
@@ -861,9 +895,18 @@ function Workspace({
         currentNote={store.currentNote}
         activeSlug={store.activeSlug}
         activeTitle={store.title}
+        activeMd={store.md}
         hasActiveNote={!creating && !!store.activeSlug}
         readOnly={store.readOnly}
         showLogout={authRequired}
+        builtinTemplates={templates.builtinTemplates}
+        customTemplates={templates.customTemplates}
+        allTemplates={templates.allTemplates}
+        defaultTemplateId={templates.defaultTemplateId}
+        onCreateTemplate={templates.createTemplate}
+        onUpdateTemplate={templates.updateTemplate}
+        onDeleteTemplate={templates.deleteTemplate}
+        onSetDefaultTemplate={templates.setDefaultTemplateId}
         onUpdateSettings={onUpdateSettings}
         onResetSettings={() => {
           onResetSettings();

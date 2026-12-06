@@ -7,6 +7,8 @@
  * - 解析不了的模板形态退回 `<span data-template-error>` 错误块，两 mode 判据一致
  */
 
+import { HIGHLIGHT_COLORS, TEXT_COLORS } from "./palette";
+
 /** 目前认识的模板名 */
 export const TEMPLATE_NAMES = [
   "Ruby",
@@ -162,6 +164,154 @@ export function findTopLevelSeparator(text: string): { index: number; char: stri
 }
 
 /**
+ * 解析 `{{Ruby|本体|读音}}`（或 `:` / `\u0001` 分隔）的内部文本。
+ * 严格要求恰好两段（本体与读音均非空、不含额外顶层分隔符、不含未翻转的嵌套模板）。
+ */
+export function parseRubyInner(inner: string): { base: string; rt: string } | null {
+  if (inner.includes("{{") || inner.includes("}}")) return null;
+  const sep = findTopLevelSeparator(inner);
+  if (!sep) return null;
+  const base = inner.slice(0, sep.index).trim();
+  const rest = inner.slice(sep.index + 1);
+  if (findTopLevelSeparator(rest) !== null) return null;
+  const rt = rest.trim();
+  if (!base || !rt) return null;
+  return { base, rt };
+}
+
+/**
+ * 判断一段完整 `{{...}}` 模板源码是否合法（供源码模式、即时渲染、静态博客三端共用同一判据）。
+ */
+export function isValidTemplateSource(text: string): boolean {
+  return (
+    withProtectedCodeAndMath(text, (masked) => (isValidTemplateMasked(masked) ? "1" : "0")) === "1"
+  );
+}
+
+function isValidTemplateMasked(text: string): boolean {
+  const m = matchTemplateAt(text, 0);
+  if (!m || m.end !== text.length) return false;
+
+  if (m.name === "Ruby") {
+    const flipped = flipRubyBaseTemplate(m);
+    if (flipped) return isValidTemplateMasked(flipped);
+    return parseRubyInner(m.inner) !== null;
+  }
+
+  let content = "";
+  if (m.name === "Hilite") {
+    const { param, content: c } = splitFirstParam(m.inner);
+    if (!decodeColorParam(param, HIGHLIGHT_COLORS) || !c) return false;
+    content = c;
+  } else if (m.name === "Color") {
+    const { param, content: c } = splitFirstParam(m.inner);
+    if (!decodeColorParam(param, TEXT_COLORS) || !c) return false;
+    content = c;
+  } else if (m.name === "Font") {
+    const { param, content: c } = splitFirstParam(m.inner);
+    if (!decodeFontParam(param) || !c) return false;
+    content = c;
+  } else {
+    // Straight / Wavy / Double / Dashed / Dotted
+    const parts = splitParams(m.inner, 2);
+    if (!parts) return false;
+    const [colorParam, widthParam, c] = parts;
+    const rawColor = colorParam.trim();
+    if (rawColor && !decodeColorParam(rawColor, TEXT_COLORS)) return false;
+    const width = widthParam.trim();
+    if (width && !UNDERLINE_WIDTH_RE.test(width)) return false;
+    if (!c) return false;
+    content = c;
+  }
+
+  // 检查内容中嵌套的已知模板是否全部合法
+  let i = 0;
+  while (i < content.length) {
+    if (content.charCodeAt(i) === 123 && content.charCodeAt(i + 1) === 123) {
+      const nested = matchTemplateAt(content, i);
+      if (nested) {
+        if (!isValidTemplateMasked(content.slice(nested.start, nested.end))) return false;
+        i = nested.end;
+        continue;
+      }
+      const err = matchTemplateErrorAt(content, i);
+      if (err) return false;
+    }
+    i++;
+  }
+  return true;
+}
+
+const HTML_TAG_AT_RE = /^<\/?[A-Za-z][^>\n]*>/;
+
+/**
+ * 渲染 `==高亮==` 简写（编辑器加载与静态博客渲染共用）：
+ * - 允许内部包含单个 `=`（如模板先渲染出的 `<ruby class="md-ruby">...</ruby>`、`<span data-color="...">` 或 `a = b`）；
+ * - 跳过 HTML 标签内部属性，且严格排除 `===` 边界与首尾空白。
+ */
+export function rewriteMarkShorthand(
+  text: string,
+  openTag = '<mark class="md-hilite">',
+  closeTag = "</mark>",
+): string {
+  if (!text.includes("==")) return text;
+  let out = "";
+  let i = 0;
+
+  while (i < text.length) {
+    if (text[i] === "<") {
+      const tagMatch = HTML_TAG_AT_RE.exec(text.slice(i));
+      if (tagMatch) {
+        out += tagMatch[0];
+        i += tagMatch[0].length;
+        continue;
+      }
+    }
+
+    if (
+      text[i] === "=" &&
+      text[i + 1] === "=" &&
+      text[i - 1] !== "=" &&
+      text[i + 2] !== "=" &&
+      i + 2 < text.length &&
+      !/\s/.test(text[i + 2])
+    ) {
+      let j = i + 2;
+      let closeIdx = -1;
+      while (j < text.length && text[j] !== "\n") {
+        if (text[j] === "<") {
+          const tagMatch = HTML_TAG_AT_RE.exec(text.slice(j));
+          if (tagMatch) {
+            j += tagMatch[0].length;
+            continue;
+          }
+        }
+        if (text[j] === "=" && text[j + 1] === "=") {
+          if (text[j - 1] === "=" || text[j + 2] === "=") {
+            while (j < text.length && text[j] === "=") j++;
+            continue;
+          }
+          if (j > i + 2 && !/\s/.test(text[j - 1])) {
+            closeIdx = j;
+          }
+          break;
+        }
+        j++;
+      }
+      if (closeIdx > i + 2) {
+        out += `${openTag}${text.slice(i + 2, closeIdx)}${closeTag}`;
+        i = closeIdx + 2;
+        continue;
+      }
+    }
+
+    out += text[i++];
+  }
+
+  return out;
+}
+
+/**
  * Ruby 的本体恰好是一个完整模板时，翻转嵌套方向：
  * `{{Ruby|{{Hilite|yellow|漢字}}|かんじ}}` → `{{Hilite|yellow|{{Ruby|漢字|かんじ}}}}`
  */
@@ -193,7 +343,7 @@ function matchTemplateErrorAt(text: string, pos: number): { html: string; end: n
     head[1] === "Ruby" && raw.includes("{{", 4)
       ? "⚠ 错误：本体里不能再放模板"
       : "⚠ 错误：模板写法无法解析";
-  const safe = raw.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const safe = raw.replace(/\u0001/g, "|").replace(/&/g, "&amp;").replace(/</g, "&lt;");
   return { html: `<span data-template-error data-reason="${reason}">${safe}</span>`, end };
 }
 
@@ -322,13 +472,16 @@ export function rewriteTemplates(
     }
     const rendered = render(m, rewriteTemplates(m.inner, render, options));
     if (rendered === null) {
-      if (emitErrors && m.inner.includes("{{")) {
-        const raw = text.slice(m.start, m.end);
-        const reason = m.name === "Ruby" ? "⚠ 错误：本体里不能再放模板" : "⚠ 错误：模板写法无法解析";
-        const safe = raw.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      const raw = text.slice(m.start, m.end);
+      if (emitErrors && !isValidTemplateMasked(raw)) {
+        const reason =
+          m.name === "Ruby" && m.inner.includes("{{")
+            ? "⚠ 错误：本体里不能再放模板"
+            : "⚠ 错误：模板写法无法解析";
+        const safe = raw.replace(/\u0001/g, "|").replace(/&/g, "&amp;").replace(/</g, "&lt;");
         out += `<span data-template-error data-reason="${reason}">${safe}</span>`;
       } else {
-        out += text.slice(m.start, m.end);
+        out += raw;
       }
       i = m.end;
       continue;
@@ -342,7 +495,7 @@ export function rewriteTemplates(
 /** 错误块 HTML */
 export function templateErrorHtml(raw: string, name: TemplateName): string {
   const reason = name === "Ruby" ? "⚠ 错误：本体里不能再放模板" : "⚠ 错误：模板写法无法解析";
-  const safe = raw.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const safe = raw.replace(/\u0001/g, "|").replace(/&/g, "&amp;").replace(/</g, "&lt;");
   return `<span data-template-error data-reason="${reason}">${safe}</span>`;
 }
 

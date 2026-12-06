@@ -284,6 +284,19 @@ export async function startBlogServer() {
           return sendJson(res, 200, { ok: true, ...saved });
         }
 
+        // 自定义新建文章模板 GET/PUT /api/templates（跨设备同步）
+        if (req.method === "GET" && seg[0] === "templates" && seg.length === 1) {
+          return sendJson(res, 200, vault.getTemplates(), { "cache-control": "no-store" });
+        }
+
+        if (req.method === "PUT" && seg[0] === "templates" && seg.length === 1) {
+          const stale = checkClientBuildVersion(req);
+          if (stale) return sendJson(res, stale.status, stale.payload);
+          const body = JSON.parse(await readUtf8Body(req));
+          const saved = await vault.saveTemplates(body);
+          return sendJson(res, 200, { ok: true, ...saved });
+        }
+
         // 文件夹列表 GET /api/folders（包含空文件夹，支持文件树展示新建空目录）
         if (req.method === "GET" && seg[0] === "folders" && seg.length === 1) {
           const folders = await vault.listFolders();

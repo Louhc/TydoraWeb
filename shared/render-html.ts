@@ -20,9 +20,10 @@ import {
   decodeColorParam,
   decodeFontParam,
   escAttr,
-  findTopLevelSeparator,
   matchTemplateAt,
   normalizePaletteColor,
+  parseRubyInner,
+  rewriteMarkShorthand,
   rewriteTemplates,
   splitFirstParam,
   splitParams,
@@ -191,7 +192,7 @@ function renderTydoraTemplatesInText(text: string): string {
             const color = decodeColorParam(param, HIGHLIGHT_COLORS);
             if (!color) return null;
             const bg = toTranslucentColor(color);
-            return `<mark class="md-hilite" data-color="${escAttr(color)}" style="background-color: ${escAttr(bg)}">${content}</mark>`;
+            return `<mark class="md-hilite" data-color="${escAttr(color)}" style="background-color: ${escAttr(bg)}; --hilite-bg: ${escAttr(bg)}">${content}</mark>`;
           }
           case "Color": {
             const { param, content } = splitFirstParam(inner);
@@ -232,14 +233,10 @@ function renderTydoraTemplatesInText(text: string): string {
             return `<span ${attrs}>${content}</span>`;
           }
           case "Ruby": {
-            // 嵌套模板若未能翻转，返回 null 交由 rewriteTemplates 退回错误块
-            if (inner.includes("{{")) return null;
-            const sep = findTopLevelSeparator(inner);
-            if (!sep) return null;
-            const base = inner.slice(0, sep.index).trim();
-            const rt = inner.slice(sep.index + 1).trim();
-            if (!base || !rt) return null;
-            return `<ruby class="md-ruby">${escHtml(base)}<rp>(</rp><rt>${escHtml(rt)}</rt><rp>)</rp></ruby>`;
+            // 严格要求两段（本体|读音）且不含额外分隔符或未翻转的嵌套模板，否则返回 null 退回错误块
+            const parsed = parseRubyInner(inner);
+            if (!parsed) return null;
+            return `<ruby class="md-ruby">${escHtml(parsed.base)}<rp>(</rp><rt>${escHtml(parsed.rt)}</rt><rp>)</rp></ruby>`;
           }
           default:
             return null;
@@ -247,12 +244,9 @@ function renderTydoraTemplatesInText(text: string): string {
       });
     }
 
-    // 支持 ==高亮== 简写
+    // 支持 ==高亮== 简写（兼容内部已渲染的 <ruby class="md-ruby"> / <span ...> 等含单 `=` 的 HTML）
     if (rewritten.includes("==")) {
-      rewritten = rewritten.replace(
-        /==(?!\s)([^=\n]+?)(?<!\s)==/g,
-        '<mark class="md-hilite">$1</mark>',
-      );
+      rewritten = rewriteMarkShorthand(rewritten);
     }
 
     // 补全退回 HTML 形式保存的 mark/span 的行内 style（编辑器保存时刻意不写 style，避免与 #tag 冲突）
@@ -273,7 +267,7 @@ function hydrateFallbackHtmlTags(text: string): string {
     const color = normalizePaletteColor(cm[1], HIGHLIGHT_COLORS);
     const bg = toTranslucentColor(color);
     const cls = /\bclass\s*=/i.test(attrs) ? "" : ' class="md-hilite"';
-    return `<mark${cls}${attrs} style="background-color: ${escAttr(bg)}">`;
+    return `<mark${cls}${attrs} style="background-color: ${escAttr(bg)}; --hilite-bg: ${escAttr(bg)}">`;
   });
 
   // <span class="md-underline" data-style="...">

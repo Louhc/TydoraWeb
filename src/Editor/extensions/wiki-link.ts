@@ -294,30 +294,52 @@ export const WikiLink = Node.create({
   addNodeView() {
     return ({ node }) => {
       const dom = document.createElement("a");
-      dom.className = "wiki-link";
-      dom.dataset.note = node.attrs.note as string;
-      dom.dataset.heading = node.attrs.heading as string;
-      dom.textContent = (node.attrs.display as string) || (node.attrs.note as string);
-      dom.href = "#";
+      const storage = this.storage as {
+        checkExists?: ((noteName: string) => boolean) | null;
+        listeners?: Set<() => void>;
+      };
+
+      const syncState = (curNode: typeof node) => {
+        const noteName = String(curNode.attrs.note ?? "");
+        const heading = curNode.attrs.heading ? String(curNode.attrs.heading) : "";
+        const display = (curNode.attrs.display as string) || noteName;
+        const exists = storage.checkExists ? storage.checkExists(noteName) : true;
+        dom.className = exists ? "wiki-link" : "wiki-link wiki-link-unresolved";
+        dom.dataset.note = noteName;
+        dom.dataset.exists = exists ? "true" : "false";
+        if (heading) dom.dataset.heading = heading;
+        else delete dom.dataset.heading;
+        dom.textContent = display;
+        dom.href = "#";
+        dom.title = exists
+          ? `打开《${noteName}》`
+          : `目标笔记「${noteName}」不存在，点击创建`;
+      };
+
+      let currentNode = node;
+      syncState(currentNode);
+
+      const onNotesChange = () => syncState(currentNode);
+      storage.listeners?.add(onNotesChange);
 
       dom.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
         window.dispatchEvent(new CustomEvent("wiki-link-click", {
           detail: {
-            noteName: node.attrs.note,
-            heading: node.attrs.heading
-          }
+            noteName: currentNode.attrs.note,
+            heading: currentNode.attrs.heading,
+          },
         }));
       });
 
       dom.addEventListener("mouseenter", () => {
         window.dispatchEvent(new CustomEvent("wiki-link-hover", {
           detail: {
-            noteName: node.attrs.note,
-            heading: node.attrs.heading,
+            noteName: currentNode.attrs.note,
+            heading: currentNode.attrs.heading,
             element: dom,
-          }
+          },
         }));
       });
 
@@ -325,13 +347,26 @@ export const WikiLink = Node.create({
         window.dispatchEvent(new CustomEvent("wiki-link-hover-end"));
       });
 
-      return { dom };
+      return {
+        dom,
+        update(updatedNode) {
+          if (updatedNode.type !== currentNode.type) return false;
+          currentNode = updatedNode;
+          syncState(currentNode);
+          return true;
+        },
+        destroy() {
+          storage.listeners?.delete(onNotesChange);
+        },
+      };
     };
   },
 }).extend({
-  // 自定义 Markdown 序列化：将 WikiLink 节点输出为 [[note]] 语法
+  // 自定义 Markdown 序列化：将 WikiLink 节点输出为 [[note]] 语法；同时承载目标存在性回调供 NodeView 响应
   addStorage() {
     return {
+      checkExists: null as ((noteName: string) => boolean) | null,
+      listeners: new Set<() => void>(),
       markdown: {
         serialize(state: any, node: any) {
           const { note, heading, display } = node.attrs;

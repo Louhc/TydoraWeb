@@ -2260,6 +2260,15 @@ html.platform-macos .tiptap-editor .frontmatter-node {
   color: inherit;
 }
 
+/* 高亮包裹 ruby 时注音一起高亮：注音是绝对定位 ::after，mark 底色盖不到它，
+   经 --hilite-bg（mark 行内 style 写入）取同色；==普通高亮== 无该变量时退默认荧光色。 */
+.tiptap-editor mark .md-ruby::after,
+.tiptap-export-content mark .md-ruby::after {
+  background-color: var(--hilite-bg, rgba(255, 243, 176, 0.38));
+  border-radius: 2px;
+  padding: 0 0.1em;
+}
+
 /* 荧光笔模式：提示当前处于「划选即高亮」状态 */
 .editor-wrapper.highlighter-mode {
   /* 给悬浮提示条做定位参照 */

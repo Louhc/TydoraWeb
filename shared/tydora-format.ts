@@ -11,7 +11,7 @@
  */
 
 import {
-  findTopLevelSeparator,
+  parseRubyInner,
   rewriteTemplates,
   splitFirstParam,
   splitParams,
@@ -224,9 +224,9 @@ export function unwrapTemplatesToPlainText(text: string): string {
     text,
     (match, rewrittenInner) => {
       if (match.name === "Ruby") {
-        const sep = findTopLevelSeparator(rewrittenInner);
-        if (!sep) return rewrittenInner.trim();
-        return rewrittenInner.slice(0, sep.index).trim();
+        const parsed = parseRubyInner(rewrittenInner);
+        if (!parsed) return null;
+        return parsed.base;
       }
       if (
         match.name === "Straight" ||
@@ -393,6 +393,18 @@ export function extractPlainText(md: string, options?: { skipLeadingTitle?: stri
     }
   }
 
+  // 去掉 setext 标题下划线行（如 `===` / `---`）与独立分隔线，避免泄漏进 meta description / 摘要
+  const cleanedLines = text.split(/\r?\n/);
+  for (let i = 0; i < cleanedLines.length; i++) {
+    const line = cleanedLines[i];
+    if (/^[ \t]{0,3}(?:[-*_][ \t]*){3,}[ \t]*$/.test(line)) {
+      cleanedLines[i] = "";
+    } else if (/^[ \t]{0,3}(?:=+|-+)[ \t]*$/.test(line) && i > 0 && cleanedLines[i - 1].trim() !== "") {
+      cleanedLines[i] = "";
+    }
+  }
+  text = cleanedLines.join("\n");
+
   // 先解包 Tydora 行内模板（Ruby 保留本体汉字，非读音）
   text = unwrapTemplatesToPlainText(text);
   // 去掉原生 <ruby> 内的 <rt>/<rp> 读音，仅留本体
@@ -409,7 +421,7 @@ export function extractPlainText(md: string, options?: { skipLeadingTitle?: stri
     .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
     .replace(/\[\[([^\]]+)\]\]/g, "$1")
     .replace(/^>\s*\[![A-Za-z]+\][-+]?\s*/gm, " ")
-    .replace(/==([^=]+)==/g, "$1")
+    .replace(/(?<!=)==(?!=)(?!\s)((?:(?!==)[^\n])+?)(?<!\s)(?<!=)==(?!=)/g, "$1")
     .replace(/^[>#\-\s*|]+/gm, " ")
     .replace(/[*_`~#>|]/g, " ")
     .replace(/\s+/g, " ")
