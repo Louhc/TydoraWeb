@@ -1,0 +1,10 @@
+# 受控外层 Caddy 反向代理配置（TLS 终止于 443，透传 X-Forwarded-Proto 至 127.0.0.1:3081）
+louhc.cn, www.louhc.cn {
+	reverse_proxy 127.0.0.1:3081 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+}
+
+dsh.louhc.cn {
+	reverse_proxy 127.0.0.1:3080
+}

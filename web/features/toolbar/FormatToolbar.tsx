@@ -11,7 +11,6 @@ import {
   Highlighter,
   Image as ImageIcon,
   Italic,
-  Languages,
   List,
   ListOrdered,
   Palette,
@@ -21,10 +20,11 @@ import {
   Table2,
   Waves,
 } from "lucide-react";
-import { HIGHLIGHT_COLORS, TEXT_COLORS } from "@shared/palette";
+import { HIGHLIGHT_COLORS, TEXT_COLORS, UNDERLINE_STYLES } from "@shared/palette";
 import {
   clearHighlight,
   clearTextColor,
+  clearUnderline,
   runBlockFormat,
   runHighlightColor,
   runInlineFormat,
@@ -41,7 +41,7 @@ interface FormatToolbarProps {
   disabled: boolean;
 }
 
-type PopoverKind = "heading" | "color" | "hl";
+type PopoverKind = "heading" | "underline" | "color" | "hl";
 
 interface PopoverState {
   kind: PopoverKind;
@@ -49,51 +49,176 @@ interface PopoverState {
   top: number;
 }
 
+interface TooltipState {
+  text: string;
+  shortcut?: string;
+  left: number;
+  top: number;
+}
+
+interface ActiveFormats {
+  bold: boolean;
+  italic: boolean;
+  strike: boolean;
+  code: boolean;
+  headingLevel: number | null;
+  bullet: boolean;
+  ordered: boolean;
+  task: boolean;
+  quote: boolean;
+  codeblock: boolean;
+  underline: boolean;
+  textColor: boolean;
+  highlight: boolean;
+}
+
+const EMPTY_ACTIVE: ActiveFormats = {
+  bold: false,
+  italic: false,
+  strike: false,
+  code: false,
+  headingLevel: null,
+  bullet: false,
+  ordered: false,
+  task: false,
+  quote: false,
+  codeblock: false,
+  underline: false,
+  textColor: false,
+  highlight: false,
+};
+
+function readActiveFormats(cmdCtx: CommandContext): ActiveFormats {
+  if (cmdCtx.mode !== "wysiwym") return EMPTY_ACTIVE;
+  const ed = cmdCtx.getEditor();
+  if (!ed || ed.isDestroyed) return EMPTY_ACTIVE;
+  let headingLevel: number | null = null;
+  for (const lvl of [1, 2, 3, 4, 5, 6]) {
+    if (ed.isActive("heading", { level: lvl })) {
+      headingLevel = lvl;
+      break;
+    }
+  }
+  return {
+    bold: ed.isActive("bold"),
+    italic: ed.isActive("italic"),
+    strike: ed.isActive("strike"),
+    code: ed.isActive("code"),
+    headingLevel,
+    bullet: ed.isActive("bulletList"),
+    ordered: ed.isActive("orderedList"),
+    task: ed.isActive("taskList"),
+    quote: ed.isActive("blockquote"),
+    codeblock: ed.isActive("codeBlock"),
+    underline: ed.isActive("underline"),
+    textColor: ed.isActive("textColor"),
+    highlight: ed.isActive("highlight"),
+  };
+}
+
 function ToolBtn({
   icon: Icon,
   label,
-  title,
+  tip,
+  shortcut,
   active,
+  hasDropdown,
   onClick,
+  onHoverTip,
 }: {
   icon?: React.ComponentType<{ className?: string }>;
   label?: string;
-  title: string;
+  tip: string;
+  shortcut?: string;
   active?: boolean;
+  hasDropdown?: boolean;
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  onHoverTip: (tip: TooltipState | null) => void;
 }) {
+  const showTip = (el: HTMLElement) => {
+    const rect = el.getBoundingClientRect();
+    onHoverTip({
+      text: tip,
+      shortcut,
+      left: rect.left + rect.width / 2,
+      top: rect.bottom + 6,
+    });
+  };
+
   return (
     <button
       type="button"
-      title={title}
+      aria-label={shortcut ? `${tip} (${shortcut})` : tip}
+      aria-pressed={active}
       onMouseDown={(e) => e.preventDefault()}
-      onClick={onClick}
-      className={`shrink-0 px-2 py-1.5 sm:px-1.5 sm:py-1 rounded flex items-center gap-0.5 text-xs transition-colors cursor-pointer ${
+      onMouseEnter={(e) => showTip(e.currentTarget)}
+      onMouseLeave={() => onHoverTip(null)}
+      onFocus={(e) => showTip(e.currentTarget)}
+      onBlur={() => onHoverTip(null)}
+      onClick={(e) => {
+        onHoverTip(null);
+        onClick(e);
+      }}
+      className={`shrink-0 min-h-[34px] min-w-[34px] sm:min-h-[28px] sm:min-w-[28px] px-2 py-1.5 sm:px-1.5 sm:py-1 rounded-md flex items-center justify-center gap-0.5 text-xs transition-colors cursor-pointer ${
         active
-          ? "text-[var(--accent)] bg-[var(--bg-hover)]"
+          ? "text-[var(--accent)] bg-[var(--bg-hover)] ring-1 ring-[var(--accent)]/35"
           : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
       }`}
     >
-      {Icon && <Icon className="w-3.5 h-3.5" />}
-      {label && <span className="font-mono text-[10px] leading-none">{label}</span>}
+      {Icon && <Icon className="w-3.5 h-3.5" aria-hidden="true" />}
+      {label && <span className="font-mono text-[10.5px] leading-none font-medium">{label}</span>}
+      {hasDropdown && <ChevronDown className="w-2.5 h-2.5 opacity-75" aria-hidden="true" />}
     </button>
   );
 }
 
 export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) {
   const [popover, setPopover] = useState<PopoverState | null>(null);
+  const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+  const [active, setActive] = useState<ActiveFormats>(EMPTY_ACTIVE);
   const barRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // 实时追踪 TipTap 光标/选区格式激活态（即时渲染模式下高亮对应按钮）
+  useEffect(() => {
+    if (cmdCtx.mode !== "wysiwym") {
+      setActive(EMPTY_ACTIVE);
+      return;
+    }
+    const sync = () => setActive(readActiveFormats(cmdCtx));
+    sync();
+
+    let attachedEd = cmdCtx.getEditor();
+    let retryTimer: number | null = null;
+    const attach = () => {
+      const ed = cmdCtx.getEditor();
+      if (!ed || ed.isDestroyed) return false;
+      attachedEd = ed;
+      ed.on("selectionUpdate", sync);
+      ed.on("transaction", sync);
+      sync();
+      return true;
+    };
+
+    if (!attach()) {
+      retryTimer = window.setTimeout(attach, 120);
+    }
+
+    return () => {
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      if (attachedEd && !attachedEd.isDestroyed) {
+        attachedEd.off("selectionUpdate", sync);
+        attachedEd.off("transaction", sync);
+      }
+    };
+  }, [cmdCtx]);
 
   useEffect(() => {
     if (!popover) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (
-        barRef.current?.contains(target) ||
-        popoverRef.current?.contains(target)
-      ) {
+      if (barRef.current?.contains(target) || popoverRef.current?.contains(target)) {
         return;
       }
       setPopover(null);
@@ -130,13 +255,16 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
     void uploadAndInsertImage(cmdCtx, file);
   };
 
-  const sep = <div className="h-3.5 w-px bg-t-border/50 mx-1 shrink-0" />;
+  const sep = <div className="h-4 w-px bg-t-border/60 mx-1 shrink-0" aria-hidden="true" />;
 
   return (
     <div
       ref={barRef}
+      role="toolbar"
+      aria-label="编辑格式工具栏"
       onScroll={() => {
         if (popover) setPopover(null);
+        if (tooltip) setTooltip(null);
       }}
       className={`format-toolbar px-2 sm:px-4 py-1 bg-t-panel/55 flex items-center gap-0.5 flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap md:overflow-visible shrink-0 z-10 ${
         disabled ? "pointer-events-none opacity-40" : ""
@@ -145,69 +273,179 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
       <input
         ref={fileRef}
         type="file"
-        accept="image/*"
+        accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
         className="hidden"
         onChange={onFilePick}
       />
 
       {/* 行内格式 */}
-      <ToolBtn icon={Bold} title="加粗 (Ctrl+B)" onClick={() => runInlineFormat(cmdCtx, "bold")} />
-      <ToolBtn icon={Italic} title="斜体 (Ctrl+I)" onClick={() => runInlineFormat(cmdCtx, "italic")} />
-      <ToolBtn icon={Strikethrough} title="删除线" onClick={() => runInlineFormat(cmdCtx, "strike")} />
-      <ToolBtn icon={Code} title="行内代码 (Ctrl+E)" onClick={() => runInlineFormat(cmdCtx, "code")} />
+      <ToolBtn
+        icon={Bold}
+        tip="加粗"
+        shortcut="⌘B"
+        active={active.bold}
+        onHoverTip={setTooltip}
+        onClick={() => runInlineFormat(cmdCtx, "bold")}
+      />
+      <ToolBtn
+        icon={Italic}
+        tip="斜体"
+        shortcut="⌘I"
+        active={active.italic}
+        onHoverTip={setTooltip}
+        onClick={() => runInlineFormat(cmdCtx, "italic")}
+      />
+      <ToolBtn
+        icon={Strikethrough}
+        tip="删除线"
+        active={active.strike}
+        onHoverTip={setTooltip}
+        onClick={() => runInlineFormat(cmdCtx, "strike")}
+      />
+      <ToolBtn
+        icon={Code}
+        tip="行内代码"
+        shortcut="⌘E"
+        active={active.code}
+        onHoverTip={setTooltip}
+        onClick={() => runInlineFormat(cmdCtx, "code")}
+      />
 
       {sep}
 
       {/* 块级结构 */}
-      <button
-        type="button"
-        title="标题级别"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={(e) => togglePopover("heading", 128, e)}
-        className={`shrink-0 px-2 py-1.5 sm:px-1.5 sm:py-1 rounded flex items-center gap-0.5 text-xs transition-colors cursor-pointer ${
-          popover?.kind === "heading"
-            ? "text-[var(--accent)] bg-[var(--bg-hover)]"
-            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-        }`}
-      >
-        <Heading className="w-3.5 h-3.5" />
-        <ChevronDown className="w-2.5 h-2.5" />
-      </button>
-
-      <ToolBtn icon={List} title="无序列表" onClick={() => runBlockFormat(cmdCtx, "bullet")} />
-      <ToolBtn icon={ListOrdered} title="有序列表" onClick={() => runBlockFormat(cmdCtx, "ordered")} />
-      <ToolBtn icon={CheckSquare} title="任务列表" onClick={() => runBlockFormat(cmdCtx, "task")} />
-      <ToolBtn icon={Quote} title="引用块" onClick={() => runBlockFormat(cmdCtx, "quote")} />
+      <ToolBtn
+        icon={Heading}
+        label={active.headingLevel ? String(active.headingLevel) : undefined}
+        tip="标题级别"
+        active={popover?.kind === "heading" || active.headingLevel !== null}
+        hasDropdown
+        onHoverTip={setTooltip}
+        onClick={(e) => togglePopover("heading", 136, e)}
+      />
+      <ToolBtn
+        icon={List}
+        tip="无序列表"
+        active={active.bullet}
+        onHoverTip={setTooltip}
+        onClick={() => runBlockFormat(cmdCtx, "bullet")}
+      />
+      <ToolBtn
+        icon={ListOrdered}
+        tip="有序列表"
+        active={active.ordered}
+        onHoverTip={setTooltip}
+        onClick={() => runBlockFormat(cmdCtx, "ordered")}
+      />
+      <ToolBtn
+        icon={CheckSquare}
+        tip="任务列表"
+        active={active.task}
+        onHoverTip={setTooltip}
+        onClick={() => runBlockFormat(cmdCtx, "task")}
+      />
+      <ToolBtn
+        icon={Quote}
+        tip="引用块"
+        active={active.quote}
+        onHoverTip={setTooltip}
+        onClick={() => runBlockFormat(cmdCtx, "quote")}
+      />
 
       {sep}
 
       {/* 富内容 */}
-      <ToolBtn icon={FileCode} title="代码块" onClick={() => runBlockFormat(cmdCtx, "codeblock")} />
-      <ToolBtn icon={Table2} title="插入表格" onClick={() => runBlockFormat(cmdCtx, "table")} />
-      <ToolBtn icon={ImageIcon} title="上传图片" onClick={() => fileRef.current?.click()} />
-      <ToolBtn icon={Sigma} label="$" title="行内公式" onClick={() => runInsertMath(cmdCtx, false)} />
-      <ToolBtn icon={Sigma} label="$$" title="块级公式" onClick={() => runInsertMath(cmdCtx, true)} />
+      <ToolBtn
+        icon={FileCode}
+        tip="代码块"
+        active={active.codeblock}
+        onHoverTip={setTooltip}
+        onClick={() => runBlockFormat(cmdCtx, "codeblock")}
+      />
+      <ToolBtn
+        icon={Table2}
+        tip="插入表格"
+        onHoverTip={setTooltip}
+        onClick={() => runBlockFormat(cmdCtx, "table")}
+      />
+      <ToolBtn
+        icon={ImageIcon}
+        tip="上传图片"
+        onHoverTip={setTooltip}
+        onClick={() => fileRef.current?.click()}
+      />
+      <ToolBtn
+        icon={Sigma}
+        label="$"
+        tip="行内公式"
+        onHoverTip={setTooltip}
+        onClick={() => runInsertMath(cmdCtx, false)}
+      />
+      <ToolBtn
+        icon={Sigma}
+        label="$$"
+        tip="块级公式"
+        onHoverTip={setTooltip}
+        onClick={() => runInsertMath(cmdCtx, true)}
+      />
 
       {sep}
 
       {/* Tydora 语义模板（与右键菜单共享 shared/palette.ts） */}
-      <ToolBtn icon={Waves} title="波浪下划线" onClick={() => runUnderline(cmdCtx, "wavy")} />
+      <ToolBtn
+        icon={Waves}
+        tip="下划线样式（直线/波浪/双线/虚线/点线）"
+        active={popover?.kind === "underline" || active.underline}
+        hasDropdown
+        onHoverTip={setTooltip}
+        onClick={(e) => togglePopover("underline", 156, e)}
+      />
 
       <ToolBtn
         icon={Palette}
-        title="文字颜色"
-        active={popover?.kind === "color"}
+        tip="文字颜色"
+        active={popover?.kind === "color" || active.textColor}
+        onHoverTip={setTooltip}
         onClick={(e) => togglePopover("color", 176, e)}
       />
 
       <ToolBtn
         icon={Highlighter}
-        title="高亮底色"
-        active={popover?.kind === "hl"}
+        tip="高亮底色"
+        active={popover?.kind === "hl" || active.highlight}
+        onHoverTip={setTooltip}
         onClick={(e) => togglePopover("hl", 176, e)}
       />
 
-      <ToolBtn icon={Languages} title="日文注音 (Ruby)" onClick={() => runInsertRuby(cmdCtx)} />
+      <ToolBtn
+        label="Ruby"
+        tip="注音 (Ruby 振り仮名)"
+        onHoverTip={setTooltip}
+        onClick={() => runInsertRuby(cmdCtx)}
+      />
+
+      {/* 零延迟自定义悬浮提示（含快捷键角标） */}
+      {tooltip &&
+        !popover &&
+        createPortal(
+          <div
+            role="tooltip"
+            style={{
+              left: Math.max(12, Math.min(tooltip.left, window.innerWidth - 12)),
+              top: tooltip.top,
+              transform: "translateX(-50%)",
+            }}
+            className="fixed z-50 pointer-events-none px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border)] shadow-lg text-[11px] text-[var(--text-primary)] whitespace-nowrap flex items-center gap-1.5"
+          >
+            <span>{tooltip.text}</span>
+            {tooltip.shortcut && (
+              <kbd className="font-mono text-[10px] px-1 py-0.2 rounded bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border)]">
+                {tooltip.shortcut}
+              </kbd>
+            )}
+          </div>,
+          document.body,
+        )}
 
       {/* Portal 浮层：避免移动端 overflow-x-auto 裁切弹层，同时自动防越界 */}
       {popover &&
@@ -219,7 +457,7 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
             onMouseDown={(e) => e.preventDefault()}
           >
             {popover.kind === "heading" && (
-              <div className="w-32 rounded-lg bg-[var(--bg-surface)] border border-t-border/60 shadow-xl py-1">
+              <div className="w-34 rounded-lg bg-[var(--bg-surface)] border border-t-border/60 shadow-xl py-1">
                 {[1, 2, 3].map((lvl) => (
                   <button
                     key={lvl}
@@ -229,7 +467,11 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
                       setPopover(null);
                       runBlockFormat(cmdCtx, "heading", lvl);
                     }}
-                    className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between cursor-pointer"
+                    className={`w-full px-3 py-1.5 text-left text-xs hover:bg-[var(--bg-hover)] flex items-center justify-between cursor-pointer ${
+                      active.headingLevel === lvl
+                        ? "text-[var(--accent)] font-semibold"
+                        : "text-[var(--text-primary)]"
+                    }`}
                   >
                     <span className="font-medium">标题 H{lvl}</span>
                     <span className="font-mono text-[10px] text-[var(--text-tertiary)]">
@@ -252,6 +494,41 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
               </div>
             )}
 
+            {popover.kind === "underline" && (
+              <div className="w-40 rounded-lg bg-[var(--bg-surface)] border border-t-border/60 shadow-xl py-1">
+                {UNDERLINE_STYLES.map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setPopover(null);
+                      runUnderline(cmdCtx, u.id);
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between cursor-pointer"
+                  >
+                    <span>{u.label}</span>
+                    <span className="font-mono text-[10px] text-[var(--text-tertiary)]">
+                      {u.templateName}
+                    </span>
+                  </button>
+                ))}
+                <div className="my-1 border-t border-t-border/40" />
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setPopover(null);
+                    clearUnderline(cmdCtx);
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Eraser className="w-3 h-3" />
+                  <span>清除下划线</span>
+                </button>
+              </div>
+            )}
+
             {popover.kind === "color" && (
               <div className="p-2.5 rounded-lg bg-[var(--bg-surface)] border border-t-border/60 shadow-xl w-44">
                 <div className="text-[11px] text-[var(--text-secondary)] mb-2">文字颜色</div>
@@ -261,6 +538,7 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
                       key={c.id}
                       type="button"
                       title={`${c.label} (${c.id})`}
+                      aria-label={`文字颜色 ${c.label}`}
                       data-color-id={c.id}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
@@ -296,6 +574,7 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
                       key={c.id}
                       type="button"
                       title={`${c.label} (${c.id})`}
+                      aria-label={`高亮底色 ${c.label}`}
                       data-hilite-id={c.id}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {

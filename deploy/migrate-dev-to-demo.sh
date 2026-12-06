@@ -69,9 +69,14 @@ replacements = [
         "location ^~ /demo/ { alias /var/www/demo/blog/; index index.html; }",
     ),
 ]
+missing = []
 for old, new in replacements:
     if old in s:
         s = s.replace(old, new)
+    elif new not in s:
+        missing.append(old)
+if missing:
+    raise SystemExit("ERROR: Nginx replacements failed to match:\n  " + "\n  ".join(missing))
 p.write_text(s, encoding="utf-8")
 PY
 nginx -t

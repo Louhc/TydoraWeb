@@ -22,6 +22,7 @@ import {
   ListCollapse,
   ListTree,
   Lock,
+  MoreHorizontal,
   Pencil,
   Pin,
   PinOff,
@@ -1610,6 +1611,31 @@ export default function Sidebar({
           <span className="text-[10px] shrink-0 text-[var(--text-tertiary)] tabular-nums">
             {formatRelativeTime(note.updated)}
           </span>
+          {isMobile && (
+            <span
+              role="button"
+              tabIndex={0}
+              aria-label={`更多操作：${displayLabel}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!selectedPaths.has(note.slug)) {
+                  setSelectedPaths(new Set([note.slug]));
+                  lastClickedPathRef.current = note.slug;
+                }
+                const rect = e.currentTarget.getBoundingClientRect();
+                setCtxMenu({
+                  kind: "note",
+                  x: rect.right,
+                  y: rect.bottom + 4,
+                  note,
+                  name: node.name,
+                });
+              }}
+              className="p-1 -mr-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0 inline-flex items-center justify-center"
+            >
+              <MoreHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+          )}
         </button>
       );
     }

@@ -32,11 +32,12 @@ export async function syncBlogStaticAssets(staticDir) {
 
   await mkdir(katexFontsOutDir, { recursive: true });
 
-  const [tokensCss, proseCss, blogCss, blogJs] = await Promise.all([
+  const [tokensCss, proseCss, blogCss, blogJs, themeInitJs] = await Promise.all([
     readFile(path.join(REPO_ROOT, "src", "themes.css"), "utf8"),
     readFile(path.join(SSG_DIR, "styles", "prose.css"), "utf8"),
     readFile(path.join(SSG_DIR, "styles", "blog.css"), "utf8"),
     readFile(path.join(SSG_DIR, "scripts", "blog.js"), "utf8"),
+    readFile(path.join(SSG_DIR, "scripts", "theme-init.js"), "utf8"),
   ]);
 
   await Promise.all([
@@ -44,6 +45,7 @@ export async function syncBlogStaticAssets(staticDir) {
     writeFile(path.join(outRoot, "prose.css"), proseCss, "utf8"),
     writeFile(path.join(outRoot, "blog.css"), blogCss, "utf8"),
     writeFile(path.join(outRoot, "blog.js"), blogJs, "utf8"),
+    writeFile(path.join(outRoot, "theme-init.js"), themeInitJs, "utf8"),
   ]);
 
   // KaTeX CSS（仅保留 .woff2）+ .woff2 字体独立拷贝
@@ -76,6 +78,6 @@ export async function syncBlogStaticAssets(staticDir) {
   await copyFile(path.join(faviconSrcDir, "favicon.ico"), path.join(staticDir, "favicon.ico"));
 
   return {
-    version: shortHash([tokensCss, proseCss, blogCss, blogJs, katexCss, faviconIco]),
+    version: shortHash([tokensCss, proseCss, blogCss, blogJs, themeInitJs, katexCss, faviconIco]),
   };
 }

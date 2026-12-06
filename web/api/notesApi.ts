@@ -2,8 +2,8 @@
  * 强类型笔记 API 客户端（支持 AbortSignal、keepalive、前端构建版本校验与乐观锁冲突解析）。
  */
 
-const TOKEN_KEY = "tydora-blog-token";
-const GUEST_KEY = "tydora-demo-guest";
+const LEGACY_TOKEN_KEY = "tydora-blog-token";
+const LEGACY_GUEST_KEY = "tydora-demo-guest";
 
 export const CLIENT_BUILD_ID: string =
   typeof __TYDORA_BUILD_ID__ === "string" && __TYDORA_BUILD_ID__
@@ -49,6 +49,8 @@ export interface NoteSummary {
   pinned?: boolean;
   pinnedAt?: number;
   protected?: boolean;
+  canEdit?: boolean;
+  isMine?: boolean;
   owner?: string;
 }
 
@@ -58,6 +60,7 @@ export interface NoteDetail {
   md: string;
   created?: number;
   updated?: number;
+  canEdit?: boolean;
 }
 
 export interface SaveNotePayload {
@@ -176,63 +179,45 @@ function notifyAuthExpired(): void {
   }
 }
 
-export function getGuestId(): string {
-  let g = localStorage.getItem(GUEST_KEY) || "";
-  if (!g) {
-    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-      g = crypto.randomUUID();
-    } else {
-      const b = crypto.getRandomValues(new Uint8Array(16));
-      g = [...b]
-        .map((x, i) => ([4, 6, 8, 10].includes(i) ? "-" : "") + x.toString(16).padStart(2, "0"))
-        .join("");
-    }
-    localStorage.setItem(GUEST_KEY, g);
+/** 清理历史版本遗留在 localStorage 中的客户端访客 ID（现由服务端 HttpOnly 签名 Cookie 托管） */
+export function purgeLegacyClientKeys(): void {
+  try {
+    localStorage.removeItem(LEGACY_GUEST_KEY);
+  } catch {
+    /* ignore */
   }
-  return g;
 }
 
-export function getStoredAuthToken(): string {
+/** 一次性读取并清除历史明文 Token（供平滑升级至 HttpOnly 会话 Cookie，避免同源 XSS 窃取） */
+export function consumeLegacyAuthToken(): string {
   try {
-    return (localStorage.getItem(TOKEN_KEY) || "").trim();
+    const raw = (localStorage.getItem(LEGACY_TOKEN_KEY) || "").trim();
+    if (raw) localStorage.removeItem(LEGACY_TOKEN_KEY);
+    return raw;
   } catch {
     return "";
   }
 }
 
-export function setStoredAuthToken(token: string): void {
-  const clean = token.trim();
-  try {
-    if (clean) localStorage.setItem(TOKEN_KEY, clean);
-    else localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    /* ignore */
-  }
-}
-
 export function clearStoredAuthToken(): void {
   try {
-    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(LEGACY_TOKEN_KEY);
   } catch {
     /* ignore */
   }
-}
-
-export function getAuthToken(): string {
-  if (IS_DEMO) return "demo-no-auth";
-  return getStoredAuthToken();
 }
 
 export function isReadOnlyNote(note: NoteSummary | undefined): boolean {
   if (!note) return false;
-  return !!note.protected || (!!note.owner && note.owner !== getGuestId());
+  if (typeof note.canEdit === "boolean") return !note.canEdit;
+  return !!note.protected;
 }
 
 function buildAuthHeaders(
   extra?: Record<string, string>,
   tokenOverride?: string,
 ): Record<string, string> {
-  const token = tokenOverride !== undefined ? tokenOverride.trim() : getAuthToken();
+  const token = tokenOverride !== undefined ? tokenOverride.trim() : "";
   const headers: Record<string, string> = {
     "x-client-version": CLIENT_BUILD_ID,
     ...extra,
@@ -240,7 +225,6 @@ function buildAuthHeaders(
   if (token) {
     headers.authorization = `Bearer ${token}`;
   }
-  if (IS_DEMO) headers["x-guest-id"] = getGuestId();
   return headers;
 }
 
@@ -285,6 +269,7 @@ async function requestJson<T>(
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: "same-origin",
     signal: options?.signal,
     keepalive: options?.keepalive,
   });
@@ -300,12 +285,14 @@ async function requestJson<T>(
 export const notesApi = {
   async checkAuthStatus(tokenOverride?: string, signal?: AbortSignal): Promise<AuthStatusResponse> {
     if (IS_DEMO) {
+      purgeLegacyClientKeys();
       return { authRequired: false, authenticated: true };
     }
     const headers = buildAuthHeaders(undefined, tokenOverride);
     const res = await fetch(resolveApiUrl("/api/auth/status"), {
       method: "GET",
       headers,
+      credentials: "same-origin",
       signal,
     });
     if (res.ok) {
@@ -315,11 +302,11 @@ export const notesApi = {
         authenticated: Boolean(data.authenticated),
       };
     }
-    // 兼容尚未升级 /api/auth/status 路由的旧版后端：降级探测 /api/notes
     if (res.status === 404) {
       const probe = await fetch(resolveApiUrl("/api/notes"), {
         method: "GET",
         headers,
+        credentials: "same-origin",
         signal,
       });
       if (probe.ok) return { authRequired: !IS_DEMO, authenticated: true };
@@ -327,6 +314,42 @@ export const notesApi = {
       throw await parseApiError(probe);
     }
     throw await parseApiError(res);
+  },
+
+  async login(token: string, signal?: AbortSignal): Promise<AuthStatusResponse> {
+    const res = await fetch(resolveApiUrl("/api/auth/login"), {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-client-version": CLIENT_BUILD_ID,
+      },
+      credentials: "same-origin",
+      body: JSON.stringify({ token: token.trim() }),
+      signal,
+    });
+    if (!res.ok) {
+      if (res.status === 401) {
+        return { authRequired: true, authenticated: false };
+      }
+      throw await parseApiError(res);
+    }
+    const data = (await res.json()) as Partial<AuthStatusResponse>;
+    clearStoredAuthToken();
+    return {
+      authRequired: data.authRequired !== false,
+      authenticated: Boolean(data.authenticated),
+    };
+  },
+
+  async logout(): Promise<void> {
+    clearStoredAuthToken();
+    await fetch(resolveApiUrl("/api/auth/logout"), {
+      method: "POST",
+      headers: { "x-client-version": CLIENT_BUILD_ID },
+      credentials: "same-origin",
+    }).catch(() => {
+      // 忽略网络错误，本地仍退回登录页
+    });
   },
 
   getVersion(signal?: AbortSignal): Promise<{ buildId: string }> {
@@ -469,6 +492,7 @@ export const notesApi = {
         "content-type": file.type || "application/octet-stream",
         "x-filename": encodeURIComponent(file.name || "image.png"),
       }),
+      credentials: "same-origin",
       body: file,
       signal,
     });

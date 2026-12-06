@@ -1,0 +1,41 @@
+#!/bin/bash
+# 安全应用受控 Nginx 配置与资产目录对齐（先备份，不覆盖已有文件，并断言 301 与 CSP 生效）。
+set -euo pipefail
+
+STAMP=$(date +%Y%m%d-%H%M%S)
+NGINX_SRC="/opt/TydoraWeb/deploy/nginx/homepage.conf"
+NGINX_DST="/etc/nginx/sites-available/homepage.conf"
+BAK="/root/nginx-homepage-bak-${STAMP}.conf"
+
+echo "== 1. 备份当前 Nginx 配置 -> ${BAK}"
+cp -a "$NGINX_DST" "$BAK"
+
+echo "== 2. 无损补齐历史图片资产至隔离目录（仅补缺失，不覆盖已有文件）"
+mkdir -p /var/www/blog/assets /var/www/demo/blog/assets
+if [ -d /var/www/blog-assets ]; then
+  cp -an /var/www/blog-assets/. /var/www/blog/assets/ || true
+  cp -an /var/www/blog-assets/. /var/www/demo/blog/assets/ || true
+fi
+
+echo "== 3. 安装受控 homepage.conf 并校验重载"
+cp -f "$NGINX_SRC" "$NGINX_DST"
+nginx -t
+systemctl reload nginx
+
+echo "== 4. 断言无斜杠 301 重定向不泄露 :3081 端口"
+for pair in "/demo:/demo/" "/demo/edit:/demo/edit/" "/edit:/edit/"; do
+  src="${pair%%:*}"
+  want="${pair##*:}"
+  hdrs=$(curl -sI -H "Host: louhc.cn" "http://127.0.0.1:3081${src}")
+  code=$(printf '%s\n' "$hdrs" | awk 'NR==1{print $2}')
+  loc=$(printf '%s\n' "$hdrs" | awk 'tolower($1)=="location:"{gsub("\r",""); print $2}')
+  echo "  ${src} -> HTTP ${code} Location: ${loc}"
+  if [ "$code" != "301" ] || [ "$loc" != "$want" ]; then
+    echo "ERROR: expected 301 -> ${want}, got ${code} -> ${loc}" >&2
+    exit 1
+  fi
+done
+
+echo "== 5. 断言静态页包含 Content-Security-Policy 头"
+curl -sI "http://127.0.0.1:3081/demo/" | grep -i "content-security-policy"
+echo "NGINX FIX VERIFIED"

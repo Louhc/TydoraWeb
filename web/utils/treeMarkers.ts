@@ -43,7 +43,7 @@ function writeLocalOnly(key: string, eventName: string, paths: Set<string>): voi
 }
 
 function scheduleServerSync(): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || IS_DEMO) return;
   if (syncTimer !== null) window.clearTimeout(syncTimer);
   syncTimer = window.setTimeout(() => {
     syncTimer = null;
@@ -68,6 +68,7 @@ function commitStoredSet(key: string, eventName: string, paths: Set<string>): vo
  * - 若服务端尚未初始化且本地已有旧缓存，则将本地数据迁移推送到服务端。
  */
 export function hydrateTreeMarkersFromServer(server: TreeMarkersPayload): void {
+  if (IS_DEMO) return;
   const serverFolded = new Set((server.folded || []).map(normalizeTreeKey).filter(Boolean));
   const serverStarred = new Set((server.starred || []).map(normalizeTreeKey).filter(Boolean));
 

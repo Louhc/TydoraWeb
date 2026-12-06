@@ -14,6 +14,7 @@
 import MarkdownIt from "markdown-it";
 import katex from "katex";
 import { common, createLowlight } from "lowlight";
+import sanitizeHtml from "sanitize-html";
 import { HIGHLIGHT_COLORS, TEXT_COLORS } from "./palette";
 import {
   buildUnderlineCss,
@@ -421,10 +422,178 @@ function renderKatex(latex: string, displayMode: boolean): string {
       displayMode,
       throwOnError: false,
       strict: false,
+      trust: false,
     });
   } catch {
     return `<code class="math-error">${escHtml(latex)}</code>`;
   }
+}
+
+// ── AST 级 HTML 白名单消毒（替代脆弱正则，彻底防御实体/属性/标签 XSS） ──────
+
+const SAFE_CSS_COLOR_RE =
+  /^(?:#[0-9a-fA-F]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|color-mix\(in srgb,\s*(?:#[0-9a-fA-F]{3,8}|var\(--[a-z0-9-]+\))\s+\d{1,3}%,\s*transparent\)|var\(--[a-z0-9-]+\))$/i;
+
+const SAFE_CSS_LENGTH_RE = /^(?:\d+(?:\.\d+)?|\.\d+)(?:px|em|rem)$/i;
+
+const SAFE_BORDER_BOTTOM_RE =
+  /^(?:max\(\d+(?:\.\d+)?(?:px|em|rem),\s*\d+(?:\.\d+)?(?:px|em|rem)\)|(?:\d+(?:\.\d+)?|\.\d+)(?:px|em|rem))\s+(?:solid|double|dashed|dotted)\s+(?:#[0-9a-fA-F]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|var\(--[a-z0-9-]+\))$/i;
+
+const SAFE_FONT_FAMILY_RE = /^[\p{L}\p{N} _\-'",]+$/u;
+
+const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
+  allowedTags: [
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "p",
+    "br",
+    "hr",
+    "blockquote",
+    "pre",
+    "code",
+    "ul",
+    "ol",
+    "li",
+    "dl",
+    "dt",
+    "dd",
+    "table",
+    "thead",
+    "tbody",
+    "tfoot",
+    "tr",
+    "th",
+    "td",
+    "colgroup",
+    "col",
+    "caption",
+    "div",
+    "span",
+    "a",
+    "img",
+    "strong",
+    "b",
+    "em",
+    "i",
+    "s",
+    "del",
+    "ins",
+    "u",
+    "sub",
+    "sup",
+    "kbd",
+    "abbr",
+    "cite",
+    "small",
+    "figure",
+    "figcaption",
+    "mark",
+    "ruby",
+    "rt",
+    "rp",
+    "details",
+    "summary",
+    "button",
+    "input",
+  ],
+  allowedAttributes: {
+    "*": ["class", "id", "title", "aria-label", "aria-hidden"],
+    a: ["href", "target", "rel", "class", "title", "aria-label"],
+    img: ["src", "alt", "title", "width", "height", "loading", "decoding", "class"],
+    div: ["class", "data-lang"],
+    mark: ["class", "data-color", "style"],
+    span: ["class", "data-color", "data-font", "data-style", "data-width", "style"],
+    p: ["class", "style"],
+    th: ["colspan", "rowspan", "align", "style"],
+    td: ["colspan", "rowspan", "align", "style"],
+    ol: ["start", "class"],
+    details: ["class", "open"],
+    summary: ["class"],
+    button: ["type", "class", "data-copy-code"],
+    input: ["type", "class", "disabled", "checked", "aria-label"],
+  },
+  allowedSchemes: ["http", "https", "mailto"],
+  allowedSchemesByTag: {
+    a: ["http", "https", "mailto"],
+    img: ["http", "https"],
+  },
+  allowedSchemesAppliedToAttributes: ["href", "src"],
+  allowProtocolRelative: false,
+  allowedStyles: {
+    mark: {
+      "background-color": [SAFE_CSS_COLOR_RE],
+      "--hilite-bg": [SAFE_CSS_COLOR_RE],
+    },
+    span: {
+      color: [SAFE_CSS_COLOR_RE],
+      "font-family": [SAFE_FONT_FAMILY_RE],
+      "text-decoration-line": [/^underline$/i],
+      "text-decoration-style": [/^(?:wavy|solid|double|dashed|dotted)$/i],
+      "text-decoration-color": [SAFE_CSS_COLOR_RE],
+      "text-decoration-thickness": [SAFE_CSS_LENGTH_RE],
+      "text-underline-offset": [SAFE_CSS_LENGTH_RE],
+      "text-decoration-skip-ink": [/^(?:none|auto|all)$/i],
+      "border-bottom": [SAFE_BORDER_BOTTOM_RE],
+      "padding-bottom": [SAFE_CSS_LENGTH_RE],
+    },
+    p: {
+      "text-align": [/^(?:left|right|center|justify)$/i],
+    },
+    th: {
+      "text-align": [/^(?:left|right|center|justify)$/i],
+    },
+    td: {
+      "text-align": [/^(?:left|right|center|justify)$/i],
+    },
+  },
+  transformTags: {
+    a: (tagName, attribs) => {
+      const next: Record<string, string> = { ...attribs };
+      if (next.target === "_blank") {
+        next.rel = "noopener noreferrer";
+      }
+      return { tagName, attribs: next };
+    },
+    button: (tagName, attribs): sanitizeHtml.Tag => {
+      // 仅允许代码块复制按钮，防止用户注入任意可交互按钮
+      if (!Object.prototype.hasOwnProperty.call(attribs, "data-copy-code")) {
+        return { tagName: "span", attribs: {} };
+      }
+      return {
+        tagName,
+        attribs: {
+          type: "button",
+          class: "code-block-copy",
+          "data-copy-code": "",
+        },
+      };
+    },
+    input: (tagName, attribs): sanitizeHtml.Tag => {
+      // 仅放行只读任务列表复选框
+      if (attribs.type !== "checkbox" || !attribs.class?.includes("task-checkbox")) {
+        return { tagName: "span", attribs: {} };
+      }
+      const next: sanitizeHtml.Attributes = {
+        type: "checkbox",
+        class: "task-checkbox",
+        disabled: "",
+        "aria-label": attribs["aria-label"] || "任务项",
+      };
+      if (Object.prototype.hasOwnProperty.call(attribs, "checked")) {
+        next.checked = "";
+      }
+      return { tagName, attribs: next };
+    },
+  },
+  disallowedTagsMode: "discard",
+};
+
+export function sanitizeRenderedHtml(rawHtml: string): string {
+  return sanitizeHtml(rawHtml, SANITIZE_OPTIONS);
 }
 
 // ── Callout（15 种类型，与 src/Editor/extensions/callout.ts 同步） ─────────
@@ -539,6 +708,14 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
 
   const toc: ArticleTocItem[] = [];
   let hasMath = false;
+  // 服务端受控 KaTeX 片段占位表（规避 sanitize-html 误删 MathML/SVG 根号，同时阻断用户伪造占位符）
+  const katexNonce = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  const katexPlaceholders = new Map<string, string>();
+  const stashKatex = (renderedHtml: string): string => {
+    const token = `\uE000TYDORA_KATEX_${katexPlaceholders.size}_${katexNonce}\uE001`;
+    katexPlaceholders.set(token, renderedHtml);
+    return token;
+  };
 
   const md = new MarkdownIt({
     html: true,
@@ -554,11 +731,11 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
   });
   md.renderer.rules.math_inline = (tokens: any, idx: number) => {
     hasMath = true;
-    return `<span class="tydora-math-inline">${renderKatex(tokens[idx].content, false)}</span>`;
+    return stashKatex(`<span class="tydora-math-inline">${renderKatex(tokens[idx].content, false)}</span>`);
   };
   md.renderer.rules.math_block = (tokens: any, idx: number) => {
     hasMath = true;
-    return `<div class="tydora-math-block"><div class="tydora-math-scroll">${renderKatex(tokens[idx].content, true)}</div></div>\n`;
+    return stashKatex(`<div class="tydora-math-block"><div class="tydora-math-scroll">${renderKatex(tokens[idx].content, true)}</div></div>`) + "\n";
   };
 
   // 2. Core 规则（inline 之前）：Callout 识别、重复首 H1 裁剪、任务列表检测、Tydora 行内模板重写
@@ -771,15 +948,6 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
   md.renderer.rules.table_open = () => `<div class="table-scroll"><table>\n`;
   md.renderer.rules.table_close = () => `</table></div>\n`;
 
-  // 消毒原始 html_inline / html_block，阻断 <script>、on* 事件与 javascript: URL（不影响安全排版标签）
-  const sanitizeRawHtml = (raw: string): string =>
-    raw
-      .replace(/<\/?script\b[^>]*>/gi, (m) => escHtml(m))
-      .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-      .replace(/(\b(?:href|src)\s*=\s*["']?)\s*javascript:/gi, "$1#");
-  md.renderer.rules.html_block = (tokens: any, idx: number) => sanitizeRawHtml(tokens[idx].content);
-  md.renderer.rules.html_inline = (tokens: any, idx: number) => sanitizeRawHtml(tokens[idx].content);
-
   // 标题尾部悬浮锚点
   const defaultHeadingClose =
     md.renderer.rules.heading_close ||
@@ -794,7 +962,12 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
     return anchor + defaultHeadingClose(tokens, idx, opts, env, self);
   };
 
-  const html = md.render(protectedSrc);
+  // 统一 AST 级白名单消毒整篇 HTML（阻断实体混淆、斜杠属性、跨 token 拆分、恶意标签/样式）
+  const rawHtml = md.render(protectedSrc);
+  let html = sanitizeRenderedHtml(rawHtml);
+  for (const [placeholder, katexHtml] of katexPlaceholders) {
+    html = html.split(placeholder).join(katexHtml);
+  }
   const words = countMarkdownWords(rawMd);
   const readingMinutes = estimateReadingMinutes(words);
   const excerpt = extractExcerpt(rawMd, 150, options.title);

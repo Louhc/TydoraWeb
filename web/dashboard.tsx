@@ -1,6 +1,6 @@
 // LOUHC's BLOG Dashboard —— 极简三栏写作工作台（含全屏鉴权与画布内联新建）
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, FilePlus2, Lock, PenLine, RefreshCw } from "lucide-react";
+import { AlertTriangle, FilePlus2, Info, Lock, PenLine, RefreshCw, X } from "lucide-react";
 import WebEditor, { type WebEditorHandle } from "./web-editor";
 import WebSourceEditor, { type WebSourceHandle } from "./web-source-editor";
 import WebContextMenu from "./web-context-menu";
@@ -21,7 +21,7 @@ import { useSidebarLayout } from "./state/useSidebarLayout";
 import { useTemplates } from "./state/useTemplates";
 import { useTheme, type ThemeId } from "./state/useTheme";
 import { useFindReplace } from "./state/useFindReplace";
-import { BLOG_FRONTEND_URL } from "./api/notesApi";
+import { BLOG_FRONTEND_URL, IS_DEMO } from "./api/notesApi";
 import type { CodeTheme } from "@/themes/codeThemes";
 import {
   uploadAndInsertImage,
@@ -125,6 +125,13 @@ function Workspace({
   const [publishing, setPublishing] = useState(false);
   const [composeDir, setComposeDir] = useState<string | null>(null);
   const [composeTitle, setComposeTitle] = useState("");
+  const [demoNoticeDismissed, setDemoNoticeDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem("tydora-demo-notice-dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [ac, setAc] = useState<{ kind: "wiki" | "tag"; query: string; x: number; y: number; from: number } | null>(null);
   const [mathDialog, setMathDialog] = useState<MathDialogState | null>(null);
@@ -703,6 +710,30 @@ function Workspace({
 
         {!creating && (
           <FormatToolbar cmdCtx={cmdCtx} disabled={store.readOnly || !store.activeSlug} />
+        )}
+
+        {IS_DEMO && !demoNoticeDismissed && (
+          <div className="px-3 sm:px-4 py-1.5 text-[11.5px] text-[var(--text-secondary)] bg-[var(--bg-secondary)] border-b border-t-border/40 flex items-center justify-center gap-2 shrink-0">
+            <Info className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+            <span className="truncate">
+              公开演示沙盒：内置示例受只读保护，新建草稿仅当前浏览器会话可修改，请勿存放敏感隐私内容。
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setDemoNoticeDismissed(true);
+                try {
+                  sessionStorage.setItem("tydora-demo-notice-dismissed", "1");
+                } catch {
+                  /* ignore */
+                }
+              }}
+              aria-label="关闭演示提示"
+              className="p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         )}
 
         {store.clientOutdated && (

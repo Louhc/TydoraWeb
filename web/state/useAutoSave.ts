@@ -20,14 +20,23 @@ interface UseAutoSaveOptions {
   onOutdated?: (err: ApiError) => void;
 }
 
+const KEEPALIVE_MAX_BYTES = 60 * 1024;
 const formatTime = (d: Date) => d.toTimeString().slice(0, 8);
 
+function estimateUtf8Bytes(text: string): number {
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(text).length;
+  }
+  return text.length * 3;
+}
+
 /**
- * 按 slug 绑定的防抖自动保存状态机（内置乐观锁 `expectedUpdated` 跟踪与 409/426 防护）。
+ * 按 slug 绑定的防抖自动保存状态机（内置乐观锁 `expectedUpdated` 跟踪、409/426 防护与卸载竞态防护）：
  *
  * - 每个挂起的保存显式绑定目标 `slug`，绝不依赖定时器触发时的 `activeRef`；
- * - 每次写盘串行排队并携带该 `slug` 已知的最新服务端 `updated` 时间戳，防止多标签页静默覆盖；
- * - 遇到 409（版本冲突）或 426（旧版前端）立即清空挂起保存并通知 UI 提示用户刷新/重载。
+ * - 每次写盘严格串行排队并携带该 `slug` 已知的最新服务端 `updated` 时间戳，防止多标签页静默覆盖；
+ * - 切后台（`visibilitychange === hidden`）走正常串行 `flush()`，确保复用最新 `expectedUpdated`；
+ * - `pagehide` / `beforeunload` 卸载时避开同 slug 飞行中请求（防旧版本号并发触发 409 丢字），并校验 64KB `keepalive` 上限。
  */
 export function useAutoSave(options: UseAutoSaveOptions = {}) {
   const { autoSave = true, debounceMs = 700, onSaved, onError, onConflict, onOutdated } = options;
@@ -40,6 +49,7 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
   const pendingRef = useRef<PendingSave | null>(null);
   const timerRef = useRef<number | null>(null);
   const inflightRef = useRef<Promise<void> | null>(null);
+  const inflightSlugRef = useRef<string | null>(null);
   const knownUpdatedRef = useRef<Map<string, number>>(new Map());
   const onSavedRef = useRef(onSaved);
   const onErrorRef = useRef(onError);
@@ -69,6 +79,7 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
   const persist = useCallback(async (payload: PendingSave): Promise<void> => {
     setStatus("saving");
     const run = async () => {
+      inflightSlugRef.current = payload.slug;
       try {
         const expectedUpdated = knownUpdatedRef.current.get(payload.slug);
         const res = await notesApi.saveNote(payload.slug, {
@@ -105,6 +116,10 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
           return;
         }
         onErrorRef.current?.(e instanceof Error ? e : new Error(String(e)), payload.slug);
+      } finally {
+        if (inflightSlugRef.current === payload.slug) {
+          inflightSlugRef.current = null;
+        }
       }
     };
 
@@ -173,30 +188,69 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
     }
   }, [autoSave, flush]);
 
-  // 页面卸载前尽力刷盘（携带 expectedUpdated 与 x-client-version）
+  // 切后台 / 页面卸载安全刷盘：
+  // 1) visibilitychange === hidden：走正常串行 flush（覆盖移动端 Safari/Chrome 切 App 场景）；
+  // 2) pagehide / beforeunload：仅当无同 slug 飞行中请求且体积 <= 60KB 时才发 keepalive，防止旧版本号并发撞 409 丢字。
   useEffect(() => {
-    const onBeforeUnload = () => {
-      clearTimer();
+    const flushUnloadKeepalive = (): boolean => {
       const pending = pendingRef.current;
+      if (!pending) return inflightRef.current !== null;
+
+      // 若同 slug 已有写盘请求在飞行，禁止携带尚未更新的 expectedUpdated 盲发并发请求
+      if (inflightSlugRef.current === pending.slug) {
+        return true;
+      }
+
+      const body = {
+        title: pending.title,
+        md: pending.md,
+        expectedUpdated: knownUpdatedRef.current.get(pending.slug),
+      };
+      const approxBytes = estimateUtf8Bytes(JSON.stringify(body));
+
+      clearTimer();
       pendingRef.current = null;
-      if (pending) {
-        void notesApi.saveNote(
-          pending.slug,
-          {
-            title: pending.title,
-            md: pending.md,
-            expectedUpdated: knownUpdatedRef.current.get(pending.slug),
-          },
-          { keepalive: true },
-        );
+
+      if (approxBytes <= KEEPALIVE_MAX_BYTES) {
+        void notesApi.saveNote(pending.slug, body, { keepalive: true }).catch(() => {
+          // 卸载阶段忽略网络中止异常
+        });
+        return false;
+      }
+
+      // 超过 keepalive 64KB 浏览器硬上限：走普通串行 persist 并提示用户暂缓关闭
+      void persist(pending);
+      return true;
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden" && pendingRef.current) {
+        void flush();
       }
     };
+
+    const onPageHide = () => {
+      flushUnloadKeepalive();
+    };
+
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const stillUnsaved = flushUnloadKeepalive();
+      if (stillUnsaved) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", onPageHide);
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("beforeunload", onBeforeUnload);
       clearTimer();
     };
-  }, [clearTimer]);
+  }, [clearTimer, flush, persist]);
 
   return { status, lastSaved, schedule, flush, cancel, syncServerUpdated };
 }

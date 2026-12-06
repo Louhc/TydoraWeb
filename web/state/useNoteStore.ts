@@ -638,7 +638,9 @@ export function useNoteStore({
       try {
         await notesApi.setProtected(slug, true, token);
         setNotes((prev) =>
-          prev.map((n) => (n.slug === slug ? { ...n, protected: true, owner: "" } : n)),
+          prev.map((n) =>
+            n.slug === slug ? { ...n, protected: true, canEdit: false, owner: "" } : n,
+          ),
         );
         const target = notesRef.current.find((n) => n.slug === slug);
         onToastRef.current(`《${target?.title || slug}》已开启只读保护`, "info");
@@ -661,7 +663,9 @@ export function useNoteStore({
       try {
         await notesApi.setProtected(slug, false, cleanToken);
         setNotes((prev) =>
-          prev.map((n) => (n.slug === slug ? { ...n, protected: false, owner: "" } : n)),
+          prev.map((n) =>
+            n.slug === slug ? { ...n, protected: false, canEdit: true, owner: "" } : n,
+          ),
         );
         const target = notesRef.current.find((n) => n.slug === slug);
         onToastRef.current(`《${target?.title || slug}》已解除只读保护`, "success");

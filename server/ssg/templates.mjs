@@ -120,7 +120,7 @@ function renderShell({
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${escHtml(title)}</title>
   ${description ? `<meta name="description" content="${escHtml(description)}">` : ""}
-  <script>(function(){try{var t=localStorage.getItem("blog-theme")||"black-yellow";document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t==="white"?"light":"dark";}catch(e){}})();</script>
+  <script src="${escHtml(staticBase)}/theme-init.js?v=${v}"></script>
   ${iconLinks}
   ${cssLinks}
 </head>
@@ -169,7 +169,7 @@ function renderShell({
     </div>
   </div>
 
-  <script>window.__blogIndex=${safeIndex};</script>
+  <script id="blog-index" type="application/json">${safeIndex}</script>
   <script defer src="${escHtml(staticBase)}/blog.js?v=${v}"></script>
 </body>
 </html>
@@ -387,20 +387,36 @@ export function renderArticlePage({
   const editUrl = `${siteHref(basePath, "/edit/")}?file=${encodeURIComponent(post.slug)}`;
   const hasToc = Array.isArray(toc) && toc.length > 0;
 
+  const tocItemsHtml = hasToc
+    ? toc
+        .map(
+          (item) =>
+            `<a href="#${escHtml(item.id)}" data-toc="${escHtml(item.id)}" class="toc-link${item.level === 3 ? " level-3" : ""}">${escHtml(item.text)}</a>`,
+        )
+        .join("\n            ")
+    : "";
+
   const tocHtml = hasToc
     ? `<aside class="article-toc" aria-label="文章目录">
         <div class="article-toc-sticky">
           <div class="article-toc-label">目录</div>
           <nav class="article-toc-nav">
-            ${toc
-              .map(
-                (item) =>
-                  `<a href="#${escHtml(item.id)}" data-toc="${escHtml(item.id)}" class="toc-link${item.level === 3 ? " level-3" : ""}">${escHtml(item.text)}</a>`,
-              )
-              .join("\n            ")}
+            ${tocItemsHtml}
           </nav>
         </div>
       </aside>`
+    : "";
+
+  const mobileTocHtml = hasToc
+    ? `<details class="mobile-toc" aria-label="文章目录">
+          <summary class="mobile-toc-summary">
+            <span>本文目录</span>
+            <span class="mobile-toc-count">${toc.length} 节</span>
+          </summary>
+          <nav class="mobile-toc-nav">
+            ${tocItemsHtml}
+          </nav>
+        </details>`
     : "";
 
   const tagsHtml = (post.tags || [])
@@ -441,6 +457,8 @@ export function renderArticlePage({
             ${tagsHtml ? `<div class="post-tags">${tagsHtml}</div>` : ""}
           </div>
         </header>
+
+        ${mobileTocHtml}
 
         <div class="prose">
           ${bodyHtml}

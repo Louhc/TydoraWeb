@@ -36,6 +36,15 @@ echo "== verify"
 for u in "/" "/edit/" "/demo/" "/demo/edit/"; do
   printf "%-14s -> %s\n" "$u" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:3081${u}")"
 done
+for pair in "/demo:/demo/" "/demo/edit:/demo/edit/" "/edit:/edit/"; do
+  src="${pair%%:*}"
+  want="${pair##*:}"
+  loc=$(curl -sI -H "Host: louhc.cn" "http://127.0.0.1:3081${src}" | awk 'tolower($1)=="location:"{gsub("\r",""); print $2}')
+  printf "%-14s -> 301 %s\n" "$src" "$loc"
+  if echo "$loc" | grep -q ":3081"; then
+    echo "WARN: ${src} redirect still exposes :3081 (${loc}); run deploy/apply-nginx-fix.sh" >&2
+  fi
+done
 echo "prod auth: $(curl -s http://127.0.0.1:3081/api/auth/status)"
 echo "demo auth: $(curl -s http://127.0.0.1:3081/demo/api/auth/status)"
 echo "DEPLOY DONE"

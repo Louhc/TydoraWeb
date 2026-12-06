@@ -149,6 +149,7 @@ export function useTemplates(options: {
       setCustomTemplates(normalized);
       setDefaultTemplateIdState(validDef);
       writeCache({ templates: normalized, defaultTemplateId: validDef });
+      if (IS_DEMO) return true;
       try {
         await notesApi.saveTemplates({ templates: normalized, defaultTemplateId: validDef });
         return true;
@@ -160,8 +161,9 @@ export function useTemplates(options: {
     [resolveValidDefault],
   );
 
-  // 挂载及切回标签页时与服务端同步模板
+  // 挂载及切回标签页时与服务端同步模板（Demo 仅使用访客浏览器本地存储，不共享覆盖）
   useEffect(() => {
+    if (IS_DEMO) return;
     let mounted = true;
     const ac = new AbortController();
 

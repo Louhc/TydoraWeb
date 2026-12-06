@@ -1007,7 +1007,47 @@ button {
   font-size: 11.5px;
 }
 
-/* ── 响应式适配（1080px 以下收起右侧目录，768px/移动端紧凑留白） ── */
+/* ── 移动端折叠目录（仅在 < 1080px 右侧目录收起时呈现） ── */
+.mobile-toc {
+  display: none;
+  margin: 0 0 24px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+
+.mobile-toc-summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 11px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text-primary);
+  user-select: none;
+}
+
+.mobile-toc-summary::-webkit-details-marker {
+  display: none;
+}
+
+.mobile-toc-count {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+
+.mobile-toc-nav {
+  padding: 2px 12px 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* ── 响应式适配（1080px 以下切换折叠目录，768px/移动端紧凑留白） ── */
 @media (max-width: 1079px) {
   .article-layout.has-toc {
     grid-template-columns: minmax(0, 740px);
@@ -1017,6 +1057,10 @@ button {
   .article-toc {
     display: none;
   }
+
+  .mobile-toc {
+    display: block;
+  }
 }
 
 @media (max-width: 768px) {
@@ -1024,7 +1068,12 @@ button {
     padding: 0 18px;
   }
 
+  /* 保留移动端写作入口图标（仅隐藏文字），确保手机访问 Demo 也能一键进入编辑器 */
   .header-edit-link {
+    padding: 7px 8px;
+  }
+
+  .header-edit-link span {
     display: none;
   }
 

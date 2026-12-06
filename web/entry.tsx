@@ -15,3 +15,4 @@ import "./web.css";
 applyThemeToDocument(loadStoredTheme());
 
 createRoot(document.getElementById("root")!).render(<Dashboard />);
+document.getElementById("boot")?.remove();

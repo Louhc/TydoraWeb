@@ -51,9 +51,20 @@
     var selectedIndex = 0;
     var currentItems = [];
 
+    function loadBlogIndex() {
+      var el = document.getElementById("blog-index");
+      if (el && el.textContent) {
+        try {
+          var parsed = JSON.parse(el.textContent);
+          if (Array.isArray(parsed)) return parsed;
+        } catch (_e) {}
+      }
+      return Array.isArray(window.__blogIndex) ? window.__blogIndex : [];
+    }
+
     function renderList(query) {
       var q = String(query || "").trim().toLowerCase();
-      var index = Array.isArray(window.__blogIndex) ? window.__blogIndex : [];
+      var index = loadBlogIndex();
       var hits = index.filter(function (p) {
         if (!q) return true;
         var title = String(p.title || "").toLowerCase();
