@@ -28,6 +28,7 @@ import Image from "@tiptap/extension-image";
 import { CodeBlockLowlight } from "@tiptap/extension-code-block-lowlight";
 import { common, createLowlight } from "lowlight";
 import { TextColor } from "@/Editor/extensions/text-color";
+import { FontFamily } from "@/Editor/extensions/font-family";
 import { TydoraHighlight } from "@/Editor/extensions/highlight-ext";
 import { Markdown } from "tiptap-markdown";
 import { Math as MathExtension } from "@/Editor/extensions/math";
@@ -248,6 +249,7 @@ export function buildWebExtensions() {
     CodeBlockLowlight.configure({ lowlight: createLowlight(common) }),
     TydoraHighlight.configure({ multicolor: true }),
     TextColor,
+    FontFamily,
     Markdown.configure({
       html: true,
       breaks: true,

@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, CLIENT_BUILD_ID, isReadOnlyNote, notesApi, type NoteSummary } from "../api/notesApi";
+import { ApiError, BLOG_FRONTEND_URL, CLIENT_BUILD_ID, isReadOnlyNote, notesApi, type NoteSummary } from "../api/notesApi";
 import { useAutoSave } from "./useAutoSave";
-import { remapFolded, remapStarred, removeFolded, removeStarred } from "../utils/treeMarkers";
+import {
+  hydrateTreeMarkersFromServer,
+  remapFolded,
+  remapStarred,
+  removeFolded,
+  removeStarred,
+} from "../utils/treeMarkers";
 import { LinkIndexService } from "@/wikilink/LinkIndexService";
 import { TagIndexService } from "@/tags/TagIndexService";
 
@@ -97,10 +103,18 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
 
-  // 切回标签页时检测服务端是否已部署新版本，提前提醒刷新
+  // 切回标签页时检测服务端版本，并同步跨设备折叠/星标状态
   useEffect(() => {
-    const checkVersion = () => {
+    const onVisible = () => {
       if (document.visibilityState !== "visible") return;
+      if (enabled) {
+        notesApi
+          .getTreeMarkers()
+          .then(hydrateTreeMarkersFromServer)
+          .catch(() => {
+            // 网络抖动忽略
+          });
+      }
       if (CLIENT_BUILD_ID === "dev") return;
       notesApi
         .getVersion()
@@ -113,9 +127,9 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
           // 网络抖动忽略
         });
     };
-    document.addEventListener("visibilitychange", checkVersion);
-    return () => document.removeEventListener("visibilitychange", checkVersion);
-  }, []);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [enabled]);
 
   const open = useCallback(
     async (slug: string, options?: { skipFlush?: boolean }) => {
@@ -181,6 +195,14 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
     const ac = new AbortController();
     let mounted = true;
     setLoading(true);
+    notesApi
+      .getTreeMarkers(ac.signal)
+      .then((markers) => {
+        if (mounted) hydrateTreeMarkersFromServer(markers);
+      })
+      .catch(() => {
+        // 兼容旧后端或短暂抖动
+      });
     refreshTreeData(ac.signal)
       .then(async ({ list, dirs }) => {
         if (!mounted) return;
@@ -518,15 +540,24 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
   const publishNoteBySlug = useCallback(
     async (slug: string) => {
       if (!slug) return;
+      // 在用户点击的同步调用栈内先打开新标签页，避免异步发布完成后被浏览器拦截弹窗
+      const previewWin = window.open("", "_blank");
       if (activeSlugRef.current === slug) {
         await flushSave();
       }
       try {
-        await notesApi.publishNote({ slug });
+        const res = await notesApi.publishNote({ slug });
         markPublished(slug, true);
         const target = notesRef.current.find((n) => n.slug === slug);
         onToastRef.current(`《${target?.title || slug}》已发布`, "success");
+        const targetUrl = res.url || BLOG_FRONTEND_URL;
+        if (previewWin && !previewWin.closed) {
+          previewWin.location.href = targetUrl;
+        } else {
+          window.open(targetUrl, "_blank");
+        }
       } catch (e) {
+        if (previewWin && !previewWin.closed) previewWin.close();
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
         onToastRef.current(`发布失败：${(e as Error).message}`, "danger");
       }

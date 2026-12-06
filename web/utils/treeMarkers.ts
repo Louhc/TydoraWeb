@@ -1,10 +1,10 @@
-import { IS_DEMO } from "../api/notesApi";
+import { IS_DEMO, notesApi, type TreeMarkersPayload } from "../api/notesApi";
 
 /**
- * 文件树本地标记（迁移自桌面端 Tydora `folded-paths.ts` 与 `starred-paths.ts`）：
- * - 折叠（folded）：把文件或文件夹藏进同级 `...` 折叠组占位行，不改变磁盘文件；
- * - 星标（starred）：在文件树中以主题强调色与实心星高亮标记，不改变磁盘文件；
- * - 均带内存缓存、localStorage 持久化、prod/demo 隔离与跨组件同步事件。
+ * 文件树标记（折叠 / 星标）：
+ * - 以服务端 `/api/tree-markers`（`tree-markers.json`）作为跨设备单一真相源；
+ * - 同时使用 `localStorage` 作为本地首帧缓存，保证刷新瞬间零闪烁；
+ * - 任何本地修改立即更新内存与缓存，并防抖同步至服务端。
  */
 
 const FOLDED_KEY = IS_DEMO ? "tydora-demo-folded-paths" : "tydora-folded-paths";
@@ -14,6 +14,7 @@ const STARRED_EVENT = "tydora-starred-changed";
 
 let foldedCache: Set<string> | null = null;
 let starredCache: Set<string> | null = null;
+let syncTimer: number | null = null;
 
 /** 规范化文件树路径键（统一斜杠并去除首尾斜杠） */
 export function normalizeTreeKey(path: string): string {
@@ -30,7 +31,7 @@ function readStoredList(key: string): string[] {
   }
 }
 
-function writeStoredSet(key: string, eventName: string, paths: Set<string>): void {
+function writeLocalOnly(key: string, eventName: string, paths: Set<string>): void {
   try {
     localStorage.setItem(key, JSON.stringify([...paths]));
   } catch {
@@ -39,6 +40,49 @@ function writeStoredSet(key: string, eventName: string, paths: Set<string>): voi
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(eventName));
   }
+}
+
+function scheduleServerSync(): void {
+  if (typeof window === "undefined") return;
+  if (syncTimer !== null) window.clearTimeout(syncTimer);
+  syncTimer = window.setTimeout(() => {
+    syncTimer = null;
+    const payload = {
+      folded: [...loadFolded()],
+      starred: [...loadStarred()],
+    };
+    void notesApi.saveTreeMarkers(payload).catch(() => {
+      // 网络抖动或未鉴权时保留本地状态，下次操作继续同步
+    });
+  }, 150);
+}
+
+function commitStoredSet(key: string, eventName: string, paths: Set<string>): void {
+  writeLocalOnly(key, eventName, paths);
+  scheduleServerSync();
+}
+
+/**
+ * 从服务端拉取折叠/星标状态并同步到本地：
+ * - 若服务端已初始化（`initialized === true`），以服务端为准覆盖本地缓存（跨设备一致）；
+ * - 若服务端尚未初始化且本地已有旧缓存，则将本地数据迁移推送到服务端。
+ */
+export function hydrateTreeMarkersFromServer(server: TreeMarkersPayload): void {
+  const serverFolded = new Set((server.folded || []).map(normalizeTreeKey).filter(Boolean));
+  const serverStarred = new Set((server.starred || []).map(normalizeTreeKey).filter(Boolean));
+
+  const localFolded = loadFolded();
+  const localStarred = loadStarred();
+
+  if (!server.initialized && (localFolded.size > 0 || localStarred.size > 0)) {
+    scheduleServerSync();
+    return;
+  }
+
+  foldedCache = serverFolded;
+  starredCache = serverStarred;
+  writeLocalOnly(FOLDED_KEY, FOLDED_EVENT, serverFolded);
+  writeLocalOnly(STARRED_KEY, STARRED_EVENT, serverStarred);
 }
 
 // ── 折叠路径（Folded Paths） ─────────────────────────────────────────
@@ -68,14 +112,14 @@ export function setFolded(paths: string[], folded: boolean): void {
       changed = true;
     }
   }
-  if (changed) writeStoredSet(FOLDED_KEY, FOLDED_EVENT, set);
+  if (changed) commitStoredSet(FOLDED_KEY, FOLDED_EVENT, set);
 }
 
 export function clearAllFolded(): void {
   const set = loadFolded();
   if (set.size === 0) return;
   set.clear();
-  writeStoredSet(FOLDED_KEY, FOLDED_EVENT, set);
+  commitStoredSet(FOLDED_KEY, FOLDED_EVENT, set);
 }
 
 /** 重命名或移动后同步折叠记录（目录改名连带后代路径一起迁移） */
@@ -98,7 +142,7 @@ export function remapFolded(oldPath: string, newPath: string): void {
   if (doomed.length === 0) return;
   for (const p of doomed) set.delete(p);
   for (const p of added) set.add(p);
-  writeStoredSet(FOLDED_KEY, FOLDED_EVENT, set);
+  commitStoredSet(FOLDED_KEY, FOLDED_EVENT, set);
 }
 
 export function removeFolded(paths: string[]): void {
@@ -114,7 +158,7 @@ export function removeFolded(paths: string[]): void {
       }
     }
   }
-  if (changed) writeStoredSet(FOLDED_KEY, FOLDED_EVENT, set);
+  if (changed) commitStoredSet(FOLDED_KEY, FOLDED_EVENT, set);
 }
 
 export function subscribeFolded(handler: () => void): () => void {
@@ -149,7 +193,7 @@ export function setStarred(paths: string[], starred: boolean): void {
       changed = true;
     }
   }
-  if (changed) writeStoredSet(STARRED_KEY, STARRED_EVENT, set);
+  if (changed) commitStoredSet(STARRED_KEY, STARRED_EVENT, set);
 }
 
 export function toggleStarred(path: string): boolean {
@@ -178,7 +222,7 @@ export function remapStarred(oldPath: string, newPath: string): void {
   if (doomed.length === 0) return;
   for (const p of doomed) set.delete(p);
   for (const p of added) set.add(p);
-  writeStoredSet(STARRED_KEY, STARRED_EVENT, set);
+  commitStoredSet(STARRED_KEY, STARRED_EVENT, set);
 }
 
 export function removeStarred(paths: string[]): void {
@@ -194,7 +238,7 @@ export function removeStarred(paths: string[]): void {
       }
     }
   }
-  if (changed) writeStoredSet(STARRED_KEY, STARRED_EVENT, set);
+  if (changed) commitStoredSet(STARRED_KEY, STARRED_EVENT, set);
 }
 
 export function subscribeStarred(handler: () => void): () => void {

@@ -123,6 +123,12 @@ export interface GlobalSearchResponse {
   results: GlobalSearchResultItem[];
 }
 
+export interface TreeMarkersPayload {
+  folded: string[];
+  starred: string[];
+  initialized?: boolean;
+}
+
 export interface UploadAssetResponse {
   ok: boolean;
   url: string;
@@ -321,6 +327,17 @@ export const notesApi = {
       undefined,
       { signal },
     );
+  },
+
+  getTreeMarkers(signal?: AbortSignal): Promise<TreeMarkersPayload> {
+    return requestJson<TreeMarkersPayload>("GET", "/api/tree-markers", undefined, { signal });
+  },
+
+  saveTreeMarkers(
+    payload: { folded: string[]; starred: string[] },
+    signal?: AbortSignal,
+  ): Promise<{ ok: boolean; folded: string[]; starred: string[]; initialized: boolean }> {
+    return requestJson("PUT", "/api/tree-markers", payload, { signal });
   },
 
   getNote(slug: string, signal?: AbortSignal): Promise<NoteDetail> {

@@ -17,6 +17,7 @@ import { useNoteStore } from "./state/useNoteStore";
 import { useSidebarLayout } from "./state/useSidebarLayout";
 import { useTheme, type ThemeId } from "./state/useTheme";
 import { useFindReplace } from "./state/useFindReplace";
+import { BLOG_FRONTEND_URL } from "./api/notesApi";
 import { uploadAndInsertImage, type CommandContext, type EditorMode } from "./editor/commands";
 import { downloadTydoraFile, publishNoteDocument } from "./editor/publishHelper";
 import type { TocHeading } from "./utils/markdownMeta";
@@ -317,13 +318,25 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
 
   const handlePublish = async () => {
     if (!store.activeSlug || publishing) return;
+    // 同步预开空白标签页，防止异步 publish 返回后被浏览器弹窗拦截
+    const previewWin = window.open("", "_blank");
     setPublishing(true);
     try {
-      await publishNoteDocument({ slug: store.activeSlug, flushSave: store.flushSave });
+      const res = await publishNoteDocument({ slug: store.activeSlug, flushSave: store.flushSave });
       store.markPublished(store.activeSlug);
       toast(`《${store.title || store.activeSlug}》已发布`, "success");
-    } catch (e) { toast(`发布失败：${(e as Error).message}`, "danger"); }
-    finally { setPublishing(false); }
+      const targetUrl = res.url || BLOG_FRONTEND_URL;
+      if (previewWin && !previewWin.closed) {
+        previewWin.location.href = targetUrl;
+      } else {
+        window.open(targetUrl, "_blank");
+      }
+    } catch (e) {
+      if (previewWin && !previewWin.closed) previewWin.close();
+      toast(`发布失败：${(e as Error).message}`, "danger");
+    } finally {
+      setPublishing(false);
+    }
   };
 
   const handleJumpHeading = (h: TocHeading) => {

@@ -59,6 +59,7 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
   const vaultDir = path.join(rootDir, "vault");
   const historyDir = path.join(rootDir, ".history");
   const metaFile = path.join(rootDir, "meta.json");
+  const markersFile = path.join(rootDir, "tree-markers.json");
 
   await mkdir(vaultDir, { recursive: true });
   await mkdir(historyDir, { recursive: true });
@@ -71,6 +72,56 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
     if (loaded && typeof loaded === "object") meta = loaded;
   } catch {
     meta = {};
+  }
+
+  function normalizeMarkerList(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    for (const item of raw) {
+      if (typeof item !== "string") continue;
+      const clean = item.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");
+      if (clean && clean.length <= 240) seen.add(clean);
+    }
+    return Array.from(seen).sort((a, b) => a.localeCompare(b, "zh-Hans-CN"));
+  }
+
+  let treeMarkers = { folded: [], starred: [], initialized: false };
+  try {
+    const loadedMarkers = JSON.parse(await readFile(markersFile, "utf8"));
+    if (loadedMarkers && typeof loadedMarkers === "object") {
+      treeMarkers = {
+        folded: normalizeMarkerList(loadedMarkers.folded),
+        starred: normalizeMarkerList(loadedMarkers.starred),
+        initialized: true,
+      };
+    }
+  } catch {
+    treeMarkers = { folded: [], starred: [], initialized: false };
+  }
+
+  async function saveTreeMarkers(next) {
+    treeMarkers = {
+      folded: normalizeMarkerList(next?.folded),
+      starred: normalizeMarkerList(next?.starred),
+      initialized: true,
+    };
+    await writeAtomic(
+      markersFile,
+      JSON.stringify({ folded: treeMarkers.folded, starred: treeMarkers.starred }, null, 2),
+    );
+    return {
+      folded: [...treeMarkers.folded],
+      starred: [...treeMarkers.starred],
+      initialized: true,
+    };
+  }
+
+  function getTreeMarkers() {
+    return {
+      folded: [...treeMarkers.folded],
+      starred: [...treeMarkers.starred],
+      initialized: treeMarkers.initialized,
+    };
   }
 
   async function saveMeta() {
@@ -443,6 +494,8 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
       delete meta[slug];
       await saveMeta();
     },
+    getTreeMarkers,
+    saveTreeMarkers,
     readDoc,
     docExists,
     writeDoc,
