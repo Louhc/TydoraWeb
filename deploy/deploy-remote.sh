@@ -1,15 +1,41 @@
 #!/bin/bash
-# 统一部署（服务器侧 body）：pull main → 依赖有变则 ci → build → 重启 prod + demo → 分别 rebuild。
+# 统一部署（服务器侧 body）：优先消费上传的 git bundle（规避直连 GitHub TLS 抖动），
+# 否则回退 git fetch origin main → 依赖有变则 ci → build → 重启 prod + demo → 分别 rebuild。
 set -euo pipefail
 cd /opt/TydoraWeb
 OLD=$(md5sum package-lock.json | cut -d' ' -f1)
-git fetch origin main && git reset --hard origin/main
+
+BUNDLE="/root/upload/tydora-main.bundle"
+if [ -f "$BUNDLE" ]; then
+  echo "== fetch from uploaded bundle"
+  git fetch "$BUNDLE" main:refs/remotes/origin/main
+  rm -f "$BUNDLE"
+else
+  echo "== fetch from origin/main"
+  git fetch origin main
+fi
+
+git reset --hard origin/main
+git log --oneline -1
+
 NEW=$(md5sum package-lock.json | cut -d' ' -f1)
-if [ "$OLD" != "$NEW" ]; then npm ci --no-audit --no-fund; fi
+if [ "$OLD" != "$NEW" ]; then
+  npm ci --no-audit --no-fund
+fi
+
 npm run build
 systemctl restart tydora-blog.service tydora-blog-demo.service
 sleep 1
+
 echo "== rebuild prod"
 curl -s -X POST http://127.0.0.1:3082/api/rebuild -H "Authorization: Bearer $(cat /root/blog/token)"; echo
 echo "== rebuild demo"
 curl -s -X POST http://127.0.0.1:3083/api/rebuild; echo
+
+echo "== verify"
+for u in "/" "/edit/" "/demo/" "/demo/edit/"; do
+  printf "%-14s -> %s\n" "$u" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:3081${u}")"
+done
+echo "prod auth: $(curl -s http://127.0.0.1:3081/api/auth/status)"
+echo "demo auth: $(curl -s http://127.0.0.1:3081/demo/api/auth/status)"
+echo "DEPLOY DONE"
