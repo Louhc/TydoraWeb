@@ -251,7 +251,7 @@ export function unwrapTemplatesToPlainText(text: string): string {
  * 与 `src/tags/TagIndexService.ts` 同源，同时跳过围栏代码块、行内代码与行内 HTML。
  */
 const TAG_REGEX =
-  /(?<=^|\s|[\(\[\{，,。！？；;：:"'`])#([^\s#\]\)\}，,。！？；;：:"'`、/\\]+(?:\/[^\s#\]\)\}，,。！？；;：:"'`、/\\]+)*)/g;
+  /(?<=^|\s|[\(\[\{，,。！？；;：:"'`「『《【〔〖〈])#([^\s#\]\)\}，,。！？；;：:"'`、/\\」』》】〕〗〉]+(?:\/[^\s#\]\)\}，,。！？；;：:"'`、/\\」』》】〕〗〉]+)*)/g;
 
 export function extractTagsFromMarkdown(content: string): string[] {
   const tags = new Set<string>();
