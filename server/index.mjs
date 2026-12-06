@@ -238,6 +238,19 @@ export async function startBlogServer() {
           );
         }
 
+        // 鉴权状态探针 GET /api/auth/status（供全屏登录页探测是否需要密钥及校验当前密钥）
+        if (req.method === "GET" && seg[0] === "auth" && seg[1] === "status" && seg.length === 2) {
+          return sendJson(
+            res,
+            200,
+            {
+              authRequired: !auth.noAuth,
+              authenticated: auth.isAuthenticated(req),
+            },
+            { "cache-control": "no-store" },
+          );
+        }
+
         if (!auth.isAuthenticated(req)) {
           return sendJson(res, 401, { error: "unauthorized" });
         }

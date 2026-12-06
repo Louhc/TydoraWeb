@@ -50,7 +50,7 @@ export interface ArticleTocItem {
 export interface RenderOptions {
   /** 文章标题（若正文首块为与 title 相同的 H1，则跳过该重复标题，不动文中其余 H1） */
   title?: string;
-  /** 部署路径前缀（prod 为 ""，dev 为 "/dev"） */
+  /** 部署路径前缀（prod 为 ""，demo 为 "/demo"） */
   basePath?: string;
   /** `[[WikiLink]]` 目标解析函数，返回链接 URL 或 null */
   wikiLinkResolver?: (target: string) => string | null;

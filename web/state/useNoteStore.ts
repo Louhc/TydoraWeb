@@ -5,6 +5,7 @@ import { LinkIndexService } from "@/wikilink/LinkIndexService";
 import { TagIndexService } from "@/tags/TagIndexService";
 
 interface UseNoteStoreOptions {
+  enabled?: boolean;
   onToast: (text: string, type?: "success" | "info" | "danger") => void;
   onBeforeSwitch?: (closingSlug: string) => void;
 }
@@ -15,7 +16,7 @@ interface UseNoteStoreOptions {
  * - 跟踪服务端 `updated` 乐观锁与 `CLIENT_BUILD_ID` 版本心跳，拦截过期标签页与多窗口覆写；
  * - 增量维护 LinkIndexService / TagIndexService，彻底消除自动保存触发的全库 N+1 拉取风暴。
  */
-export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
+export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNoteStoreOptions) {
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [activeSlug, setActiveSlug] = useState("");
   const [title, setTitle] = useState("");
@@ -149,8 +150,21 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
     onToastRef.current("已重新加载服务端最新版本", "info");
   }, [open]);
 
-  // 首次加载列表（仅注册文件名，不拉全库正文）
+  // 首次加载列表（仅注册文件名，不拉全库正文）；未鉴权时不发请求
   useEffect(() => {
+    if (!enabled) {
+      openAbortRef.current?.abort();
+      cancelSave();
+      setNotes([]);
+      setActiveSlug("");
+      setTitle("");
+      setMd("");
+      setCreated(undefined);
+      setConflictSlug(null);
+      setLoading(false);
+      return;
+    }
+
     const ac = new AbortController();
     let mounted = true;
     setLoading(true);
@@ -169,6 +183,7 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
       })
       .catch((e) => {
         if ((e as Error).name === "AbortError" || !mounted) return;
+        if (e instanceof ApiError && e.status === 401) return;
         onToastRef.current(`加载失败：${(e as Error).message}`, "danger");
       })
       .finally(() => {
@@ -179,7 +194,7 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
       ac.abort();
       openAbortRef.current?.abort();
     };
-  }, [open]);
+  }, [enabled, open, cancelSave]);
 
   const editMd = useCallback(
     (nextMd: string) => {
@@ -208,23 +223,30 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
   );
 
   const createNote = useCallback(
-    async (slug: string) => {
+    async (
+      slug: string,
+      options?: { title?: string; initialMd?: string },
+    ): Promise<boolean> => {
       const clean = slug.trim();
-      if (!clean) return;
+      if (!clean) return false;
       await flushSave();
-      const initialMd = `# ${clean}\n\n`;
+      const fallbackTitle = clean.split("/").pop() || clean;
+      const resolvedTitle = (options?.title || "").trim() || fallbackTitle;
+      const initialMd = options?.initialMd ?? "";
       try {
-        const res = await notesApi.saveNote(clean, { title: clean, md: initialMd });
+        const res = await notesApi.saveNote(clean, { title: resolvedTitle, md: initialMd });
         syncServerUpdated(clean, res.updated);
-        LinkIndexService.upsertNote(clean, clean, initialMd);
-        TagIndexService.upsertNote(clean, clean, initialMd);
+        LinkIndexService.upsertNote(clean, resolvedTitle, initialMd);
+        TagIndexService.upsertNote(clean, resolvedTitle, initialMd);
         const list = await notesApi.listNotes();
         setNotes(list);
-        await open(clean);
-        onToastRef.current("已创建新草稿", "info");
+        await open(clean, { skipFlush: true });
+        onToastRef.current(`已创建《${resolvedTitle}》`, "info");
+        return true;
       } catch (e) {
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
         onToastRef.current(`创建失败：${(e as Error).message}`, "danger");
+        return false;
       }
     },
     [flushSave, open, syncServerUpdated],

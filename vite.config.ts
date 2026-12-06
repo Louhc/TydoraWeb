@@ -79,13 +79,13 @@ export default defineConfig({
         },
       },
       "/assets": "http://127.0.0.1:3082",
-      "/dev/api": {
+      "/demo/api": {
         target: "http://127.0.0.1:3083",
-        rewrite: (p) => p.replace(/^\/dev/, ""),
+        rewrite: (p) => p.replace(/^\/demo/, ""),
       },
-      "/dev/assets": {
+      "/demo/assets": {
         target: "http://127.0.0.1:3083",
-        rewrite: (p) => p.replace(/^\/dev/, ""),
+        rewrite: (p) => p.replace(/^\/demo/, ""),
       },
     },
   },

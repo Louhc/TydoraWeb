@@ -3,18 +3,18 @@
  */
 
 const TOKEN_KEY = "tydora-blog-token";
-const GUEST_KEY = "tydora-dev-guest";
+const GUEST_KEY = "tydora-demo-guest";
 
 export const CLIENT_BUILD_ID: string =
   typeof __TYDORA_BUILD_ID__ === "string" && __TYDORA_BUILD_ID__
     ? __TYDORA_BUILD_ID__
     : "dev";
 
-export const IS_DEV =
-  typeof location !== "undefined" && location.pathname.startsWith("/dev/");
-export const API_BASE = IS_DEV ? "/dev/api" : "/api";
-export const ASSETS_BASE = IS_DEV ? "/dev/assets" : "/assets";
-export const BLOG_FRONTEND_URL = IS_DEV ? "/dev/" : "/";
+export const IS_DEMO =
+  typeof location !== "undefined" && location.pathname.startsWith("/demo/");
+export const API_BASE = IS_DEMO ? "/demo/api" : "/api";
+export const ASSETS_BASE = IS_DEMO ? "/demo/assets" : "/assets";
+export const BLOG_FRONTEND_URL = IS_DEMO ? "/demo/" : "/";
 
 // 图片 /assets/ 前缀显示层映射（与 WebEditor renderHTML 约定保持一致）
 if (typeof window !== "undefined") {
@@ -86,6 +86,19 @@ export interface UploadAssetResponse {
   name: string;
 }
 
+export interface AuthStatusResponse {
+  authRequired: boolean;
+  authenticated: boolean;
+}
+
+export const AUTH_EXPIRED_EVENT = "tydora-auth-expired";
+
+function notifyAuthExpired(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+  }
+}
+
 export function getGuestId(): string {
   let g = localStorage.getItem(GUEST_KEY) || "";
   if (!g) {
@@ -102,14 +115,35 @@ export function getGuestId(): string {
   return g;
 }
 
-export function getAuthToken(): string {
-  if (IS_DEV) return "dev-no-auth";
-  let t = localStorage.getItem(TOKEN_KEY) || "";
-  if (!t) {
-    t = (window.prompt("博客管理 token（服务器 /root/blog/token）") || "").trim();
-    if (t) localStorage.setItem(TOKEN_KEY, t);
+export function getStoredAuthToken(): string {
+  try {
+    return (localStorage.getItem(TOKEN_KEY) || "").trim();
+  } catch {
+    return "";
   }
-  return t;
+}
+
+export function setStoredAuthToken(token: string): void {
+  const clean = token.trim();
+  try {
+    if (clean) localStorage.setItem(TOKEN_KEY, clean);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function clearStoredAuthToken(): void {
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function getAuthToken(): string {
+  if (IS_DEMO) return "demo-no-auth";
+  return getStoredAuthToken();
 }
 
 export function isReadOnlyNote(note: NoteSummary | undefined): boolean {
@@ -117,13 +151,19 @@ export function isReadOnlyNote(note: NoteSummary | undefined): boolean {
   return !!note.protected || (!!note.owner && note.owner !== getGuestId());
 }
 
-function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+function buildAuthHeaders(
+  extra?: Record<string, string>,
+  tokenOverride?: string,
+): Record<string, string> {
+  const token = tokenOverride !== undefined ? tokenOverride.trim() : getAuthToken();
   const headers: Record<string, string> = {
-    authorization: `Bearer ${getAuthToken()}`,
     "x-client-version": CLIENT_BUILD_ID,
     ...extra,
   };
-  if (IS_DEV) headers["x-guest-id"] = getGuestId();
+  if (token) {
+    headers.authorization = `Bearer ${token}`;
+  }
+  if (IS_DEMO) headers["x-guest-id"] = getGuestId();
   return headers;
 }
 
@@ -172,12 +212,46 @@ async function requestJson<T>(
     keepalive: options?.keepalive,
   });
   if (!res.ok) {
+    if (res.status === 401 && !options?.skipAuth) {
+      notifyAuthExpired();
+    }
     throw await parseApiError(res);
   }
   return (await res.json()) as T;
 }
 
 export const notesApi = {
+  async checkAuthStatus(tokenOverride?: string, signal?: AbortSignal): Promise<AuthStatusResponse> {
+    if (IS_DEMO) {
+      return { authRequired: false, authenticated: true };
+    }
+    const headers = buildAuthHeaders(undefined, tokenOverride);
+    const res = await fetch(resolveApiUrl("/api/auth/status"), {
+      method: "GET",
+      headers,
+      signal,
+    });
+    if (res.ok) {
+      const data = (await res.json()) as Partial<AuthStatusResponse>;
+      return {
+        authRequired: data.authRequired !== false,
+        authenticated: Boolean(data.authenticated),
+      };
+    }
+    // 兼容尚未升级 /api/auth/status 路由的旧版后端：降级探测 /api/notes
+    if (res.status === 404) {
+      const probe = await fetch(resolveApiUrl("/api/notes"), {
+        method: "GET",
+        headers,
+        signal,
+      });
+      if (probe.ok) return { authRequired: !IS_DEMO, authenticated: true };
+      if (probe.status === 401) return { authRequired: true, authenticated: false };
+      throw await parseApiError(probe);
+    }
+    throw await parseApiError(res);
+  },
+
   getVersion(signal?: AbortSignal): Promise<{ buildId: string }> {
     return requestJson<{ buildId: string }>("GET", "/api/version", undefined, {
       signal,
@@ -220,6 +294,9 @@ export const notesApi = {
       signal,
     });
     if (!res.ok) {
+      if (res.status === 401) {
+        notifyAuthExpired();
+      }
       throw await parseApiError(res);
     }
     return (await res.json()) as UploadAssetResponse;

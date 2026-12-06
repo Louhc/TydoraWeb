@@ -6,18 +6,14 @@ import {
   Folder,
   FolderOpen,
   Lock,
-  Moon,
   Plus,
   Search,
-  Sparkles,
-  Sun,
 } from "lucide-react";
-import { IS_DEV, type NoteSummary } from "../../api/notesApi";
+import { IS_DEMO, type NoteSummary } from "../../api/notesApi";
 import { SIDE_MIN_W, type PullState } from "../../state/useSidebarLayout";
-import { THEME_OPTIONS, type ThemeId } from "../../state/useTheme";
 import { formatRelativeTime } from "../../utils/markdownMeta";
 
-const EXP_KEY = IS_DEV ? "tydora-dev-expanded" : "tydora-expanded";
+const EXP_KEY = IS_DEMO ? "tydora-demo-expanded" : "tydora-expanded";
 
 interface TreeNode {
   name: string;
@@ -67,26 +63,24 @@ function countTreeNotes(node: TreeNode): number {
 interface SidebarProps {
   notes: NoteSummary[];
   activeSlug: string;
+  creating?: boolean;
   open: boolean;
   width: number;
   pulling: PullState | null;
   pullWidth: number;
-  theme: ThemeId;
-  onThemeChange: (t: ThemeId) => void;
   onStartPull: (e: React.MouseEvent) => void;
   onSelectNote: (slug: string) => void;
-  onCreateNote: () => void;
+  onCreateNote: (initialDir?: string) => void;
 }
 
 export default function Sidebar({
   notes,
   activeSlug,
+  creating = false,
   open,
   width,
   pulling,
   pullWidth,
-  theme,
-  onThemeChange,
   onStartPull,
   onSelectNote,
   onCreateNote,
@@ -136,7 +130,7 @@ export default function Sidebar({
   const renderTree = (nodes: TreeNode[], depth: number): React.ReactNode[] =>
     nodes.map((node) => {
       if (node.note) {
-        const isActive = node.note.slug === activeSlug;
+        const isActive = !creating && node.note.slug === activeSlug;
         return (
           <button
             key={node.path}
@@ -172,27 +166,41 @@ export default function Sidebar({
       const isOpen = expanded.has(node.path);
       return (
         <div key={node.path}>
-          <button
-            onClick={() => toggleDir(node.path)}
-            title={node.path}
-            className="w-full text-left pr-2.5 py-1.5 rounded-md flex items-center gap-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-            style={{ paddingLeft: depth * 14 + 6 }}
-          >
-            {isOpen ? (
-              <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
-            ) : (
-              <ChevronRight className="w-3 h-3 shrink-0 opacity-70" />
-            )}
-            {isOpen ? (
-              <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-85" />
-            ) : (
-              <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-85" />
-            )}
-            <span className="truncate flex-1 font-medium">{node.name}</span>
-            <span className="text-[10px] text-[var(--text-tertiary)] tabular-nums">
-              {countTreeNotes(node)}
-            </span>
-          </button>
+          <div className="group flex items-center rounded-md hover:bg-[var(--bg-hover)] transition-colors">
+            <button
+              onClick={() => toggleDir(node.path)}
+              title={node.path}
+              className="flex-1 min-w-0 text-left pr-1 py-1.5 flex items-center gap-1.5 text-xs text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              style={{ paddingLeft: depth * 14 + 6 }}
+            >
+              {isOpen ? (
+                <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
+              ) : (
+                <ChevronRight className="w-3 h-3 shrink-0 opacity-70" />
+              )}
+              {isOpen ? (
+                <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-85" />
+              ) : (
+                <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-85" />
+              )}
+              <span className="truncate flex-1 font-medium">{node.name}</span>
+              <span className="text-[10px] text-[var(--text-tertiary)] tabular-nums group-hover:hidden">
+                {countTreeNotes(node)}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onCreateNote(node.path);
+              }}
+              title={`在「${node.path}」下新建文章`}
+              aria-label={`在 ${node.path} 下新建文章`}
+              className="hidden group-hover:flex items-center justify-center w-6 h-6 mr-1 rounded text-[var(--text-tertiary)] hover:text-[var(--accent)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </div>
           {isOpen && <div className="space-y-0.5">{renderTree(node.children, depth + 1)}</div>}
         </div>
       );
@@ -229,9 +237,13 @@ export default function Sidebar({
             />
           </div>
           <button
-            onClick={onCreateNote}
+            onClick={() => onCreateNote("")}
             title="新建文章"
-            className="shrink-0 h-[30px] px-2.5 rounded-md bg-[var(--accent)] hover:opacity-90 text-[var(--bg-secondary)] text-xs font-semibold flex items-center gap-1 transition-opacity cursor-pointer"
+            className={`shrink-0 h-[30px] px-2.5 rounded-md text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer ${
+              creating
+                ? "bg-[var(--bg-surface)] text-[var(--accent)] ring-1 ring-[var(--accent)]/60"
+                : "bg-[var(--accent)] hover:opacity-90 text-[var(--bg-secondary)]"
+            }`}
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             <span>新建</span>
@@ -278,7 +290,7 @@ export default function Sidebar({
           </div>
         ) : (
           filtered.map((n) => {
-            const isActive = n.slug === activeSlug;
+            const isActive = !creating && n.slug === activeSlug;
             return (
               <button
                 key={n.slug}
@@ -317,36 +329,12 @@ export default function Sidebar({
         )}
       </div>
 
-      {/* 底部：主题切换 + 数量/快捷键 */}
-      <div className="px-3 py-2.5 bg-[var(--bg-tertiary)]/40 flex items-center justify-between gap-2 shrink-0">
-        <div
-          className="flex items-center gap-0.5 p-0.5 rounded-md bg-[var(--bg-primary)]/70"
-          role="group"
-          aria-label="主题切换"
-        >
-          {THEME_OPTIONS.map((opt) => {
-            const active = theme === opt.id;
-            const Icon = opt.id === "white" ? Sun : opt.id === "dark" ? Moon : Sparkles;
-            return (
-              <button
-                key={opt.id}
-                onClick={() => onThemeChange(opt.id)}
-                title={`切换${opt.label}主题`}
-                className={`px-1.5 py-1 rounded text-[11px] flex items-center gap-1 transition-colors cursor-pointer ${
-                  active
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium"
-                    : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <Icon className="w-3 h-3" />
-                <span>{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-tertiary)] shrink-0">
-          {IS_DEV && (
-            <span className="font-mono font-semibold text-[var(--danger)]">DEV</span>
+      {/* 底部：文章计数 + 环境/快捷键 */}
+      <div className="px-3 py-2 bg-[var(--bg-tertiary)]/35 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
+        <span className="tabular-nums truncate">共 {notes.length} 篇文章</span>
+        <div className="flex items-center gap-1.5 text-[10px] shrink-0">
+          {IS_DEMO && (
+            <span className="font-mono font-semibold text-[var(--accent)]">DEMO</span>
           )}
           <kbd className="font-mono px-1.5 py-0.5 rounded bg-[var(--bg-hover)]" title="折叠侧边栏">
             ⌘\

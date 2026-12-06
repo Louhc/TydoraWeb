@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { IS_DEV } from "../api/notesApi";
+import { IS_DEMO } from "../api/notesApi";
 
-const SIDE_KEY = IS_DEV ? "tydora-dev-side-v2" : "tydora-side-v2";
+const SIDE_KEY = IS_DEMO ? "tydora-demo-side-v2" : "tydora-side-v2";
 export const SIDE_MIN_W = 190;
 export const SIDE_MAX_W = 480;
 const SIDE_COLLAPSE_W = 120;

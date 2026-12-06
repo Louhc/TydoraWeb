@@ -19,9 +19,11 @@
 - `docs/`：web-version-plan.md 等。
 - `archive/`：历史迁移脚本与截图证据。
 
-## 部署模型（2026-12-06 起）
+## 部署模型（2026-12-06 起，单分支 + Demo 展示）
 
-服务器以 **git clone** 消费本仓库：`/opt/TydoraWeb`（prod，main）与 `/opt/TydoraWeb-dev`（dev，dev 分支）。
-systemd 直接跑 clone 内 `server/blog-server.mjs`；nginx alias 指向 clone 内 `web/dist/`。
-**数据与代码分离**：vault/meta.json/token 留 `/root/blog`、`/root/blog-dev`（BLOG_ROOT），不随 clone 删改。
-dev 先行：push dev → 服务器 dev clone pull → restart dev → rebuild dev → 探针；用户确认后才 merge main＋prod pull。
+- **单分支工作流**：废弃 `dev` 分支，仅维护 `main`。所有改动在本地完成 `npm run typecheck`、`npm run build` 与浏览器实测验证后，再推送 `origin/main` 并部署服务器（`deploy/deploy.ps1` 或 `deploy/deploy.sh`）。
+- **唯一代码克隆**：服务器仅保留 `/opt/TydoraWeb`（追踪 `origin/main`），`prod` 与 `demo` 共享同一份服务端代码与 `web/dist/`，确保功能完全一致。
+- **双实例数据隔离**：
+  - **prod**：`tydora-blog.service`（`127.0.0.1:3082`），路由 `/` 与 `/edit/`，数据 `/root/blog`，静态 `/var/www/blog`，启用单用户 Token 登录鉴权。
+  - **demo**：`tydora-blog-demo.service`（`127.0.0.1:3083`），路由 `/demo/` 与 `/demo/edit/`，数据 `/root/blog-demo`，静态 `/var/www/demo/blog`，`BLOG_NO_AUTH=1` 纯展示免登录（与 prod 功能一致、数据独立）。
+- **一键同步部署**：`deploy/deploy-remote.sh` 拉取 `origin/main` → 构建 → 同时重启 `tydora-blog.service` 与 `tydora-blog-demo.service` → 分别触发 prod 与 demo 静态重建。
