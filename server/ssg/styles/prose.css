@@ -170,7 +170,9 @@
 
 /* 高亮包裹 ruby 时注音一起高亮：rt 高出 mark 行盒、底色盖不到，
    经 --hilite-bg（mark 行内 style 写入）取同色；==普通高亮== 退默认底色。 */
-.prose mark .md-ruby rt {
+.prose mark ruby rt,
+.prose mark .md-ruby rt,
+.prose ruby:has(> mark) rt {
   background-color: var(--hilite-bg, rgba(255, 229, 143, 0.36));
   border-radius: 2px;
 }
@@ -180,16 +182,18 @@
   -webkit-box-decoration-break: clone;
 }
 
+.prose ruby,
 .prose ruby.md-ruby {
   ruby-position: over;
   ruby-align: center;
 }
 
+.prose ruby rt,
 .prose ruby.md-ruby rt {
   font-size: 0.56em;
   font-weight: 500;
   line-height: 1.1;
-  color: var(--text-secondary);
+  color: inherit;
   user-select: none;
 }
 

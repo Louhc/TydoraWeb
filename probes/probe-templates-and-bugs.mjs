@@ -125,6 +125,8 @@ const AUDIT_MD = `# 综合审计
 
 简写等号：==a = b==
 
+强调ruby：**{{Ruby|満喫|まんきつ}}** 与 {{Color|red|{{Ruby|漢字|かんじ}}}}
+
 反链：{{Ruby|{{Hilite|yellow|漢字}}|かんじ}}
 
 坏参数：{{Ruby|a|b|c}}
@@ -227,7 +229,20 @@ try {
     const metaDesc = document.querySelector('meta[name="description"]')?.content || '';
     const wikiExist = document.querySelector('.prose a.wiki-link');
     const wikiMiss = document.querySelector('.prose .wiki-link-unresolved');
-    return { ps, metaDesc, hasWikiExist: !!wikiExist, hasWikiMiss: !!wikiMiss };
+    const strongEl = document.querySelector('.prose strong');
+    const strongRt = strongEl?.querySelector('ruby rt');
+    const colorEl = document.querySelector('.prose .md-color');
+    const colorRt = colorEl?.querySelector('ruby rt');
+    return {
+      ps,
+      metaDesc,
+      hasWikiExist: !!wikiExist,
+      hasWikiMiss: !!wikiMiss,
+      strongColor: strongEl ? getComputedStyle(strongEl).color : '',
+      strongRtColor: strongRt ? getComputedStyle(strongRt).color : '',
+      spanColor: colorEl ? getComputedStyle(colorEl).color : '',
+      spanRtColor: colorRt ? getComputedStyle(colorRt).color : '',
+    };
   })()`);
 
   const pRubyMark = blogState.ps.find((p) => p.text.includes("简写ruby"));
@@ -248,7 +263,15 @@ try {
   assert.ok(!blogState.metaDesc.includes("==="), `Blog Bug4 meta description leaked setext ===: ${blogState.metaDesc}`);
   assert.ok(!blogState.metaDesc.includes("ふつう"), `Blog meta description leaked ruby reading: ${blogState.metaDesc}`);
   assert.ok(blogState.hasWikiExist && blogState.hasWikiMiss, `Blog wiki links missing: ${JSON.stringify(blogState)}`);
-  console.log("[PASS] 1. Blog SSG verified: ==ruby==, ==plain==, ==a = b==, {{Ruby|a|b|c}} error block, clean meta description");
+  assert.ok(
+    blogState.strongColor && blogState.strongRtColor === blogState.strongColor,
+    `Blog strong ruby rt color should inherit strong color: ${blogState.strongRtColor} vs ${blogState.strongColor}`,
+  );
+  assert.ok(
+    blogState.spanColor && blogState.spanRtColor === blogState.spanColor,
+    `Blog colored ruby rt color should inherit .md-color: ${blogState.spanRtColor} vs ${blogState.spanColor}`,
+  );
+  console.log("[PASS] 1. Blog SSG verified: ==ruby==, ==plain==, ==a = b==, **ruby** & Color ruby rt inheritance, {{Ruby|a|b|c}} error block, clean meta description");
 
   // ── Part 2: 编辑器 WYSIWYM + 源码模式 + 往返一致性 + WikiLink 缺失态 (Bug 2, Bug 3, Bug 5) ──
   await cdp("Page.navigate", { url: `${BASE_URL}/edit/?file=audit-all` });
