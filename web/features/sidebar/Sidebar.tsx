@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  ArrowUpDown,
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
@@ -8,6 +10,7 @@ import {
   Copy,
   Crosshair,
   FilePlus2,
+  Files,
   FileText,
   Folder,
   FolderInput,
@@ -22,6 +25,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Settings,
   Star,
   Trash2,
   X,
@@ -42,10 +46,38 @@ import {
   subscribeStarred,
 } from "../../utils/treeMarkers";
 import TreeContextMenu, { type TreeContextMenuItem } from "./TreeContextMenu";
-import FolderPickerModal from "./FolderPickerModal";
+import FolderPickerModal, { type MoveTargetEntry } from "./FolderPickerModal";
+import { useTreeMarquee } from "./useTreeMarquee";
 
 const EXP_KEY = IS_DEMO ? "tydora-demo-expanded" : "tydora-expanded";
+const SORT_KEY = IS_DEMO ? "tydora-demo-sort" : "tydora-tree-sort";
 const MENU_ICON_CLS = "w-3.5 h-3.5";
+
+type TreeSortKey = "name-asc" | "name-desc" | "updated-desc" | "updated-asc";
+
+const SORT_OPTIONS: ReadonlyArray<{ key: TreeSortKey; label: string }> = [
+  { key: "name-asc", label: "名称 A → Z" },
+  { key: "name-desc", label: "名称 Z → A" },
+  { key: "updated-desc", label: "更新时间 新 → 旧" },
+  { key: "updated-asc", label: "更新时间 旧 → 新" },
+];
+
+function loadSortKey(): TreeSortKey {
+  try {
+    const raw = localStorage.getItem(SORT_KEY);
+    if (
+      raw === "name-asc" ||
+      raw === "name-desc" ||
+      raw === "updated-desc" ||
+      raw === "updated-asc"
+    ) {
+      return raw;
+    }
+  } catch {
+    /* ignore */
+  }
+  return "name-asc";
+}
 
 interface TreeNode {
   name: string;
@@ -77,13 +109,21 @@ type ContextMenuState =
     }
   | { kind: "blank"; x: number; y: number };
 
-interface MoveModalState {
-  path: string;
-  label: string;
-  isDirectory: boolean;
+function maxNodeUpdated(node: TreeNode): number {
+  if (node.note) return node.note.updated || 0;
+  let max = 0;
+  for (const child of node.children) {
+    const v = maxNodeUpdated(child);
+    if (v > max) max = v;
+  }
+  return max;
 }
 
-function buildTree(notes: NoteSummary[], folders: string[] = []): TreeNode[] {
+function buildTree(
+  notes: NoteSummary[],
+  folders: string[] = [],
+  sortKey: TreeSortKey = "name-asc",
+): TreeNode[] {
   const root: TreeNode[] = [];
   const dirs = new Map<string, TreeNode>();
 
@@ -117,13 +157,20 @@ function buildTree(notes: NoteSummary[], folders: string[] = []): TreeNode[] {
     level.push({ name: parts[parts.length - 1], path: n.slug, children: [], note: n });
   }
 
+  const compareSameKind = (a: TreeNode, b: TreeNode): number => {
+    if (sortKey === "name-desc") {
+      return b.name.localeCompare(a.name, "zh-Hans-CN");
+    }
+    if (sortKey === "updated-desc" || sortKey === "updated-asc") {
+      const diff = maxNodeUpdated(a) - maxNodeUpdated(b);
+      if (diff !== 0) return sortKey === "updated-desc" ? -diff : diff;
+    }
+    return a.name.localeCompare(b.name, "zh-Hans-CN");
+  };
+
   const sortLevel = (ls: TreeNode[]) => {
     ls.sort((a, b) =>
-      !!a.note === !!b.note
-        ? a.name.localeCompare(b.name, "zh-Hans-CN")
-        : a.note
-          ? 1
-          : -1,
+      !!a.note === !!b.note ? compareSameKind(a, b) : a.note ? 1 : -1,
     );
     ls.forEach((item) => sortLevel(item.children));
   };
@@ -201,6 +248,7 @@ interface SidebarProps {
   creating?: boolean;
   open: boolean;
   isMobile?: boolean;
+  showFileIcons?: boolean;
   width: number;
   pulling: PullState | null;
   pullWidth: number;
@@ -209,13 +257,22 @@ interface SidebarProps {
   onSelectNote: (slug: string) => void;
   onCreateNote: (initialDir?: string) => void;
   onCreateFolder: (dirPath: string) => Promise<boolean>;
-  onRenameNote: (fromSlug: string, toSlug: string, newTitle?: string) => Promise<boolean>;
-  onRenameFolder: (fromDir: string, toDir: string) => Promise<boolean>;
+  onRenameNote: (
+    fromSlug: string,
+    toSlug: string,
+    newTitle?: string,
+    options?: { silent?: boolean },
+  ) => Promise<boolean>;
+  onRenameFolder: (
+    fromDir: string,
+    toDir: string,
+    options?: { silent?: boolean },
+  ) => Promise<boolean>;
   onDuplicateNote: (slug: string) => Promise<void>;
-  onDeleteNotes: (slugs: string[]) => void;
-  onDeleteFolder: (dirPath: string, noteCount: number) => void;
+  onDeleteSelection: (payload: { slugs: string[]; dirs: string[] }) => void;
   onPublishNote: (slug: string) => Promise<void>;
   onUnpublishNote: (slug: string) => Promise<void>;
+  onOpenSettings: () => void;
   onToast: (text: string, type?: "success" | "info" | "danger") => void;
 }
 
@@ -226,6 +283,7 @@ export default function Sidebar({
   creating = false,
   open,
   isMobile = false,
+  showFileIcons = false,
   width,
   pulling,
   pullWidth,
@@ -237,14 +295,16 @@ export default function Sidebar({
   onRenameNote,
   onRenameFolder,
   onDuplicateNote,
-  onDeleteNotes,
-  onDeleteFolder,
+  onDeleteSelection,
   onPublishNote,
   onUnpublishNote,
+  onOpenSettings,
   onToast,
 }: SidebarProps) {
   const [filter, setFilter] = useState<"all" | "draft" | "published">("all");
   const [query, setQuery] = useState("");
+  const [sortKey, setSortKey] = useState<TreeSortKey>(loadSortKey);
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => {
     try {
       const raw = localStorage.getItem(EXP_KEY);
@@ -260,21 +320,20 @@ export default function Sidebar({
   // 星标项（localStorage 持久化）
   const [starredPaths, setStarredPathsState] = useState<Set<string>>(() => loadStarred());
 
-  // 多选、内联重命名、右键菜单、移动文件夹弹窗
+  // 多选、失焦淡化态、内联重命名、右键菜单、移动文件夹弹窗
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
+  const [selectionInactive, setSelectionInactive] = useState(false);
   const [editing, setEditing] = useState<{
     path: string;
     isDirectory: boolean;
     initialValue: string;
   } | null>(null);
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
-  const [moveModal, setMoveModal] = useState<MoveModalState | null>(null);
+  const [moveModalItems, setMoveModalItems] = useState<MoveTargetEntry[] | null>(null);
 
-  // 鼠标拖拽移动状态（迁移自桌面端 Tydora：5px 位移阈值 + 目标高亮 + 悬停自动展开）
+  // 鼠标拖拽移动状态（支持单选与多选批量拖拽：5px 位移阈值 + 目标高亮 + 悬停自动展开）
   const [dragGhost, setDragGhost] = useState<{
-    srcPath: string;
-    label: string;
-    isDirectory: boolean;
+    items: MoveTargetEntry[];
     x: number;
     y: number;
   } | null>(null);
@@ -282,9 +341,7 @@ export default function Sidebar({
   const dragStartRef = useRef<{
     x: number;
     y: number;
-    path: string;
-    label: string;
-    isDirectory: boolean;
+    items: MoveTargetEntry[];
   } | null>(null);
   const dragActiveRef = useRef(false);
   const dragOverDirRef = useRef<string | null>(null);
@@ -293,10 +350,62 @@ export default function Sidebar({
   const autoExpandTargetRef = useRef<string | null>(null);
 
   const treeRef = useRef<HTMLDivElement>(null);
+  const sortMenuRef = useRef<HTMLDivElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
   const renameCommittedRef = useRef(false);
   const lastClickedPathRef = useRef<string | null>(null);
   const lastClickRef = useRef<{ path: string; at: number }>({ path: "", at: 0 });
+  const selectedPathsRef = useRef(selectedPaths);
+  selectedPathsRef.current = selectedPaths;
+
+  const suppressNextClick = useCallback(() => {
+    suppressNextClickRef.current = true;
+    window.setTimeout(() => {
+      suppressNextClickRef.current = false;
+    }, 80);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SORT_KEY, sortKey);
+    } catch {
+      /* ignore */
+    }
+  }, [sortKey]);
+
+  useEffect(() => {
+    if (!sortMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (sortMenuRef.current?.contains(e.target as Node)) return;
+      setSortMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDown, true);
+    return () => document.removeEventListener("mousedown", onDown, true);
+  }, [sortMenuOpen]);
+
+  // 点击树以外区域时弱化多选高亮（不清空选区，避免点右键菜单/弹窗时丢选区）
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (treeRef.current?.contains(target)) {
+        setSelectionInactive(false);
+        return;
+      }
+      if (
+        target.closest(
+          ".tree-context-menu, .tree-context-submenu, [role='dialog'], [data-batch-bar]",
+        )
+      ) {
+        return;
+      }
+      if (selectedPathsRef.current.size > 0) {
+        setSelectionInactive(true);
+      }
+    };
+    document.addEventListener("mousedown", onDown, true);
+    return () => document.removeEventListener("mousedown", onDown, true);
+  }, []);
 
   useEffect(() => {
     try {
@@ -324,19 +433,25 @@ export default function Sidebar({
     inp.select();
   }, [editing]);
 
-  const filtered = useMemo(
-    () =>
-      notes.filter(
-        (n) =>
-          (filter === "all" || (filter === "published") === n.published) &&
-          (!query ||
-            n.title.toLowerCase().includes(query.toLowerCase()) ||
-            n.slug.toLowerCase().includes(query.toLowerCase())),
-      ),
-    [notes, filter, query],
-  );
+  const filtered = useMemo(() => {
+    const list = notes.filter(
+      (n) =>
+        (filter === "all" || (filter === "published") === n.published) &&
+        (!query ||
+          n.title.toLowerCase().includes(query.toLowerCase()) ||
+          n.slug.toLowerCase().includes(query.toLowerCase())),
+    );
+    return [...list].sort((a, b) => {
+      if (sortKey === "name-desc") {
+        return (b.title || b.slug).localeCompare(a.title || a.slug, "zh-Hans-CN");
+      }
+      if (sortKey === "updated-desc") return (b.updated || 0) - (a.updated || 0);
+      if (sortKey === "updated-asc") return (a.updated || 0) - (b.updated || 0);
+      return (a.title || a.slug).localeCompare(b.title || b.slug, "zh-Hans-CN");
+    });
+  }, [notes, filter, query, sortKey]);
 
-  const tree = useMemo(() => buildTree(notes, folders), [notes, folders]);
+  const tree = useMemo(() => buildTree(notes, folders, sortKey), [notes, folders, sortKey]);
   const allDirPaths = useMemo(() => collectAllDirPaths(tree), [tree]);
   const noteBySlug = useMemo(() => new Map(notes.map((n) => [n.slug, n])), [notes]);
   const dirSet = useMemo(() => new Set(allDirPaths), [allDirPaths]);
@@ -344,8 +459,64 @@ export default function Sidebar({
 
   const noteBySlugRef = useRef(noteBySlug);
   noteBySlugRef.current = noteBySlug;
+  const dirSetRef = useRef(dirSet);
+  dirSetRef.current = dirSet;
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
   const expandedRef = useRef(expanded);
   expandedRef.current = expanded;
+
+  const isFolderReadOnly = useCallback((dirPath: string): boolean => {
+    const prefix = `${dirPath}/`;
+    return notesRef.current.some((n) => n.slug.startsWith(prefix) && isReadOnlyNote(n));
+  }, []);
+
+  /** 去重嵌套选区：若父目录与子项同时被选中，仅保留顶层父目录 */
+  const resolveTopLevelSelection = useCallback(
+    (rawPaths: Iterable<string>): Array<MoveTargetEntry & { readOnly: boolean }> => {
+      const unique = [...new Set(rawPaths)].filter(
+        (p) => dirSetRef.current.has(p) || noteBySlugRef.current.has(p),
+      );
+      unique.sort((a, b) => a.length - b.length);
+      const selectedDirs: string[] = [];
+      const out: Array<MoveTargetEntry & { readOnly: boolean }> = [];
+      for (const p of unique) {
+        if (selectedDirs.some((d) => p.startsWith(`${d}/`))) continue;
+        if (dirSetRef.current.has(p)) {
+          selectedDirs.push(p);
+          out.push({
+            path: p,
+            isDirectory: true,
+            label: p.split("/").pop() || p,
+            readOnly: isFolderReadOnly(p),
+          });
+        } else {
+          const note = noteBySlugRef.current.get(p);
+          if (!note) continue;
+          out.push({
+            path: p,
+            isDirectory: false,
+            label: note.title || p.split("/").pop() || p,
+            readOnly: isReadOnlyNote(note),
+          });
+        }
+      }
+      return out;
+    },
+    [isFolderReadOnly],
+  );
+
+  const { marqueeBox, onContainerMouseDown: handleMarqueeMouseDown } = useTreeMarquee({
+    containerRef: treeRef,
+    disabled: Boolean(editing),
+    selectedPathsRef,
+    onSelectionChange: (next) => {
+      setSelectionInactive(false);
+      setSelectedPaths(next);
+    },
+    onSuppressNextClick: suppressNextClick,
+    onInteract: () => setSelectionInactive(false),
+  });
 
   // 统计当前树中实际命中的折叠项数量（过滤掉已删除的历史键）
   const activeFoldedCount = useMemo(() => {
@@ -579,34 +750,58 @@ export default function Sidebar({
     return "";
   }, [selectedPaths, dirSet, noteBySlug]);
 
-  /** 执行文章或文件夹移动到目标目录（供弹窗与拖拽共用） */
-  const moveEntryToDir = useCallback(
-    async (srcPath: string, isDirectory: boolean, targetDir: string) => {
-      const leaf = srcPath.split("/").pop() || srcPath;
-      const nextPath = targetDir ? `${targetDir}/${leaf}` : leaf;
-      if (nextPath === srcPath) return;
-      if (isDirectory && (targetDir === srcPath || targetDir.startsWith(`${srcPath}/`))) {
+  /** 批量/单项移动文章或文件夹至目标目录（供弹窗、多选栏与拖拽共用） */
+  const moveEntriesToDir = useCallback(
+    async (entries: MoveTargetEntry[], targetDir: string) => {
+      if (entries.length === 0) return;
+      // 先移目录再移文件，避免路径依赖冲突
+      const ordered = [...entries].sort((a, b) => Number(a.isDirectory) === Number(b.isDirectory) ? 0 : a.isDirectory ? -1 : 1);
+      const isBatch = ordered.length > 1;
+      const movedNewPaths: string[] = [];
+      let invalidCount = 0;
+
+      for (const entry of ordered) {
+        const leaf = entry.path.split("/").pop() || entry.path;
+        const nextPath = targetDir ? `${targetDir}/${leaf}` : leaf;
+        if (nextPath === entry.path) continue;
+        if (
+          entry.isDirectory &&
+          (targetDir === entry.path || targetDir.startsWith(`${entry.path}/`))
+        ) {
+          invalidCount++;
+          continue;
+        }
+        if (entry.isDirectory) {
+          const ok = await onRenameFolder(entry.path, nextPath, { silent: isBatch });
+          if (ok) {
+            remapExpandedDirs(entry.path, nextPath);
+            movedNewPaths.push(nextPath);
+          }
+        } else {
+          const note = noteBySlugRef.current.get(entry.path);
+          const ok = await onRenameNote(entry.path, nextPath, note?.title, { silent: isBatch });
+          if (ok) {
+            movedNewPaths.push(nextPath);
+          }
+        }
+      }
+
+      if (invalidCount > 0 && movedNewPaths.length === 0) {
         onToast("不能将文件夹移动到自身子目录下", "danger");
         return;
       }
 
-      if (isDirectory) {
-        const ok = await onRenameFolder(srcPath, nextPath);
-        if (ok) {
-          remapExpandedDirs(srcPath, nextPath);
-          if (targetDir) {
-            setExpanded((prev) => new Set([...prev, ...ancestorDirsOf(nextPath), targetDir]));
-          }
-          setSelectedPaths(new Set([nextPath]));
+      if (movedNewPaths.length > 0) {
+        if (targetDir) {
+          setExpanded((prev) => new Set([...prev, ...ancestorDirsOf(targetDir), targetDir]));
         }
-      } else {
-        const note = noteBySlugRef.current.get(srcPath);
-        const ok = await onRenameNote(srcPath, nextPath, note?.title);
-        if (ok) {
-          if (targetDir) {
-            setExpanded((prev) => new Set([...prev, ...ancestorDirsOf(nextPath), targetDir]));
-          }
-          setSelectedPaths(new Set([nextPath]));
+        setSelectedPaths(new Set(movedNewPaths));
+        setSelectionInactive(false);
+        if (isBatch) {
+          onToast(
+            `已移动 ${movedNewPaths.length} 项至${targetDir ? `「${targetDir}」` : "根目录"}`,
+            "success",
+          );
         }
       }
     },
@@ -615,22 +810,73 @@ export default function Sidebar({
 
   const handleConfirmMove = useCallback(
     async (targetDir: string) => {
-      if (!moveModal) return;
-      const { path, isDirectory } = moveModal;
-      setMoveModal(null);
-      await moveEntryToDir(path, isDirectory, targetDir);
+      if (!moveModalItems) return;
+      const items = moveModalItems;
+      setMoveModalItems(null);
+      await moveEntriesToDir(items, targetDir);
     },
-    [moveModal, moveEntryToDir],
+    [moveModalItems, moveEntriesToDir],
   );
 
-  // ── 鼠标拖拽移动（5px 阈值、目标目录高亮、悬停自动展开折叠目录） ──
+  const requestDeletePaths = useCallback(
+    (rawPaths: Iterable<string>) => {
+      const topLevel = resolveTopLevelSelection(rawPaths);
+      const writable = topLevel.filter((it) => !it.readOnly);
+      if (writable.length === 0) {
+        if (topLevel.length > 0) onToast("选中的项目为只读保护内容，无法删除", "info");
+        return;
+      }
+      if (writable.length < topLevel.length) {
+        onToast("已自动跳过只读保护项", "info");
+      }
+      const dirs = writable.filter((it) => it.isDirectory).map((it) => it.path);
+      const slugs = writable.filter((it) => !it.isDirectory).map((it) => it.path);
+      onDeleteSelection({ slugs, dirs });
+    },
+    [onDeleteSelection, onToast, resolveTopLevelSelection],
+  );
+
+  const openMoveModalForPaths = useCallback(
+    (rawPaths: Iterable<string>) => {
+      const topLevel = resolveTopLevelSelection(rawPaths);
+      const writable = topLevel.filter((it) => !it.readOnly);
+      if (writable.length === 0) {
+        if (topLevel.length > 0) onToast("选中的项目为只读保护内容，无法移动", "info");
+        return;
+      }
+      setMoveModalItems(
+        writable.map(({ path, isDirectory, label }) => ({ path, isDirectory, label })),
+      );
+    },
+    [onToast, resolveTopLevelSelection],
+  );
+
+  // ── 鼠标拖拽移动（支持单项与多选批量拖拽：5px 阈值、目标目录高亮、悬停自动展开） ──
   const handleTreeNodeMouseDown = useCallback(
     (e: React.MouseEvent, nodePath: string, label: string, isDirectory: boolean, readOnly: boolean) => {
-      if (e.button !== 0 || readOnly || editing || !treeMode) return;
-      dragStartRef.current = { x: e.clientX, y: e.clientY, path: nodePath, label, isDirectory };
+      if (e.button !== 0 || e.altKey || editing || !treeMode) return;
+      setSelectionInactive(false);
+
+      let items: MoveTargetEntry[];
+      if (selectedPathsRef.current.has(nodePath) && selectedPathsRef.current.size > 1) {
+        const writable = resolveTopLevelSelection(selectedPathsRef.current).filter(
+          (it) => !it.readOnly,
+        );
+        if (writable.length === 0) return;
+        items = writable.map(({ path, isDirectory: isDir, label: lb }) => ({
+          path,
+          isDirectory: isDir,
+          label: lb,
+        }));
+      } else {
+        if (readOnly) return;
+        items = [{ path: nodePath, isDirectory, label }];
+      }
+
+      dragStartRef.current = { x: e.clientX, y: e.clientY, items };
       dragActiveRef.current = false;
     },
-    [editing, treeMode],
+    [editing, resolveTopLevelSelection, treeMode],
   );
 
   useEffect(() => {
@@ -645,11 +891,10 @@ export default function Sidebar({
     const resolveDropDir = (
       clientX: number,
       clientY: number,
-      srcPath: string,
-      isDirectory: boolean,
+      items: MoveTargetEntry[],
     ): string | null => {
       const container = treeRef.current;
-      if (!container) return null;
+      if (!container || items.length === 0) return null;
       const el = document.elementFromPoint(clientX, clientY);
       if (!el || !container.contains(el)) return null;
 
@@ -664,10 +909,17 @@ export default function Sidebar({
         targetDir = "";
       }
 
-      if (targetDir === parentDirOf(srcPath)) return null;
-      if (isDirectory && (targetDir === srcPath || targetDir.startsWith(`${srcPath}/`))) {
-        return null;
+      // 只要有任意待拖目录会将自己移入自身或其子目录，即视为非法落点
+      for (const item of items) {
+        if (
+          item.isDirectory &&
+          (targetDir === item.path || targetDir.startsWith(`${item.path}/`))
+        ) {
+          return null;
+        }
       }
+      // 至少有一项父目录与目标目录不同才允许落点
+      if (items.every((item) => parentDirOf(item.path) === targetDir)) return null;
       return targetDir;
     };
 
@@ -680,13 +932,11 @@ export default function Sidebar({
         window.getSelection()?.removeAllRanges();
       }
       setDragGhost({
-        srcPath: start.path,
-        label: start.label,
-        isDirectory: start.isDirectory,
+        items: start.items,
         x: e.clientX,
         y: e.clientY,
       });
-      const targetDir = resolveDropDir(e.clientX, e.clientY, start.path, start.isDirectory);
+      const targetDir = resolveDropDir(e.clientX, e.clientY, start.items);
       dragOverDirRef.current = targetDir;
       setDragOverDir(targetDir);
 
@@ -723,12 +973,9 @@ export default function Sidebar({
       setDragOverDir(null);
 
       if (wasActive && start) {
-        suppressNextClickRef.current = true;
-        window.setTimeout(() => {
-          suppressNextClickRef.current = false;
-        }, 80);
+        suppressNextClick();
         if (targetDir !== null) {
-          void moveEntryToDir(start.path, start.isDirectory, targetDir);
+          void moveEntriesToDir(start.items, targetDir);
         }
       }
     };
@@ -740,7 +987,7 @@ export default function Sidebar({
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseup", onMouseUp);
     };
-  }, [moveEntryToDir]);
+  }, [moveEntriesToDir, suppressNextClick]);
 
   const copyText = useCallback(
     (text: string, label: string) => {
@@ -779,6 +1026,36 @@ export default function Sidebar({
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
 
+      if (e.key === "Escape" && selectedPaths.size > 0) {
+        e.preventDefault();
+        setSelectedPaths(new Set());
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "a") {
+        const container = treeRef.current;
+        if (!container) return;
+        e.preventDefault();
+        const allPaths = Array.from(container.querySelectorAll<HTMLElement>("[data-tree-path]"))
+          .map((el) => el.dataset.treePath || "")
+          .filter(Boolean);
+        setSelectionInactive(false);
+        setSelectedPaths(new Set(allPaths));
+        return;
+      }
+
+      const isDeleteKey =
+        (e.key === "Delete" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) ||
+        ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "d");
+      if (isDeleteKey) {
+        const paths =
+          selectedPaths.size > 0 ? [...selectedPaths] : activeSlug ? [activeSlug] : [];
+        if (paths.length === 0) return;
+        e.preventDefault();
+        requestDeletePaths(paths);
+        return;
+      }
+
       if (e.key === "F2") {
         const path =
           selectedPaths.size === 1
@@ -788,15 +1065,27 @@ export default function Sidebar({
         e.preventDefault();
         const note = noteBySlug.get(path);
         if (note) {
-          startRename(note.slug, false, note.title || note.slug.split("/").pop() || note.slug, isReadOnlyNote(note));
+          startRename(
+            note.slug,
+            false,
+            note.title || note.slug.split("/").pop() || note.slug,
+            isReadOnlyNote(note),
+          );
         } else if (dirSet.has(path)) {
-          const folderNotes = notes.filter((n) => n.slug.startsWith(`${path}/`));
-          const folderRO = folderNotes.some((n) => isReadOnlyNote(n));
-          startRename(path, true, path.split("/").pop() || path, folderRO);
+          startRename(path, true, path.split("/").pop() || path, isFolderReadOnly(path));
         }
       }
     },
-    [editing, selectedPaths, activeSlug, noteBySlug, dirSet, notes, startRename],
+    [
+      editing,
+      selectedPaths,
+      activeSlug,
+      noteBySlug,
+      dirSet,
+      isFolderReadOnly,
+      startRename,
+      requestDeletePaths,
+    ],
   );
 
   // 构造右键菜单项
@@ -922,12 +1211,11 @@ export default function Sidebar({
           onClick: () => handleSetFolded(batchTargets, !folded),
         },
         {
-          label: "移动到...",
+          label: `移动到...${batchSuffix}`,
           icon: <FolderInput className={MENU_ICON_CLS} />,
-          disabled: ctxMenu.readOnly,
+          disabled: batchTargets.length === 1 && ctxMenu.readOnly,
           separator: true,
-          onClick: () =>
-            setMoveModal({ path: ctxMenu.path, label: ctxMenu.path, isDirectory: true }),
+          onClick: () => openMoveModalForPaths(batchTargets),
         },
         {
           label: "复制目录路径",
@@ -936,12 +1224,16 @@ export default function Sidebar({
         },
         {
           label:
-            ctxMenu.noteCount > 0 ? `删除文件夹（${ctxMenu.noteCount} 篇）` : "删除空文件夹",
+            batchTargets.length > 1
+              ? `删除 (${batchTargets.length} 项)`
+              : ctxMenu.noteCount > 0
+                ? `删除文件夹（${ctxMenu.noteCount} 篇）`
+                : "删除空文件夹",
           icon: <Trash2 className={MENU_ICON_CLS} />,
           danger: true,
-          disabled: ctxMenu.readOnly,
+          disabled: batchTargets.length === 1 && ctxMenu.readOnly,
           separator: true,
-          onClick: () => onDeleteFolder(ctxMenu.path, ctxMenu.noteCount),
+          onClick: () => requestDeletePaths(batchTargets),
         },
       ];
     }
@@ -953,11 +1245,10 @@ export default function Sidebar({
       selectedPaths.has(note.slug) && selectedPaths.size > 1
         ? [...selectedPaths]
         : [note.slug];
-    const batchNoteSlugs = batchTargets.filter((p) => noteBySlug.has(p));
     const batchSuffix = batchTargets.length > 1 ? ` (${batchTargets.length} 项)` : "";
-    const batchDeleteSuffix =
-      batchNoteSlugs.length > 1 ? ` (${batchNoteSlugs.length} 篇)` : "";
-    const batchDeleteDisabled = batchNoteSlugs.some((s) => isReadOnlyNote(noteBySlug.get(s)));
+    const batchTopLevel = resolveTopLevelSelection(batchTargets);
+    const batchAllReadOnly =
+      batchTopLevel.length > 0 && batchTopLevel.every((it) => it.readOnly);
     const starred = isStarred(note.slug);
     const folded = isFolded(note.slug);
     const parentDir = parentDirOf(note.slug);
@@ -1008,15 +1299,10 @@ export default function Sidebar({
         onClick: () => void onDuplicateNote(note.slug),
       },
       {
-        label: "移动到...",
+        label: `移动到...${batchSuffix}`,
         icon: <FolderInput className={MENU_ICON_CLS} />,
-        disabled: readOnly,
-        onClick: () =>
-          setMoveModal({
-            path: note.slug,
-            label: `${note.title || name}（${note.slug}）`,
-            isDirectory: false,
-          }),
+        disabled: batchAllReadOnly,
+        onClick: () => openMoveModalForPaths(batchTargets),
       },
       {
         label: note.published ? "取消发布" : "发布到博客",
@@ -1051,12 +1337,12 @@ export default function Sidebar({
         ],
       },
       {
-        label: `删除${batchDeleteSuffix}`,
+        label: `删除${batchSuffix}`,
         icon: <Trash2 className={MENU_ICON_CLS} />,
         danger: true,
-        disabled: batchDeleteDisabled,
+        disabled: batchAllReadOnly,
         separator: true,
-        onClick: () => onDeleteNotes(batchNoteSlugs.length > 0 ? batchNoteSlugs : [note.slug]),
+        onClick: () => requestDeletePaths(batchTargets),
       },
     ];
   }, [
@@ -1066,7 +1352,6 @@ export default function Sidebar({
     expandedFoldedDirs.size,
     activeFoldedCount,
     selectedPaths,
-    noteBySlug,
     onCreateNote,
     handleCreateFolder,
     handleCollapseAll,
@@ -1077,12 +1362,18 @@ export default function Sidebar({
     toggleDir,
     startRename,
     copyText,
-    onDeleteFolder,
+    openMoveModalForPaths,
+    requestDeletePaths,
+    resolveTopLevelSelection,
     onDuplicateNote,
     onPublishNote,
     onUnpublishNote,
-    onDeleteNotes,
   ]);
+
+  const dragPathSet = useMemo(
+    () => new Set(dragGhost?.items.map((i) => i.path) ?? []),
+    [dragGhost],
+  );
 
   // 渲染同级折叠占位行 `... [N]` 与其展开内容
   const renderFoldedSection = (
@@ -1245,12 +1536,14 @@ export default function Sidebar({
           onContextMenu={handleNoteContextMenu}
           title={note.slug}
           className={`tree-row w-full text-left pr-2.5 py-1.5 rounded-md flex items-center gap-2 transition-colors cursor-pointer ${
-            isActive
-              ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium"
-              : isSelected
-                ? "tree-row-selected text-[var(--text-primary)]"
-                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-          }${starred ? " starred" : ""}${dragGhost?.srcPath === note.slug ? " opacity-45" : ""}`}
+            isSelected && selectedPaths.size > 1
+              ? "tree-row-selected text-[var(--text-primary)]"
+              : isActive
+                ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium"
+                : isSelected
+                  ? "tree-row-selected text-[var(--text-primary)]"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          }${starred ? " starred" : ""}${dragPathSet.has(note.slug) ? " opacity-45" : ""}`}
           style={{ paddingLeft: depth * 14 + 10 }}
         >
           <span
@@ -1262,6 +1555,7 @@ export default function Sidebar({
             }}
             title={note.published ? "已发布" : "草稿"}
           />
+          {showFileIcons && <FileText className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />}
           <span className="tree-name text-[13px] truncate flex-1">{displayLabel}</span>
           {starred && (
             <Star
@@ -1360,7 +1654,7 @@ export default function Sidebar({
               : isSelected
                 ? "tree-row-selected"
                 : "hover:bg-[var(--bg-hover)]"
-          }${starred ? " starred" : ""}${dragGhost?.srcPath === node.path ? " opacity-45" : ""}`}
+          }${starred ? " starred" : ""}${dragPathSet.has(node.path) ? " opacity-45" : ""}`}
           onContextMenu={handleFolderContextMenu}
         >
           {isEditing ? (
@@ -1576,13 +1870,59 @@ export default function Sidebar({
           ))}
         </div>
 
-        {/* 文件树工具行（仅树视图显示：定位当前文章 + 折叠/展开全部） */}
+        {/* 文件树工具行（排序 + 新建文件夹 + 定位当前文章 + 折叠/展开全部） */}
         {treeMode && (
           <div className="flex items-center justify-between px-0.5 pt-0.5 text-[11px] text-[var(--text-tertiary)]">
             <span className="truncate select-none">
               {activeFoldedCount > 0 ? `已折叠 ${activeFoldedCount} 项` : "文件树"}
             </span>
             <div className="flex items-center gap-0.5 shrink-0">
+              <div className="relative" ref={sortMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setSortMenuOpen((v) => !v)}
+                  title="排序方式"
+                  aria-label="排序方式"
+                  aria-expanded={sortMenuOpen}
+                  className={`p-1 rounded hover:bg-[var(--bg-hover)] transition-colors cursor-pointer ${
+                    sortKey !== "name-asc"
+                      ? "text-[var(--accent)]"
+                      : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <ArrowUpDown className="w-3.5 h-3.5" />
+                </button>
+                {sortMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full mt-1 w-40 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)] shadow-xl p-1 z-30"
+                  >
+                    {SORT_OPTIONS.map((opt) => {
+                      const active = sortKey === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          onClick={() => {
+                            setSortKey(opt.key);
+                            setSortMenuOpen(false);
+                          }}
+                          className={`w-full px-2 py-1.5 rounded-md text-left text-[11.5px] flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                            active
+                              ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium"
+                              : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          {active && <Check className="w-3 h-3 text-[var(--accent)] shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => void handleCreateFolder(resolveToolbarFolderTarget())}
@@ -1619,14 +1959,85 @@ export default function Sidebar({
             </div>
           </div>
         )}
+
+        {/* 多选批量操作条（选中 >= 2 项时出现） */}
+        {selectedPaths.size > 1 && (
+          <div
+            data-batch-bar="1"
+            className="flex items-center justify-between gap-1 px-2 py-1 rounded-md bg-[var(--accent)]/14 border border-[var(--accent)]/35 text-[11px] text-[var(--text-primary)]"
+          >
+            <span className="font-medium truncate tabular-nums">
+              已选 {selectedPaths.size} 项
+            </span>
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => openMoveModalForPaths(selectedPaths)}
+                title="批量移动到..."
+                aria-label="批量移动到"
+                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <FolderInput className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const list = [...selectedPaths];
+                  const allStarred = list.every((p) => isStarred(p));
+                  setStarred(list, !allStarred);
+                }}
+                title="批量标星 / 取消标星"
+                aria-label="批量标星"
+                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer"
+              >
+                <Star className="w-3.5 h-3.5" />
+              </button>
+              {treeMode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const list = [...selectedPaths];
+                    const allFolded = list.every((p) => isFolded(p));
+                    handleSetFolded(list, !allFolded);
+                  }}
+                  title="批量折叠"
+                  aria-label="批量折叠"
+                  className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <ListCollapse className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => requestDeletePaths(selectedPaths)}
+                title="批量删除 (Delete)"
+                aria-label="批量删除"
+                className="p-1 rounded hover:bg-[var(--danger)]/15 text-[var(--danger)] cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedPaths(new Set())}
+                title="取消多选 (Esc)"
+                aria-label="取消多选"
+                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* 文章列表 / 文件树 */}
+      {/* 文章列表 / 文件树（支持空白处拖动框选多选与多选批量拖拽移动） */}
       <div
         ref={treeRef}
         tabIndex={-1}
         onKeyDown={handleTreeKeyDown}
+        onMouseDown={handleMarqueeMouseDown}
         onClick={(e) => {
+          if (suppressNextClickRef.current) return;
           if (e.target === e.currentTarget) setSelectedPaths(new Set());
         }}
         onContextMenu={(e) => {
@@ -1636,9 +2047,11 @@ export default function Sidebar({
           e.preventDefault();
           setCtxMenu({ kind: "blank", x: e.clientX, y: e.clientY });
         }}
-        className={`sidebar-tree-body flex-1 overflow-y-auto px-2 pb-3 space-y-0.5 min-h-0 outline-none select-none${
+        className={`sidebar-tree-body relative flex-1 overflow-y-auto px-2.5 pb-24 space-y-0.5 min-h-0 outline-none select-none${
           dragGhost ? " dragging" : ""
-        }${dragOverDir === "" ? " drag-over-root" : ""}`}
+        }${dragOverDir === "" ? " drag-over-root" : ""}${
+          marqueeBox ? " marquee-selecting" : ""
+        }${selectionInactive ? " selection-inactive" : ""}`}
       >
         {treeMode ? (
           tree.length === 0 ? (
@@ -1658,6 +2071,7 @@ export default function Sidebar({
         ) : (
           filtered.map((n) => {
             const isActive = !creating && n.slug === activeSlug;
+            const isSelected = selectedPaths.has(n.slug);
             const starred = starredPaths.has(normalizeTreeKey(n.slug));
             return (
               <button
@@ -1665,10 +2079,38 @@ export default function Sidebar({
                 type="button"
                 data-tree-path={n.slug}
                 data-is-dir="0"
-                onClick={() => onSelectNote(n.slug)}
+                onClick={(e) => {
+                  if (suppressNextClickRef.current) return;
+                  if (e.shiftKey) {
+                    e.preventDefault();
+                    handleRangeSelect(n.slug);
+                    lastClickedPathRef.current = n.slug;
+                    onSelectNote(n.slug);
+                    return;
+                  }
+                  if (e.ctrlKey || e.metaKey) {
+                    e.preventDefault();
+                    setSelectedPaths((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(n.slug)) next.delete(n.slug);
+                      else next.add(n.slug);
+                      return next;
+                    });
+                    lastClickedPathRef.current = n.slug;
+                    onSelectNote(n.slug);
+                    return;
+                  }
+                  setSelectedPaths(new Set([n.slug]));
+                  lastClickedPathRef.current = n.slug;
+                  onSelectNote(n.slug);
+                }}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
+                  if (!selectedPaths.has(n.slug)) {
+                    setSelectedPaths(new Set([n.slug]));
+                    lastClickedPathRef.current = n.slug;
+                  }
                   setCtxMenu({
                     kind: "note",
                     x: e.clientX,
@@ -1679,9 +2121,13 @@ export default function Sidebar({
                 }}
                 title={n.slug}
                 className={`w-full text-left px-2.5 py-2 rounded-md transition-colors cursor-pointer ${
-                  isActive
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)]"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  isSelected && selectedPaths.size > 1
+                    ? "tree-row-selected text-[var(--text-primary)]"
+                    : isActive
+                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                      : isSelected
+                        ? "tree-row-selected text-[var(--text-primary)]"
+                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 }${starred ? " starred" : ""}`}
               >
                 <div className="flex items-center gap-2">
@@ -1716,21 +2162,43 @@ export default function Sidebar({
             );
           })
         )}
+
+        {marqueeBox && (
+          <div
+            className="tree-marquee-rect"
+            data-tree-marquee="1"
+            aria-hidden="true"
+            style={{
+              left: marqueeBox.left,
+              top: marqueeBox.top,
+              width: marqueeBox.width,
+              height: marqueeBox.height,
+            }}
+          />
+        )}
       </div>
 
-      {/* 底部：文章计数 + 环境/快捷键 */}
-      <div className="px-3 py-2 pb-safe bg-[var(--bg-tertiary)]/35 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
-        <span className="tabular-nums truncate">共 {notes.length} 篇文章</span>
-        <div className="flex items-center gap-1.5 text-[10px] shrink-0">
+      {/* 底部：文章计数 + 环境标识 + 设置入口按钮（对齐桌面端 Tydora 左下角设置） */}
+      <div className="px-3 py-2 pb-safe bg-[var(--bg-tertiary)]/35 border-t border-[var(--border)]/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="tabular-nums truncate">共 {notes.length} 篇文章</span>
           {IS_DEMO && (
-            <span className="font-mono font-semibold text-[var(--accent)]">DEMO</span>
-          )}
-          {!isMobile && (
-            <kbd className="font-mono px-1.5 py-0.5 rounded bg-[var(--bg-hover)]" title="折叠侧边栏">
-              ⌘\
-            </kbd>
+            <span className="font-mono text-[10px] font-semibold text-[var(--accent)] shrink-0">
+              DEMO
+            </span>
           )}
         </div>
+        <button
+          type="button"
+          data-sidebar-settings="1"
+          onClick={onOpenSettings}
+          title="工作台设置 (Ctrl+,)"
+          aria-label="打开工作台设置"
+          className="px-2 py-1 rounded-md text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+        >
+          <Settings className="w-3.5 h-3.5" />
+          <span>设置</span>
+        </button>
       </div>
 
       {ctxMenu && (
@@ -1743,13 +2211,11 @@ export default function Sidebar({
       )}
 
       <FolderPickerModal
-        open={moveModal !== null}
-        sourcePath={moveModal?.path ?? ""}
-        sourceLabel={moveModal?.label ?? ""}
-        isDirectory={moveModal?.isDirectory ?? false}
+        open={moveModalItems !== null && moveModalItems.length > 0}
+        items={moveModalItems ?? []}
         existingDirs={allDirPaths}
         onConfirm={(dir) => void handleConfirmMove(dir)}
-        onCancel={() => setMoveModal(null)}
+        onCancel={() => setMoveModalItems(null)}
       />
 
       {dragGhost &&
@@ -1758,12 +2224,22 @@ export default function Sidebar({
             className="tree-drag-ghost"
             style={{ left: dragGhost.x + 14, top: dragGhost.y + 12 }}
           >
-            {dragGhost.isDirectory ? (
-              <Folder className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+            {dragGhost.items.length > 1 ? (
+              <>
+                <Files className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                <span>已选 {dragGhost.items.length} 项</span>
+              </>
+            ) : dragGhost.items[0]?.isDirectory ? (
+              <>
+                <Folder className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                <span className="truncate max-w-[160px]">{dragGhost.items[0].label}</span>
+              </>
             ) : (
-              <FileText className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+              <>
+                <FileText className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                <span className="truncate max-w-[160px]">{dragGhost.items[0]?.label}</span>
+              </>
             )}
-            <span className="truncate max-w-[160px]">{dragGhost.label}</span>
             {dragOverDir !== null && (
               <span className="text-[10px] text-[var(--accent)] font-mono shrink-0">
                 → {dragOverDir || "根目录"}

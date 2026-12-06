@@ -1,27 +1,18 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   ArrowUpRight,
-  Check,
   Clock,
-  Copy,
-  Download,
   FileText,
   Hash,
-  Images,
   Info,
   Link2,
   ListTree,
   Lock,
-  LogOut,
-  Palette,
   Search,
-  SlidersHorizontal,
-  Trash2,
   X,
 } from "lucide-react";
 import type { NoteSummary } from "../../api/notesApi";
 import { SIDE_MIN_W, type PullState } from "../../state/useSidebarLayout";
-import { THEME_OPTIONS, type ThemeId } from "../../state/useTheme";
 import { LinkIndexService } from "@/wikilink/LinkIndexService";
 import { TagIndexService } from "@/tags/TagIndexService";
 import {
@@ -32,13 +23,7 @@ import {
 } from "../../utils/markdownMeta";
 import GlobalSearchPanel from "./GlobalSearchPanel";
 
-export type RightDrawerTab = "search" | "toc" | "meta" | "tools";
-
-const THEME_SWATCH: Record<ThemeId, { bg: string; accent: string; desc: string }> = {
-  "black-yellow": { bg: "#272729", accent: "#f6d679", desc: "深灰底 · 暖金强调" },
-  dark: { bg: "#1e1e2e", accent: "#89b4fa", desc: "夜色底 · 蔚蓝强调" },
-  white: { bg: "#ffffff", accent: "#2563eb", desc: "纯白纸面 · 清爽蓝" },
-};
+export type RightDrawerTab = "search" | "toc" | "meta";
 
 const subscribeLinks = (cb: () => void) => LinkIndexService.subscribe(cb);
 const getLinksVersion = () => LinkIndexService.getVersion();
@@ -52,7 +37,6 @@ interface RightDrawerProps {
   selectedTag: string | null;
   searchQuery: string;
   searchFocusTrigger: number;
-  theme: ThemeId;
   width: number;
   pulling: PullState | null;
   pullWidth: number;
@@ -62,8 +46,6 @@ interface RightDrawerProps {
   title: string;
   md: string;
   readOnly: boolean;
-  hasActiveNote: boolean;
-  showLogout?: boolean;
   onCloseMobile?: () => void;
   onTabChange: (tab: RightDrawerTab) => void;
   onSelectTag: (tag: string | null) => void;
@@ -71,23 +53,15 @@ interface RightDrawerProps {
   onSearchTag: (tag: string) => void;
   onClearSearchHighlight: () => void;
   onSelectSearchResult: (slug: string, line?: number, highlightQuery?: string) => void;
-  onThemeChange: (next: ThemeId) => void;
   onStartPull: (e: React.MouseEvent) => void;
   onJumpHeading: (heading: TocHeading) => void;
   onOpenNote: (slug: string) => void;
   onHydrateIndexes: () => void;
-  onOpenXhs: () => void;
-  onExport: () => void;
-  onCopySource: () => void;
-  onRequestDelete: () => void;
-  onLogout?: () => void;
 }
 
 /**
- * 重新规划的三段式右侧工作栏：
- * - 顶部 48px 紧凑四分栏导航：搜索 / 大纲 / 属性 / 更多（图标+二字标签，窄宽亦不拥挤）；
- * - 中部独立滚动视图：各功能分区独占整屏高度，不再相互挤压；
- * - 底部常驻快捷条：3 枚主题色点一键切换 + 全局搜索快捷键提示（⌘⇧F）。
+ * 右侧辅助工作栏（三分栏导航：搜索 / 大纲 / 属性）：
+ * 原「更多」（外观主题、文档导出与操作、退出登录）已统一迁移至左下角工作台设置。
  */
 export default function RightDrawer({
   open,
@@ -96,7 +70,6 @@ export default function RightDrawer({
   selectedTag,
   searchQuery,
   searchFocusTrigger,
-  theme,
   width,
   pulling,
   pullWidth,
@@ -106,8 +79,6 @@ export default function RightDrawer({
   title,
   md,
   readOnly,
-  hasActiveNote,
-  showLogout,
   onCloseMobile,
   onTabChange,
   onSelectTag,
@@ -115,16 +86,10 @@ export default function RightDrawer({
   onSearchTag,
   onClearSearchHighlight,
   onSelectSearchResult,
-  onThemeChange,
   onStartPull,
   onJumpHeading,
   onOpenNote,
   onHydrateIndexes,
-  onOpenXhs,
-  onExport,
-  onCopySource,
-  onRequestDelete,
-  onLogout,
 }: RightDrawerProps) {
   const linkVersion = useSyncExternalStore(subscribeLinks, getLinksVersion);
   const tagVersion = useSyncExternalStore(subscribeTags, getTagsVersion);
@@ -196,19 +161,18 @@ export default function RightDrawer({
         />
       )}
 
-      {/* 顶部四分栏导航（48px 与主顶栏齐平，移动端附带关闭按钮） */}
+      {/* 顶部三分栏导航（48px 与主顶栏齐平，移动端附带关闭按钮） */}
       <div className="h-12 px-2.5 flex items-center gap-1.5 shrink-0">
         <div
           role="tablist"
           aria-label="右侧工具栏"
-          className="flex-1 min-w-0 grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-[var(--bg-primary)]/75"
+          className="flex-1 min-w-0 grid grid-cols-3 gap-0.5 p-0.5 rounded-lg bg-[var(--bg-primary)]/75"
         >
           {(
             [
               ["search", "搜索", Search, "全局搜索 (⌘⇧F)"],
               ["toc", "大纲", ListTree, "文档大纲"],
               ["meta", "属性", Info, "属性、双链与标签"],
-              ["tools", "更多", SlidersHorizontal, "主题切换与更多操作"],
             ] as const
           ).map(([k, label, Icon, tip]) => {
             const active = tab === k;
@@ -280,7 +244,7 @@ export default function RightDrawer({
               ))}
             </nav>
           )
-        ) : tab === "meta" ? (
+        ) : (
           <div className="space-y-5 text-xs">
             {/* 1. 文章属性 */}
             <section className="space-y-2.5">
@@ -491,159 +455,19 @@ export default function RightDrawer({
               )}
             </section>
           </div>
-        ) : (
-          /* Tab 4: 更多（主题切换 + 当前文档更多操作 + 账号） */
-          <div className="space-y-5 text-xs">
-            {/* 1. 外观主题 */}
-            <section className="space-y-2">
-              <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider flex items-center gap-1.5">
-                <Palette className="w-3.5 h-3.5" />
-                <span>外观主题</span>
-              </div>
-              <div className="space-y-1.5" role="radiogroup" aria-label="外观主题">
-                {THEME_OPTIONS.map((opt) => {
-                  const active = theme === opt.id;
-                  const swatch = THEME_SWATCH[opt.id];
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => onThemeChange(opt.id)}
-                      className={`w-full px-3 py-2 rounded-lg text-left flex items-center gap-2.5 border transition-colors cursor-pointer ${
-                        active
-                          ? "bg-[var(--bg-surface)] border-[var(--accent)]/55 text-[var(--text-primary)]"
-                          : "bg-[var(--bg-primary)]/55 border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      <span
-                        className="w-5 h-5 rounded-full border border-[var(--border)] flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: swatch.bg }}
-                        aria-hidden
-                      >
-                        <span
-                          className="w-2 h-2 rounded-full"
-                          style={{ backgroundColor: swatch.accent }}
-                        />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-medium leading-tight">{opt.label}</div>
-                        <div className="text-[10px] text-[var(--text-tertiary)] truncate mt-0.5">
-                          {swatch.desc}
-                        </div>
-                      </div>
-                      {active && <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* 2. 当前文档更多操作 */}
-            <section className="space-y-2">
-              <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
-                文档操作
-              </div>
-              <div className="rounded-lg bg-[var(--bg-primary)]/55 p-1.5 space-y-0.5">
-                <button
-                  type="button"
-                  onClick={onOpenXhs}
-                  disabled={!hasActiveNote}
-                  className="w-full px-2.5 py-2 rounded-md text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  <Images className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
-                  <span className="flex-1">导出为卡片</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onExport}
-                  disabled={!hasActiveNote}
-                  className="w-full px-2.5 py-2 rounded-md text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  <Download className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
-                  <span className="flex-1">导出 .tydora</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onCopySource}
-                  disabled={!hasActiveNote}
-                  className="w-full px-2.5 py-2 rounded-md text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  <Copy className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
-                  <span className="flex-1">复制源码</span>
-                </button>
-                <div className="my-1 border-t border-[var(--border)]/40" />
-                <button
-                  type="button"
-                  onClick={onRequestDelete}
-                  disabled={readOnly || !hasActiveNote}
-                  className="w-full px-2.5 py-2 rounded-md text-left text-xs text-[var(--danger)] hover:bg-[var(--danger)]/10 flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                  <span className="flex-1">删除文章</span>
-                </button>
-              </div>
-            </section>
-
-            {/* 3. 工作台账号（仅鉴权模式） */}
-            {showLogout && onLogout && (
-              <section className="space-y-2">
-                <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
-                  账号
-                </div>
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-primary)]/55 text-left text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 transition-colors cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5 shrink-0" />
-                  <span>退出登录</span>
-                </button>
-              </section>
-            )}
-          </div>
         )}
       </div>
 
-      {/* 底部常驻快捷条：快速切换主题色点 + 全局搜索快捷键 */}
-      <div className="px-3 py-2 pb-safe bg-[var(--bg-tertiary)]/35 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
-        <div className="flex items-center gap-1.5" role="group" aria-label="快捷切换主题">
-          {THEME_OPTIONS.map((opt) => {
-            const active = theme === opt.id;
-            const swatch = THEME_SWATCH[opt.id];
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onThemeChange(opt.id)}
-                title={`切换为${opt.label}主题`}
-                aria-label={`切换为${opt.label}主题`}
-                aria-pressed={active}
-                className={`w-4 h-4 rounded-full border flex items-center justify-center transition-transform cursor-pointer ${
-                  active
-                    ? "border-[var(--accent)] scale-110 ring-1 ring-[var(--accent)]/50"
-                    : "border-[var(--border)] opacity-75 hover:opacity-100"
-                }`}
-                style={{ backgroundColor: swatch.bg }}
-              >
-                <span
-                  className="w-1.5 h-1.5 rounded-full"
-                  style={{ backgroundColor: swatch.accent }}
-                />
-              </button>
-            );
-          })}
-        </div>
-        <div className="flex items-center gap-1.5 text-[10px] shrink-0">
-          <kbd
-            className="font-mono px-1.5 py-0.5 rounded bg-[var(--bg-hover)] cursor-pointer hover:text-[var(--text-primary)]"
-            title="全局搜索 (Ctrl/Cmd+Shift+F)"
-            onClick={() => onTabChange("search")}
-          >
-            ⌘⇧F
-          </kbd>
-        </div>
+      {/* 底部快捷提示条 */}
+      <div className="px-3 py-2 pb-safe bg-[var(--bg-tertiary)]/35 border-t border-[var(--border)]/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
+        <span className="tabular-nums truncate">{wordCount} 字 · {toc.length} 标题</span>
+        <kbd
+          className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-hover)] cursor-pointer hover:text-[var(--text-primary)] shrink-0"
+          title="全局搜索 (Ctrl/Cmd+Shift+F)"
+          onClick={() => onTabChange("search")}
+        >
+          ⌘⇧F
+        </kbd>
       </div>
     </aside>
   );

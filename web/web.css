@@ -1,12 +1,46 @@
 /* 网页版专属样式挂点（标准 16px rem 基准，严守显示层不碰内容层约定） */
 
 :root {
-  --menu-item-padding-y: 4px;
+  --menu-item-padding-y: 5px;
   --menu-item-padding-x: 10px;
-  --menu-item-line-height: 1.3;
-  --menu-divider-margin-y: 2px;
+  --menu-item-line-height: 1.35;
+  --menu-divider-margin-y: 3px;
+  --editor-max-width: 760px;
   --editor-paragraph-spacing: 0.55em;
   --code-line-height: 1.55;
+  --editor-end-scroll-space: 0px;
+}
+
+html[data-menu-density="compact"] {
+  --menu-item-padding-y: 2px;
+  --menu-item-padding-x: 8px;
+  --menu-item-line-height: 1.25;
+  --menu-divider-margin-y: 2px;
+}
+
+html[data-menu-density="normal"] {
+  --menu-item-padding-y: 5px;
+  --menu-item-padding-x: 10px;
+  --menu-item-line-height: 1.35;
+  --menu-divider-margin-y: 3px;
+}
+
+html[data-menu-density="comfortable"] {
+  --menu-item-padding-y: 8px;
+  --menu-item-padding-x: 12px;
+  --menu-item-line-height: 1.45;
+  --menu-divider-margin-y: 4px;
+}
+
+/* 视觉隐藏滚动条（滚轮、触控板与键盘滚动不受影响） */
+html[data-hide-scrollbars="1"] * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+html[data-hide-scrollbars="1"] *::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 
 html,
@@ -26,12 +60,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* 居中 760px 写作画布：滚动条贴在主面板右缘，正文区自然居中 */
+/* 居中可调宽写作画布：滚动条贴在主面板右缘，正文区自然居中 */
 .tiptap-editor .tiptap {
-  max-width: 760px;
+  max-width: var(--editor-max-width, 760px);
   margin-left: auto;
   margin-right: auto;
-  padding: 1.5rem 2rem 8rem;
+  padding: 1.5rem 2.75rem calc(8rem + var(--editor-end-scroll-space, 0px));
 }
 
 .tiptap-editor .tiptap h1::after,
@@ -302,13 +336,36 @@ body {
   color: var(--accent);
 }
 
-/* 多选态 */
+/* 多选态（离开树后变淡但保留选区，对齐 VSCode/Tydora 语义） */
 .tree-row-selected {
   background: rgba(var(--accent-rgb, 137, 180, 250), 0.16);
 }
 .sidebar-tree-body:focus-within .tree-row-selected {
   outline: 1px solid rgba(var(--accent-rgb, 137, 180, 250), 0.45);
   outline-offset: -1px;
+}
+.sidebar-tree-body.selection-inactive .tree-row-selected {
+  background: rgba(var(--accent-rgb, 137, 180, 250), 0.085);
+  outline-color: transparent;
+}
+
+/* 空白处拖动框选矩形（定位在 .sidebar-tree-body 内容坐标系内） */
+.sidebar-tree-body.marquee-selecting {
+  cursor: crosshair;
+}
+.tree-marquee-rect {
+  position: absolute;
+  z-index: 25;
+  pointer-events: none;
+  border-radius: 4px;
+  border: 1px solid var(--accent);
+  background: rgba(var(--accent-rgb, 137, 180, 250), 0.16);
+}
+
+/* 设置弹窗滑块 */
+.settings-range {
+  accent-color: var(--accent);
+  height: 4px;
 }
 
 /* 内联重命名输入框 */

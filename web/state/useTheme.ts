@@ -2,10 +2,17 @@ import { useCallback, useEffect, useState } from "react";
 
 export type ThemeId = "black-yellow" | "dark" | "white";
 
-export const THEME_OPTIONS: ReadonlyArray<{ id: ThemeId; label: string; isDark: boolean }> = [
-  { id: "black-yellow", label: "黑黄", isDark: true },
-  { id: "dark", label: "暗夜", isDark: true },
-  { id: "white", label: "浅白", isDark: false },
+export const THEME_OPTIONS: ReadonlyArray<{
+  id: ThemeId;
+  label: string;
+  isDark: boolean;
+  bg: string;
+  accent: string;
+  desc: string;
+}> = [
+  { id: "black-yellow", label: "黑黄", isDark: true, bg: "#272729", accent: "#f6d679", desc: "深灰底 · 暖金强调" },
+  { id: "dark", label: "暗夜", isDark: true, bg: "#1e1e2e", accent: "#89b4fa", desc: "夜色底 · 蔚蓝强调" },
+  { id: "white", label: "浅白", isDark: false, bg: "#ffffff", accent: "#2563eb", desc: "纯白纸面 · 清爽蓝" },
 ];
 
 const THEME_STORAGE_KEY = "tydora-web-theme";

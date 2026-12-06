@@ -2,11 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Folder, FolderPlus, Home, X } from "lucide-react";
 import { isValidSlug } from "@shared/tydora-format";
 
+export interface MoveTargetEntry {
+  path: string;
+  isDirectory: boolean;
+  label: string;
+}
+
 interface FolderPickerModalProps {
   open: boolean;
-  sourcePath: string;
-  sourceLabel: string;
-  isDirectory: boolean;
+  items: MoveTargetEntry[];
   existingDirs: string[];
   onConfirm: (targetDir: string) => void;
   onCancel: () => void;
@@ -26,32 +30,43 @@ function parentDirOf(path: string): string {
 }
 
 /**
- * 移动到文件夹选择器（对齐桌面端 Tydora `FolderPicker`）：
+ * 移动到文件夹选择器（支持单选与多选批量移动）：
  * - 支持选择根目录或任意已有文件夹；
  * - 支持直接输入新目录路径（如 `技术/笔记`），提交时自动创建对应目录层级；
- * - 移动目录时自动过滤自身及其子目录，防止非法自包含移动。
+ * - 自动过滤任何待移动文件夹的自身及其子目录，防止非法自包含移动。
  */
 export default function FolderPickerModal({
   open,
-  sourcePath,
-  sourceLabel,
-  isDirectory,
+  items,
   existingDirs,
   onConfirm,
   onCancel,
 }: FolderPickerModalProps) {
-  const currentParent = useMemo(() => parentDirOf(sourcePath), [sourcePath]);
-  const [selectedDir, setSelectedDir] = useState(currentParent);
+  const isBatch = items.length > 1;
+  const firstItem = items[0];
+  const singleParent = useMemo(() => {
+    if (items.length === 0) return "";
+    const parents = new Set(items.map((it) => parentDirOf(it.path)));
+    return parents.size === 1 ? [...parents][0] : "";
+  }, [items]);
+  const allShareSameParent = useMemo(() => {
+    if (items.length === 0) return false;
+    return new Set(items.map((it) => parentDirOf(it.path))).size === 1;
+  }, [items]);
+
+  const [selectedDir, setSelectedDir] = useState(singleParent);
   const [customInput, setCustomInput] = useState("");
   const [creatingCustom, setCreatingCustom] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const itemsKey = useMemo(() => items.map((i) => i.path).join("\0"), [items]);
+
   useEffect(() => {
     if (!open) return;
-    setSelectedDir(currentParent);
+    setSelectedDir(singleParent);
     setCustomInput("");
     setCreatingCustom(false);
-  }, [open, currentParent, sourcePath]);
+  }, [open, singleParent, itemsKey]);
 
   useEffect(() => {
     if (creatingCustom) inputRef.current?.focus();
@@ -69,25 +84,36 @@ export default function FolderPickerModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onCancel]);
 
-  const selectableDirs = useMemo(() => {
-    return existingDirs.filter((d) => {
-      if (!isDirectory) return true;
-      return d !== sourcePath && !d.startsWith(`${sourcePath}/`);
-    });
-  }, [existingDirs, isDirectory, sourcePath]);
+  const movingDirs = useMemo(
+    () => items.filter((it) => it.isDirectory).map((it) => it.path),
+    [items],
+  );
 
-  if (!open) return null;
+  const isForbiddenTarget = (dir: string): boolean => {
+    if (!dir) return false;
+    return movingDirs.some((d) => dir === d || dir.startsWith(`${d}/`));
+  };
+
+  const selectableDirs = useMemo(
+    () => existingDirs.filter((d) => !movingDirs.some((m) => d === m || d.startsWith(`${m}/`))),
+    [existingDirs, movingDirs],
+  );
+
+  if (!open || items.length === 0) return null;
 
   const effectiveTarget = creatingCustom ? normalizeDir(customInput) : selectedDir;
-  const isSelfOrChild =
-    isDirectory &&
-    effectiveTarget !== "" &&
-    (effectiveTarget === sourcePath || effectiveTarget.startsWith(`${sourcePath}/`));
-  const isUnchanged = effectiveTarget === currentParent;
+  const isSelfOrChild = isForbiddenTarget(effectiveTarget);
+  const isUnchanged = items.every((it) => parentDirOf(it.path) === effectiveTarget);
   const isInvalid =
     (effectiveTarget !== "" && !isValidSlug(effectiveTarget)) || isSelfOrChild;
-  const leafName = sourcePath.split("/").pop() || sourcePath;
-  const previewPath = effectiveTarget ? `${effectiveTarget}/${leafName}` : leafName;
+
+  const previewText = isBatch
+    ? `将 ${items.length} 项移动至「${effectiveTarget || "根目录"}」`
+    : (() => {
+        const leaf = firstItem.path.split("/").pop() || firstItem.path;
+        return effectiveTarget ? `${effectiveTarget}/${leaf}` : leaf;
+      })();
+
   const canConfirm = !isUnchanged && !isInvalid && (!creatingCustom || customInput.trim() !== "");
 
   const handleSubmit = () => {
@@ -110,10 +136,12 @@ export default function FolderPickerModal({
         <div className="px-4 py-3 border-b border-[var(--border)]/45 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-sm font-semibold text-[var(--text-primary)]">
-              移动{isDirectory ? "文件夹" : "文章"}
+              {isBatch
+                ? `移动 ${items.length} 个项目`
+                : `移动${firstItem.isDirectory ? "文件夹" : "文章"}`}
             </div>
             <div className="text-[11px] text-[var(--text-tertiary)] truncate mt-0.5">
-              {sourceLabel}
+              {isBatch ? items.map((i) => i.label).join("、") : firstItem.label}
             </div>
           </div>
           <button
@@ -140,7 +168,7 @@ export default function FolderPickerModal({
           >
             <Home className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
             <span className="flex-1 truncate">根目录</span>
-            {currentParent === "" && (
+            {allShareSameParent && singleParent === "" && (
               <span className="text-[10px] text-[var(--text-tertiary)]">当前</span>
             )}
             {!creatingCustom && selectedDir === "" && (
@@ -168,7 +196,7 @@ export default function FolderPickerModal({
               >
                 <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-85" />
                 <span className="flex-1 truncate">{dir}</span>
-                {currentParent === dir && (
+                {allShareSameParent && singleParent === dir && (
                   <span className="text-[10px] text-[var(--text-tertiary)]">当前</span>
                 )}
                 {active && <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />}
@@ -216,7 +244,7 @@ export default function FolderPickerModal({
               <span className="text-[var(--danger)]">目标目录路径不合法</span>
             ) : (
               <span className="text-[var(--text-tertiary)]">
-                目标路径：<span className="font-mono text-[var(--text-secondary)]">{previewPath}</span>
+                目标：<span className="font-mono text-[var(--text-secondary)]">{previewText}</span>
               </span>
             )}
           </div>

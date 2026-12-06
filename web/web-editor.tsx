@@ -313,13 +313,24 @@ interface WebEditorProps {
   value: string;
   onChange: (md: string) => void;
   editable?: boolean;
+  showLineNumbers?: boolean;
+  typewriterMode?: boolean;
   onUploadImage?: (file: File) => Promise<string | null>;
   onContextMenu?: (pos: { x: number; y: number }) => void;
   onMathClick?: (info: { latex: string; block: boolean; pos: number }) => void;
 }
 
 const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor(
-  { value, onChange, editable = true, onUploadImage, onContextMenu, onMathClick },
+  {
+    value,
+    onChange,
+    editable = true,
+    showLineNumbers = false,
+    typewriterMode = false,
+    onUploadImage,
+    onContextMenu,
+    onMathClick,
+  },
   ref,
 ) {
   const onChangeRef = useRef(onChange);
@@ -408,6 +419,56 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
   }, [editor, value]);
 
   useSmoothCaret(editor, hostRef, true);
+
+  // 打字机模式：键入或移动光标时将当前行保持在视口垂直居中（鼠标拖选期间不抢滚动）
+  useEffect(() => {
+    if (!typewriterMode || !editor || editor.isDestroyed) return;
+    const scroller = scrollerRef.current;
+    if (!scroller) return;
+
+    let pointerDown = false;
+    const onPointerDown = () => {
+      pointerDown = true;
+    };
+    const onPointerUp = () => {
+      pointerDown = false;
+    };
+    scroller.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointerup", onPointerUp);
+
+    let rafId = 0;
+    const recenter = () => {
+      if (pointerDown || editor.isDestroyed || !editor.isFocused) return;
+      if (!editor.state.selection.empty) return;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        const sc = scrollerRef.current;
+        if (!sc || editor.isDestroyed) return;
+        try {
+          const coords = editor.view.coordsAtPos(editor.state.selection.head);
+          const scRect = sc.getBoundingClientRect();
+          const targetY = scRect.top + scRect.height * 0.45;
+          const delta = coords.top - targetY;
+          if (Math.abs(delta) > 6) {
+            sc.scrollTop = Math.max(0, sc.scrollTop + delta);
+          }
+        } catch {
+          /* ignore */
+        }
+      });
+    };
+
+    editor.on("selectionUpdate", recenter);
+    editor.on("update", recenter);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      scroller.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointerup", onPointerUp);
+      editor.off("selectionUpdate", recenter);
+      editor.off("update", recenter);
+    };
+  }, [editor, typewriterMode]);
 
   const [tableToolbar, setTableToolbar] = useState<{ table: HTMLElement } | null>(null);
   useEffect(() => {
@@ -633,7 +694,7 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     <div ref={hostRef} className="h-full flex flex-col min-h-0" onContextMenu={handleContextMenu}>
       <div
         ref={scrollerRef}
-        className="tiptap-editor hide-ir-line-numbers flex-1 min-h-0 relative"
+        className={`tiptap-editor${showLineNumbers ? "" : " hide-ir-line-numbers"} flex-1 min-h-0 relative`}
       >
         <EditorContent editor={editor} />
         {tableToolbar && editor && !editor.isDestroyed && (

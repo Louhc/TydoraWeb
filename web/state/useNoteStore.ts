@@ -13,6 +13,7 @@ import { TagIndexService } from "@/tags/TagIndexService";
 
 interface UseNoteStoreOptions {
   enabled?: boolean;
+  autoSave?: boolean;
   onToast: (text: string, type?: "success" | "info" | "danger") => void;
   onBeforeSwitch?: (closingSlug: string) => void;
 }
@@ -23,7 +24,12 @@ interface UseNoteStoreOptions {
  * - 跟踪服务端 `updated` 乐观锁与 `CLIENT_BUILD_ID` 版本心跳，拦截过期标签页与多窗口覆写；
  * - 增量维护 LinkIndexService / TagIndexService，彻底消除自动保存触发的全库 N+1 拉取风暴。
  */
-export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNoteStoreOptions) {
+export function useNoteStore({
+  enabled = true,
+  autoSave = true,
+  onToast,
+  onBeforeSwitch,
+}: UseNoteStoreOptions) {
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [folders, setFolders] = useState<string[]>([]);
   const [activeSlug, setActiveSlug] = useState("");
@@ -89,6 +95,7 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
     cancel: cancelSave,
     syncServerUpdated,
   } = useAutoSave({
+    autoSave,
     onSaved: handleSavedMeta,
     onConflict: handleConflict,
     onOutdated: handleOutdated,
@@ -414,7 +421,12 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
   );
 
   const renameNote = useCallback(
-    async (fromSlug: string, toSlug: string, newTitle?: string): Promise<boolean> => {
+    async (
+      fromSlug: string,
+      toSlug: string,
+      newTitle?: string,
+      options?: { silent?: boolean },
+    ): Promise<boolean> => {
       if (!fromSlug || !toSlug) return false;
       const isActive = activeSlugRef.current === fromSlug;
       if (isActive) {
@@ -441,10 +453,12 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
           setActiveSlug(res.slug);
           setTitle(res.title);
         }
-        onToastRef.current(
-          fromSlug === res.slug ? `已重命名为《${res.title}》` : `已移动至「${res.slug}」`,
-          "success",
-        );
+        if (!options?.silent) {
+          onToastRef.current(
+            fromSlug === res.slug ? `已重命名为《${res.title}》` : `已移动至「${res.slug}」`,
+            "success",
+          );
+        }
         return true;
       } catch (e) {
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
@@ -456,7 +470,11 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
   );
 
   const renameFolder = useCallback(
-    async (fromDir: string, toDir: string): Promise<boolean> => {
+    async (
+      fromDir: string,
+      toDir: string,
+      options?: { silent?: boolean },
+    ): Promise<boolean> => {
       if (!fromDir || !toDir || fromDir === toDir) return false;
       const activeInFolder = activeSlugRef.current.startsWith(`${fromDir}/`);
       if (activeInFolder) {
@@ -481,12 +499,14 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
           const nextActive = `${toDir}${activeSlugRef.current.slice(fromDir.length)}`;
           await open(nextActive, { skipFlush: true });
         }
-        onToastRef.current(
-          res.moved.length > 0
-            ? `已更新文件夹「${toDir}」（${res.moved.length} 篇）`
-            : `已更新文件夹「${toDir}」`,
-          "success",
-        );
+        if (!options?.silent) {
+          onToastRef.current(
+            res.moved.length > 0
+              ? `已更新文件夹「${toDir}」（${res.moved.length} 篇）`
+              : `已更新文件夹「${toDir}」`,
+            "success",
+          );
+        }
         return true;
       } catch (e) {
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);

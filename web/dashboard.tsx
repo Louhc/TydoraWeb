@@ -11,14 +11,17 @@ import Sidebar from "./features/sidebar/Sidebar";
 import HeaderBar from "./features/toolbar/HeaderBar";
 import FormatToolbar from "./features/toolbar/FormatToolbar";
 import RightDrawer, { type RightDrawerTab } from "./features/inspector/RightDrawer";
+import SettingsModal from "./features/settings/SettingsModal";
 import { DeleteModal, FindReplaceBar, ToastStack, type ToastItem } from "./features/overlays/Overlays";
 import MathDialog, { type MathDialogState } from "./features/overlays/MathDialog";
 import { useAuth } from "./state/useAuth";
 import { useNoteStore } from "./state/useNoteStore";
+import { useSettings, type AppSettings } from "./state/useSettings";
 import { useSidebarLayout } from "./state/useSidebarLayout";
 import { useTheme, type ThemeId } from "./state/useTheme";
 import { useFindReplace } from "./state/useFindReplace";
 import { BLOG_FRONTEND_URL } from "./api/notesApi";
+import type { CodeTheme } from "@/themes/codeThemes";
 import {
   uploadAndInsertImage,
   type CommandContext,
@@ -32,6 +35,7 @@ import { TagAutocomplete } from "@/tags/TagAutocomplete";
 
 export default function Dashboard() {
   const { theme, setTheme } = useTheme();
+  const { settings, updateSettings, resetSettings, resolvedCodeTheme } = useSettings(theme);
   const auth = useAuth();
 
   if (auth.phase === "checking") {
@@ -61,6 +65,10 @@ export default function Dashboard() {
     <Workspace
       theme={theme}
       onThemeChange={setTheme}
+      settings={settings}
+      resolvedCodeTheme={resolvedCodeTheme}
+      onUpdateSettings={updateSettings}
+      onResetSettings={resetSettings}
       authRequired={auth.authRequired}
       onLogout={auth.logout}
     />
@@ -70,24 +78,39 @@ export default function Dashboard() {
 interface WorkspaceProps {
   theme: ThemeId;
   onThemeChange: (next: ThemeId) => void;
+  settings: AppSettings;
+  resolvedCodeTheme: CodeTheme;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onResetSettings: () => void;
   authRequired: boolean;
   onLogout: () => void;
 }
 
-function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspaceProps) {
+function Workspace({
+  theme,
+  onThemeChange,
+  settings,
+  resolvedCodeTheme,
+  onUpdateSettings,
+  onResetSettings,
+  authRequired,
+  onLogout,
+}: WorkspaceProps) {
   const layout = useSidebarLayout();
-  const [mode, setMode] = useState<EditorMode>("wysiwym");
+  const [mode, setMode] = useState<EditorMode>(() => settings.defaultMode);
   const [rightTab, setRightTab] = useState<RightDrawerTab>("toc");
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [globalSearchQuery, setGlobalSearchQuery] = useState("");
   const [searchFocusTrigger, setSearchFocusTrigger] = useState(0);
   const [ctxPos, setCtxPos] = useState<{ x: number; y: number } | null>(null);
   const [xhsOpen, setXhsOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<
-    | { kind: "notes"; slugs: string[]; heading: string; description: string }
-    | { kind: "folder"; dirPath: string; heading: string; description: string }
-    | null
-  >(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    slugs: string[];
+    dirs: string[];
+    heading: string;
+    description: string;
+  } | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [composeDir, setComposeDir] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -121,10 +144,16 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
     window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3200);
   }, []);
 
-  const store = useNoteStore({ onToast: toast });
+  const store = useNoteStore({ autoSave: settings.autoSave, onToast: toast });
   const notesRef = useRef(store.notes);
   notesRef.current = store.notes;
   const fr = useFindReplace({ md: store.md, mode, activeSlug: store.activeSlug, editorRef, sourceRef, onApplyMd: store.editMd });
+
+  const handleSaveNow = useCallback(async () => {
+    if (!store.activeSlug || store.readOnly) return;
+    await store.flushSave();
+    toast("已保存", "success");
+  }, [store.activeSlug, store.readOnly, store.flushSave, toast]);
 
   const creating = composeDir !== null;
 
@@ -217,9 +246,19 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
     }
   }, [mode, creating, store.activeSlug]);
 
-  // Ctrl+/ 切换即时/源码模式，Ctrl/Cmd+Shift+F 打开右侧全局搜索
+  // 全局工作台快捷键：Ctrl+/ 切模式、Ctrl+Shift+F 全局搜索、Ctrl+, 打开设置、Ctrl+S 手动保存
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key === ",") {
+        e.preventDefault();
+        setSettingsOpen((v) => !v);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void handleSaveNow();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key === "/") {
         e.preventDefault();
         handleChangeMode(mode === "wysiwym" ? "source" : "wysiwym");
@@ -234,7 +273,7 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [layout.setRightOpen, mode, handleChangeMode]);
+  }, [layout.setRightOpen, mode, handleChangeMode, handleSaveNow]);
 
   // 全局搜索跳转：目标文档加载就绪后应用折叠高亮或滚到目标行
   useEffect(() => {
@@ -504,49 +543,80 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
     setAc(null);
   };
 
-  const requestDeleteNotes = useCallback((slugs: string[]) => {
-    const clean = [...new Set(slugs.filter(Boolean))];
-    if (clean.length === 0) return;
-    if (clean.length === 1) {
-      const target = notesRef.current.find((n) => n.slug === clean[0]);
-      const label = target?.title || clean[0];
-      setDeleteTarget({
-        kind: "notes",
-        slugs: clean,
-        heading: "删除文章",
-        description: `确认删除《${label}》？服务器 .tydora 源文件与已发布的静态页面将一并移除。`,
-      });
-    } else {
-      setDeleteTarget({
-        kind: "notes",
-        slugs: clean,
-        heading: `批量删除 ${clean.length} 篇文章`,
-        description: `确认删除选中的 ${clean.length} 篇文章？对应的 .tydora 源文件与已发布静态页面将一并移除。`,
-      });
-    }
-  }, []);
+  const requestDeleteSelection = useCallback(
+    ({ slugs, dirs }: { slugs: string[]; dirs: string[] }) => {
+      // 去重并过滤已被所选父目录覆盖的子目录与文章
+      const cleanDirs = [...new Set(dirs.filter(Boolean))].sort((a, b) => a.length - b.length);
+      const topDirs: string[] = [];
+      for (const d of cleanDirs) {
+        if (!topDirs.some((p) => d.startsWith(`${p}/`))) topDirs.push(d);
+      }
+      const cleanSlugs = [...new Set(slugs.filter(Boolean))].filter(
+        (s) => !topDirs.some((d) => s.startsWith(`${d}/`)),
+      );
+      if (topDirs.length === 0 && cleanSlugs.length === 0) return;
 
-  const requestDeleteFolder = useCallback((dirPath: string, noteCount: number) => {
-    if (!dirPath) return;
-    setDeleteTarget({
-      kind: "folder",
-      dirPath,
-      heading: noteCount > 0 ? "删除文件夹" : "删除空文件夹",
-      description:
-        noteCount > 0
-          ? `确认删除文件夹「${dirPath}」及其内的 ${noteCount} 篇文章？源文件与已发布静态页面将一并移除。`
-          : `确认删除空文件夹「${dirPath}」？`,
-    });
-  }, []);
+      if (topDirs.length === 0 && cleanSlugs.length === 1) {
+        const target = notesRef.current.find((n) => n.slug === cleanSlugs[0]);
+        const label = target?.title || cleanSlugs[0];
+        setDeleteTarget({
+          slugs: cleanSlugs,
+          dirs: [],
+          heading: "删除文章",
+          description: `确认删除《${label}》？服务器 .tydora 源文件与已发布的静态页面将一并移除。`,
+        });
+        return;
+      }
 
-  const confirmDelete = useCallback(() => {
+      if (topDirs.length === 1 && cleanSlugs.length === 0) {
+        const dirPath = topDirs[0];
+        const noteCount = notesRef.current.filter((n) => n.slug.startsWith(`${dirPath}/`)).length;
+        setDeleteTarget({
+          slugs: [],
+          dirs: topDirs,
+          heading: noteCount > 0 ? "删除文件夹" : "删除空文件夹",
+          description:
+            noteCount > 0
+              ? `确认删除文件夹「${dirPath}」及其内的 ${noteCount} 篇文章？源文件与已发布静态页面将一并移除。`
+              : `确认删除空文件夹「${dirPath}」？`,
+        });
+        return;
+      }
+
+      if (topDirs.length === 0) {
+        setDeleteTarget({
+          slugs: cleanSlugs,
+          dirs: [],
+          heading: `批量删除 ${cleanSlugs.length} 篇文章`,
+          description: `确认删除选中的 ${cleanSlugs.length} 篇文章？对应的 .tydora 源文件与已发布静态页面将一并移除。`,
+        });
+        return;
+      }
+
+      const folderNoteCount = notesRef.current.filter((n) =>
+        topDirs.some((d) => n.slug.startsWith(`${d}/`)),
+      ).length;
+      const totalItems = topDirs.length + cleanSlugs.length;
+      const totalNotes = folderNoteCount + cleanSlugs.length;
+      setDeleteTarget({
+        slugs: cleanSlugs,
+        dirs: topDirs,
+        heading: `批量删除 ${totalItems} 个项目`,
+        description: `确认删除选中的 ${topDirs.length} 个文件夹与 ${cleanSlugs.length} 篇文章（共涉及 ${totalNotes} 篇文章）？源文件与已发布静态页面将一并移除。`,
+      });
+    },
+    [],
+  );
+
+  const confirmDelete = useCallback(async () => {
     const target = deleteTarget;
     setDeleteTarget(null);
     if (!target) return;
-    if (target.kind === "folder") {
-      void store.deleteFolder(target.dirPath);
-    } else {
-      void store.deleteNotes(target.slugs);
+    for (const dirPath of target.dirs) {
+      await store.deleteFolder(dirPath);
+    }
+    if (target.slugs.length > 0) {
+      await store.deleteNotes(target.slugs);
     }
   }, [deleteTarget, store.deleteFolder, store.deleteNotes]);
 
@@ -562,7 +632,8 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
 
       <Sidebar
         notes={store.notes} folders={store.folders} activeSlug={store.activeSlug} creating={creating}
-        open={layout.leftOpen} isMobile={layout.isMobile} width={layout.leftWidth}
+        open={layout.leftOpen} isMobile={layout.isMobile} showFileIcons={settings.showFileIcons}
+        width={layout.leftWidth}
         pulling={layout.pulling} pullWidth={layout.pullWidth}
         onStartPull={layout.startPull("left")} onCloseMobile={layout.closeAll}
         onSelectNote={handleSelectNote}
@@ -571,10 +642,13 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
         onRenameNote={store.renameNote}
         onRenameFolder={store.renameFolder}
         onDuplicateNote={store.duplicateNote}
-        onDeleteNotes={requestDeleteNotes}
-        onDeleteFolder={requestDeleteFolder}
+        onDeleteSelection={requestDeleteSelection}
         onPublishNote={store.publishNoteBySlug}
         onUnpublishNote={store.unpublishNoteBySlug}
+        onOpenSettings={() => {
+          if (layout.isMobile) layout.closeAll();
+          setSettingsOpen(true);
+        }}
         onToast={toast}
       />
 
@@ -589,6 +663,7 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
           hasActiveNote={!creating && !!store.activeSlug} publishing={publishing}
           onToggleLeft={layout.toggleLeft} onToggleRight={layout.toggleRight} onChangeMode={handleChangeMode}
           onTitleChange={store.editTitle}
+          onSaveNow={() => void handleSaveNow()}
           onPublish={() => void handlePublish()}
         />
 
@@ -660,10 +735,33 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
         ) : (
           <div className="flex-1 min-h-0 relative overflow-hidden">
             {mode === "wysiwym" ? (
-              <WebEditor ref={editorRef} key={store.activeSlug} value={store.md} onChange={store.editMd} editable={!store.readOnly} onUploadImage={handleUploadImage} onContextMenu={setCtxPos} onMathClick={handleMathClick} />
+              <WebEditor
+                ref={editorRef}
+                key={store.activeSlug}
+                value={store.md}
+                onChange={store.editMd}
+                editable={!store.readOnly}
+                showLineNumbers={settings.irLineNumbers}
+                typewriterMode={settings.typewriterMode}
+                onUploadImage={handleUploadImage}
+                onContextMenu={setCtxPos}
+                onMathClick={handleMathClick}
+              />
             ) : (
-              <div className="h-full max-w-[760px] mx-auto px-4 py-4 sm:px-8 sm:py-6">
-                <WebSourceEditor ref={sourceRef} key={`${store.activeSlug}:src`} value={store.md} onChange={store.editMd} readOnly={store.readOnly} onUploadImage={handleUploadImage} />
+              <div
+                className="h-full mx-auto px-4 py-4 sm:px-8 sm:py-6"
+                style={{ maxWidth: "var(--editor-max-width, 760px)" }}
+              >
+                <WebSourceEditor
+                  ref={sourceRef}
+                  key={`${store.activeSlug}:src`}
+                  value={store.md}
+                  onChange={store.editMd}
+                  readOnly={store.readOnly}
+                  showLineNumbers={settings.sourceLineNumbers}
+                  typewriterMode={settings.typewriterMode}
+                  onUploadImage={handleUploadImage}
+                />
               </div>
             )}
           </div>
@@ -706,7 +804,6 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
         selectedTag={selectedTag}
         searchQuery={globalSearchQuery}
         searchFocusTrigger={searchFocusTrigger}
-        theme={theme}
         width={layout.rightWidth}
         pulling={layout.pulling}
         pullWidth={layout.pullWidth}
@@ -716,8 +813,6 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
         title={store.title}
         md={store.md}
         readOnly={store.readOnly}
-        hasActiveNote={!creating && !!store.activeSlug}
-        showLogout={authRequired}
         onCloseMobile={layout.closeAll}
         onTabChange={setRightTab}
         onSelectTag={setSelectedTag}
@@ -725,11 +820,27 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
         onSearchTag={handleSearchTag}
         onClearSearchHighlight={handleClearGlobalSearchHighlight}
         onSelectSearchResult={handleSelectSearchResult}
-        onThemeChange={onThemeChange}
         onStartPull={layout.startPull("right")}
         onJumpHeading={handleJumpHeading}
         onOpenNote={handleSelectNote}
         onHydrateIndexes={() => void store.hydrateUnindexedNotes()}
+      />
+      <SettingsModal
+        open={settingsOpen}
+        settings={settings}
+        theme={theme}
+        resolvedCodeTheme={resolvedCodeTheme}
+        activeSlug={store.activeSlug}
+        activeTitle={store.title}
+        hasActiveNote={!creating && !!store.activeSlug}
+        readOnly={store.readOnly}
+        showLogout={authRequired}
+        onUpdateSettings={onUpdateSettings}
+        onResetSettings={() => {
+          onResetSettings();
+          toast("已恢复默认设置", "info");
+        }}
+        onThemeChange={onThemeChange}
         onOpenXhs={() => {
           if (mode === "source") handleChangeMode("wysiwym");
           if (layout.isMobile) layout.closeAll();
@@ -746,9 +857,10 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
             .catch(() => toast("复制失败", "danger"))
         }
         onRequestDelete={() => {
-          if (store.activeSlug) requestDeleteNotes([store.activeSlug]);
+          if (store.activeSlug) requestDeleteSelection({ slugs: [store.activeSlug], dirs: [] });
         }}
         onLogout={() => void handleLogout()}
+        onClose={() => setSettingsOpen(false)}
       />
       <DeleteModal
         open={deleteTarget !== null}
@@ -756,7 +868,7 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
         heading={deleteTarget?.heading}
         description={deleteTarget?.description}
         onCancel={() => setDeleteTarget(null)}
-        onConfirm={confirmDelete}
+        onConfirm={() => void confirmDelete()}
       />
       <ToastStack toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((x) => x.id !== id))} />
     </div>

@@ -3,7 +3,7 @@ import { ApiError, notesApi } from "../api/notesApi";
 import { LinkIndexService } from "@/wikilink/LinkIndexService";
 import { TagIndexService } from "@/tags/TagIndexService";
 
-export type SaveStatus = "saved" | "saving" | "error";
+export type SaveStatus = "saved" | "saving" | "dirty" | "error";
 
 interface PendingSave {
   slug: string;
@@ -12,6 +12,7 @@ interface PendingSave {
 }
 
 interface UseAutoSaveOptions {
+  autoSave?: boolean;
   debounceMs?: number;
   onSaved?: (slug: string, title: string, updated: number) => void;
   onError?: (err: Error, slug: string) => void;
@@ -29,9 +30,12 @@ const formatTime = (d: Date) => d.toTimeString().slice(0, 8);
  * - 遇到 409（版本冲突）或 426（旧版前端）立即清空挂起保存并通知 UI 提示用户刷新/重载。
  */
 export function useAutoSave(options: UseAutoSaveOptions = {}) {
-  const { debounceMs = 700, onSaved, onError, onConflict, onOutdated } = options;
+  const { autoSave = true, debounceMs = 700, onSaved, onError, onConflict, onOutdated } = options;
   const [status, setStatus] = useState<SaveStatus>("saved");
   const [lastSaved, setLastSaved] = useState<string>("--:--:--");
+
+  const autoSaveRef = useRef(autoSave);
+  autoSaveRef.current = autoSave;
 
   const pendingRef = useRef<PendingSave | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -146,8 +150,12 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
         void persist(prev);
       }
       pendingRef.current = { slug, title, md };
-      setStatus("saving");
       clearTimer();
+      if (!autoSaveRef.current) {
+        setStatus("dirty");
+        return;
+      }
+      setStatus("saving");
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
         const next = pendingRef.current;
@@ -157,6 +165,13 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
     },
     [clearTimer, debounceMs, persist],
   );
+
+  // 重新开启自动保存时，立即刷盘此前挂起的未保存更改
+  useEffect(() => {
+    if (autoSave && pendingRef.current && timerRef.current === null) {
+      void flush();
+    }
+  }, [autoSave, flush]);
 
   // 页面卸载前尽力刷盘（携带 expectedUpdated 与 x-client-version）
   useEffect(() => {

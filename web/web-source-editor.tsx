@@ -55,13 +55,13 @@ const cmTheme = EditorView.theme({
   "&": {
     backgroundColor: "transparent",
     color: "var(--text-primary)",
-    fontSize: "15px",
+    fontSize: "var(--font-mono-size, 14px)",
     height: "100%",
   },
   ".cm-content": {
     fontFamily: "var(--font-mono, Consolas, monospace)",
     caretColor: "var(--accent)",
-    padding: "0 0 8rem 0",
+    padding: "0 0 calc(8rem + var(--editor-end-scroll-space, 0px)) 0",
   },
   ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--accent)" },
   "&.cm-focused": { outline: "none" },
@@ -76,7 +76,7 @@ const cmTheme = EditorView.theme({
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
     backgroundColor: "rgba(var(--accent-rgb, 137, 180, 250), 0.28) !important",
   },
-  ".cm-line": { padding: "0 2px", lineHeight: "1.7" },
+  ".cm-line": { padding: "0 2px", lineHeight: "var(--code-line-height, 1.55)" },
   ".cm-placeholder": { color: "var(--text-tertiary)" },
 });
 
@@ -97,20 +97,31 @@ interface WebSourceEditorProps {
   value: string;
   onChange: (v: string) => void;
   readOnly?: boolean;
+  showLineNumbers?: boolean;
+  typewriterMode?: boolean;
   onUploadImage?: (file: File) => Promise<string | null>;
 }
 
 const WebSourceEditor = forwardRef<WebSourceHandle, WebSourceEditorProps>(
-  function WebSourceEditor({ value, onChange, readOnly = false, onUploadImage }, ref) {
+  function WebSourceEditor(
+    { value, onChange, readOnly = false, showLineNumbers = true, typewriterMode = false, onUploadImage },
+    ref,
+  ) {
     const hostRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
     const readOnlyCompartmentRef = useRef(new Compartment());
+    const lineNumbersCompartmentRef = useRef(new Compartment());
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
     const onUploadRef = useRef(onUploadImage);
     onUploadRef.current = onUploadImage;
     const readOnlyRef = useRef(readOnly);
     readOnlyRef.current = readOnly;
+    const showLineNumbersRef = useRef(showLineNumbers);
+    showLineNumbersRef.current = showLineNumbers;
+    const typewriterRef = useRef(typewriterMode);
+    typewriterRef.current = typewriterMode;
+    const pointerDownRef = useRef(false);
     const initialDocRef = useRef(value);
     const pendingAnchorRef = useRef<ModeSyncAnchor | null>(null);
 
@@ -247,14 +258,20 @@ const WebSourceEditor = forwardRef<WebSourceHandle, WebSourceEditorProps>(
 
     useEffect(() => {
       const roCompartment = readOnlyCompartmentRef.current;
+      const lnCompartment = lineNumbersCompartmentRef.current;
+      const onPointerUp = () => {
+        pointerDownRef.current = false;
+      };
+      window.addEventListener("pointerup", onPointerUp);
       const view = new EditorView({
         parent: hostRef.current!,
         state: EditorState.create({
           doc: initialDocRef.current,
           extensions: [
-            lineNumbers(),
+            lnCompartment.of(
+              showLineNumbersRef.current ? [lineNumbers(), highlightActiveLineGutter()] : [],
+            ),
             highlightActiveLine(),
-            highlightActiveLineGutter(),
             history(),
             bracketMatching(),
             indentOnInput(),
@@ -269,6 +286,10 @@ const WebSourceEditor = forwardRef<WebSourceHandle, WebSourceEditorProps>(
               EditorState.readOnly.of(readOnlyRef.current),
             ]),
             EditorView.domEventHandlers({
+              pointerdown: () => {
+                pointerDownRef.current = true;
+                return false;
+              },
               paste: (event) => {
                 if (readOnlyRef.current || !onUploadRef.current) return false;
                 const files = Array.from(event.clipboardData?.files ?? []).filter((f) =>
@@ -283,6 +304,29 @@ const WebSourceEditor = forwardRef<WebSourceHandle, WebSourceEditorProps>(
               },
             }),
             EditorView.updateListener.of((u) => {
+              if (
+                typewriterRef.current &&
+                !pointerDownRef.current &&
+                u.view.hasFocus &&
+                (u.selectionSet || u.docChanged) &&
+                u.state.selection.main.empty
+              ) {
+                const head = u.state.selection.main.head;
+                requestAnimationFrame(() => {
+                  const v = viewRef.current;
+                  if (!v || !typewriterRef.current || pointerDownRef.current) return;
+                  try {
+                    const block = v.lineBlockAt(head);
+                    const sc = v.scrollDOM;
+                    const targetTop = Math.max(0, block.top - sc.clientHeight * 0.45);
+                    if (Math.abs(sc.scrollTop - targetTop) > 6) {
+                      sc.scrollTop = targetTop;
+                    }
+                  } catch {
+                    /* ignore */
+                  }
+                });
+              }
               if (!u.docChanged) return;
               // 忽略由外部 props 同步产生的事务，杜绝 onChange 死循环
               if (u.transactions.every((tr) => tr.annotation(externalSync))) return;
@@ -298,10 +342,22 @@ const WebSourceEditor = forwardRef<WebSourceHandle, WebSourceEditorProps>(
         applyModeAnchor(view, anchor);
       }
       return () => {
+        window.removeEventListener("pointerup", onPointerUp);
         view.destroy();
         viewRef.current = null;
       };
     }, []);
+
+    // 使用 Compartment 动态响应行号开关
+    useEffect(() => {
+      const v = viewRef.current;
+      if (!v) return;
+      v.dispatch({
+        effects: lineNumbersCompartmentRef.current.reconfigure(
+          showLineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : [],
+        ),
+      });
+    }, [showLineNumbers]);
 
     // 使用 Compartment 动态响应 readOnly
     useEffect(() => {

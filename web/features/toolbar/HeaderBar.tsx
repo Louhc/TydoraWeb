@@ -28,6 +28,7 @@ interface HeaderBarProps {
   onToggleRight: () => void;
   onChangeMode: (next: EditorMode) => void;
   onTitleChange: (next: string) => void;
+  onSaveNow?: () => void;
   onPublish: () => void;
 }
 
@@ -46,6 +47,7 @@ export default function HeaderBar({
   onToggleRight,
   onChangeMode,
   onTitleChange,
+  onSaveNow,
   onPublish,
 }: HeaderBarProps) {
   const slugParts = activeSlug ? activeSlug.split("/") : [];
@@ -75,11 +77,26 @@ export default function HeaderBar({
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-pulse shrink-0" />
               <span className="text-[var(--accent)] whitespace-nowrap hidden sm:inline">保存中...</span>
             </>
+          ) : saveStatus === "dirty" ? (
+            <button
+              type="button"
+              onClick={onSaveNow}
+              title="有未保存修改 · 点击立即保存 (Ctrl+S)"
+              className="flex items-center gap-1.5 px-1.5 py-0.5 rounded hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0" />
+              <span className="text-[var(--accent)] whitespace-nowrap hidden sm:inline">未保存</span>
+            </button>
           ) : saveStatus === "error" ? (
-            <>
+            <button
+              type="button"
+              onClick={onSaveNow}
+              title="保存失败 · 点击重试 (Ctrl+S)"
+              className="flex items-center gap-1.5 px-1.5 py-0.5 rounded hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+            >
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--danger)] shrink-0" />
               <span className="text-[var(--danger)] whitespace-nowrap hidden sm:inline">保存失败</span>
-            </>
+            </button>
           ) : (
             <>
               <span
@@ -204,7 +221,7 @@ export default function HeaderBar({
         <button
           type="button"
           onClick={onToggleRight}
-          title="右侧工具栏（搜索 · 大纲 · 属性 · 主题与更多）"
+          title="右侧工具栏（搜索 · 大纲 · 属性）"
           aria-label="切换右侧栏"
           className={`p-1.5 rounded-md transition-colors cursor-pointer ${
             rightOpen

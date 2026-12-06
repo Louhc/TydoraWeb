@@ -207,7 +207,7 @@ export default function LoginView({
           </form>
 
           <p className="text-[11px] leading-relaxed text-[var(--text-tertiary)]">
-            密钥仅保存于当前浏览器本地存储，可随时在工作台右上角菜单中退出登录。
+            密钥仅保存于当前浏览器本地存储，可随时在工作台左下角设置中退出登录。
           </p>
         </div>
       </main>
