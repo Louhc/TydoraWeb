@@ -113,7 +113,7 @@ export default function LoginView({
             </div>
             <div className="space-y-1">
               <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-[var(--text-primary)]">
-                Tydora 写作台
+                LOUHC's BLOG · 写作台
               </h1>
               <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
                 验证博客管理密钥后进入工作台，开始整理与发布文章。

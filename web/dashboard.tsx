@@ -1,4 +1,4 @@
-// Tydora Blog Dashboard —— 极简三栏写作工作台（含全屏鉴权与画布内联新建）
+// LOUHC's BLOG Dashboard —— 极简三栏写作工作台（含全屏鉴权与画布内联新建）
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, FilePlus2, Lock, PenLine, RefreshCw } from "lucide-react";
 import WebEditor, { type WebEditorHandle } from "./web-editor";

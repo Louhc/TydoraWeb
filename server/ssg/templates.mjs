@@ -118,7 +118,7 @@ function renderShell({
     <div class="site-header-inner">
       <a href="${escHtml(homeUrl)}" class="site-brand">
         <span class="site-brand-dot" aria-hidden="true"></span>
-        <span>Tydora Blog</span>
+        <span>LOUHC's BLOG</span>
       </a>
       <div class="site-header-right">
         <nav class="site-nav" aria-label="主导航">${navItems}</nav>
@@ -141,7 +141,7 @@ function renderShell({
 
   <footer class="site-footer">
     <div class="site-footer-inner">
-      <span>© ${new Date().getFullYear()} Tydora Blog · Written &amp; Rendered with <span class="hero-accent">.tydora</span></span>
+      <span>© ${new Date().getFullYear()} LOUHC's BLOG · Written &amp; Rendered with <span class="hero-accent">.tydora</span></span>
       <span class="site-footer-mono">static · zero runtime framework</span>
     </div>
   </footer>
@@ -239,7 +239,7 @@ export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
 
   const bodyHtml = `<main class="page-wrap">
     <section class="hero">
-      <h1 class="hero-title">Tydora Blog</h1>
+      <h1 class="hero-title">LOUHC's BLOG</h1>
       <p class="hero-desc">笔记、密码学、语言与随笔 — Written &amp; Rendered with <span class="hero-accent">.tydora</span></p>
       <div id="tag-filter" class="tag-filter-bar" role="toolbar" aria-label="按标签筛选文章">
         ${tagPillsHtml}
@@ -253,7 +253,7 @@ export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
   </main>`;
 
   return renderShell({
-    title: "Tydora Blog",
+    title: "LOUHC's BLOG",
     description: "笔记、密码学、语言与随笔 — Written & Rendered with .tydora",
     activeNav: "home",
     basePath,
@@ -301,8 +301,8 @@ export function renderArchivePage({ posts, searchIndex, basePath, assetVersion }
   </main>`;
 
   return renderShell({
-    title: "归档 · Tydora Blog",
-    description: "Tydora Blog 文章归档",
+    title: "归档 · LOUHC's BLOG",
+    description: "LOUHC's BLOG 文章归档",
     activeNav: "archive",
     basePath,
     assetVersion,
@@ -318,7 +318,7 @@ export function renderAboutPage({ searchIndex, basePath, assetVersion, noAuth = 
 
   const bodyHtml = `<main class="page-wrap">
     <section class="hero">
-      <h1 class="hero-title">关于 Tydora Blog</h1>
+      <h1 class="hero-title">关于 LOUHC's BLOG</h1>
       <p class="hero-desc">围绕密码学、系统工程与日常语言学习构建的极简静态数字花园。</p>
     </section>
     <div class="about-card">
@@ -333,8 +333,8 @@ export function renderAboutPage({ searchIndex, basePath, assetVersion, noAuth = 
   </main>`;
 
   return renderShell({
-    title: "关于 · Tydora Blog",
-    description: "关于 Tydora Blog",
+    title: "关于 · LOUHC's BLOG",
+    description: "关于 LOUHC's BLOG",
     activeNav: "about",
     basePath,
     assetVersion,
@@ -432,7 +432,7 @@ export function renderArticlePage({
   </main>`;
 
   return renderShell({
-    title: `${post.title} · Tydora Blog`,
+    title: `${post.title} · LOUHC's BLOG`,
     description: post.excerpt || post.title,
     activeNav: "home",
     basePath,
