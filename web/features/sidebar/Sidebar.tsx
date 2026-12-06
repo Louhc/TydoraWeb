@@ -2225,7 +2225,7 @@ export default function Sidebar({
       </div>
 
       {/* 底部：文章计数 + 环境标识 + 设置入口按钮（对齐桌面端 Tydora 左下角设置） */}
-      <div className="px-3 py-2 pb-safe bg-t-tertiary/35 border-t border-t-border/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
+      <div className="px-3 py-2 pb-safe bg-t-tertiary border-t border-t-border/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="tabular-nums truncate">共 {notes.length} 篇文章</span>
           {IS_DEMO && (

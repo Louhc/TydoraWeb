@@ -500,7 +500,7 @@ export default function RightDrawer({
       </div>
 
       {/* 底部快捷提示条 */}
-      <div className="px-3 py-2 pb-safe bg-t-tertiary/35 border-t border-t-border/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
+      <div className="px-3 py-2 pb-safe bg-t-tertiary border-t border-t-border/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
         <span className="tabular-nums truncate">{wordCount} 字 · {toc.length} 标题</span>
         <kbd
           className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-hover)] cursor-pointer hover:text-[var(--text-primary)] shrink-0"
