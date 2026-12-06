@@ -74,7 +74,11 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [ctxPos, setCtxPos] = useState<{ x: number; y: number } | null>(null);
   const [xhsOpen, setXhsOpen] = useState(false);
-  const [delOpen, setDelOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { kind: "notes"; slugs: string[]; heading: string; description: string }
+    | { kind: "folder"; dirPath: string; heading: string; description: string }
+    | null
+  >(null);
   const [publishing, setPublishing] = useState(false);
   const [composeDir, setComposeDir] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -216,6 +220,49 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
     setAc(null);
   };
 
+  const requestDeleteNotes = useCallback((slugs: string[]) => {
+    const clean = [...new Set(slugs.filter(Boolean))];
+    if (clean.length === 0) return;
+    if (clean.length === 1) {
+      const target = notesRef.current.find((n) => n.slug === clean[0]);
+      const label = target?.title || clean[0];
+      setDeleteTarget({
+        kind: "notes",
+        slugs: clean,
+        heading: "删除文章",
+        description: `确认删除《${label}》？服务器 .tydora 源文件与已发布的静态页面将一并移除。`,
+      });
+    } else {
+      setDeleteTarget({
+        kind: "notes",
+        slugs: clean,
+        heading: `批量删除 ${clean.length} 篇文章`,
+        description: `确认删除选中的 ${clean.length} 篇文章？对应的 .tydora 源文件与已发布静态页面将一并移除。`,
+      });
+    }
+  }, []);
+
+  const requestDeleteFolder = useCallback((dirPath: string, noteCount: number) => {
+    if (!dirPath) return;
+    setDeleteTarget({
+      kind: "folder",
+      dirPath,
+      heading: "删除文件夹",
+      description: `确认删除文件夹「${dirPath}」及其内的 ${noteCount} 篇文章？源文件与已发布静态页面将一并移除。`,
+    });
+  }, []);
+
+  const confirmDelete = useCallback(() => {
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    if (!target) return;
+    if (target.kind === "folder") {
+      void store.deleteFolder(target.dirPath);
+    } else {
+      void store.deleteNotes(target.slugs);
+    }
+  }, [deleteTarget, store.deleteFolder, store.deleteNotes]);
+
   return (
     <div className="dash-shell h-full w-full max-w-full flex overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)] text-sm">
       <Sidebar
@@ -224,6 +271,14 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
         pulling={layout.pulling} pullWidth={layout.pullWidth}
         onStartPull={layout.startPull("left")} onSelectNote={handleSelectNote}
         onCreateNote={handleOpenCreate}
+        onRenameNote={store.renameNote}
+        onRenameFolder={store.renameFolder}
+        onDuplicateNote={store.duplicateNote}
+        onDeleteNotes={requestDeleteNotes}
+        onDeleteFolder={requestDeleteFolder}
+        onPublishNote={store.publishNoteBySlug}
+        onUnpublishNote={store.unpublishNoteBySlug}
+        onToast={toast}
       />
 
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden bg-[var(--bg-primary)] relative">
@@ -240,7 +295,7 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
           onPublish={() => void handlePublish()} onOpenXhs={() => setXhsOpen(true)}
           onExport={() => { downloadTydoraFile(store.activeSlug, store.title, store.md, store.created); toast("已导出 .tydora", "success"); }}
           onCopySource={() => void navigator.clipboard.writeText(store.md).then(() => toast("已复制源码", "info")).catch(() => toast("复制失败", "danger"))}
-          onRequestDelete={() => setDelOpen(true)}
+          onRequestDelete={() => { if (store.activeSlug) requestDeleteNotes([store.activeSlug]); }}
           showLogout={authRequired}
           onLogout={() => void handleLogout()}
         />
@@ -333,7 +388,14 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
       </main>
 
       <RightDrawer open={layout.rightOpen} tab={rightTab} selectedTag={selectedTag} width={layout.rightWidth} pulling={layout.pulling} pullWidth={layout.pullWidth} notes={store.notes} activeSlug={store.activeSlug} currentNote={store.currentNote} title={store.title} md={store.md} readOnly={store.readOnly} onTabChange={setRightTab} onSelectTag={setSelectedTag} onStartPull={layout.startPull("right")} onJumpHeading={handleJumpHeading} onOpenNote={handleSelectNote} onHydrateIndexes={() => void store.hydrateUnindexedNotes()} />
-      <DeleteModal open={delOpen} title={store.title || store.activeSlug} onCancel={() => setDelOpen(false)} onConfirm={() => { setDelOpen(false); void store.deleteActiveNote(); }} />
+      <DeleteModal
+        open={deleteTarget !== null}
+        title={store.title || store.activeSlug}
+        heading={deleteTarget?.heading}
+        description={deleteTarget?.description}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={confirmDelete}
+      />
       <ToastStack toasts={toasts} onDismiss={(id) => setToasts((p) => p.filter((x) => x.id !== id))} />
     </div>
   );

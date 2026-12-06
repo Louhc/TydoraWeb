@@ -123,11 +123,15 @@ export function FindReplaceBar({
 export function DeleteModal({
   open,
   title,
+  heading = "删除文章",
+  description,
   onCancel,
   onConfirm,
 }: {
   open: boolean;
   title: string;
+  heading?: string;
+  description?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -141,9 +145,10 @@ export function DeleteModal({
         className="w-80 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-2xl p-4"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="text-sm font-semibold text-[var(--text-primary)] mb-2">删除文章</div>
+        <div className="text-sm font-semibold text-[var(--text-primary)] mb-2">{heading}</div>
         <div className="text-xs text-[var(--text-secondary)] leading-relaxed mb-4">
-          确认删除《{title}》？服务器 .tydora 源文件与已发布的静态页面将一并移除。
+          {description ??
+            `确认删除《${title}》？服务器 .tydora 源文件与已发布的静态页面将一并移除。`}
         </div>
         <div className="flex justify-end gap-2">
           <button

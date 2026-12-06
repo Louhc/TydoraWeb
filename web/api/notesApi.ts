@@ -80,6 +80,23 @@ export interface PublishResponse {
   bytes?: number;
 }
 
+export interface RenameNoteResponse {
+  ok: boolean;
+  slug: string;
+  title: string;
+  updated?: number;
+}
+
+export interface RenameFolderResponse {
+  ok: boolean;
+  moved: Array<{ from: string; to: string }>;
+}
+
+export interface DeleteFolderResponse {
+  ok: boolean;
+  deleted: string[];
+}
+
 export interface UploadAssetResponse {
   ok: boolean;
   url: string;
@@ -279,8 +296,53 @@ export const notesApi = {
     return requestJson<{ ok: boolean }>("DELETE", encodeNotePath(slug), undefined, { signal });
   },
 
+  renameNote(
+    from: string,
+    to: string,
+    title?: string,
+    signal?: AbortSignal,
+  ): Promise<RenameNoteResponse> {
+    return requestJson<RenameNoteResponse>(
+      "POST",
+      "/api/notes/rename",
+      { from, to, title },
+      { signal },
+    );
+  },
+
+  renameFolder(
+    from: string,
+    to: string,
+    signal?: AbortSignal,
+  ): Promise<RenameFolderResponse> {
+    return requestJson<RenameFolderResponse>(
+      "POST",
+      "/api/folders/rename",
+      { from, to },
+      { signal },
+    );
+  },
+
+  deleteFolder(dir: string, signal?: AbortSignal): Promise<DeleteFolderResponse> {
+    return requestJson<DeleteFolderResponse>(
+      "POST",
+      "/api/folders/delete",
+      { dir },
+      { signal },
+    );
+  },
+
   publishNote(payload: PublishPayload, signal?: AbortSignal): Promise<PublishResponse> {
     return requestJson<PublishResponse>("POST", "/api/publish", payload, { signal });
+  },
+
+  unpublishNote(slug: string, signal?: AbortSignal): Promise<{ ok: boolean }> {
+    return requestJson<{ ok: boolean }>(
+      "POST",
+      "/api/unpublish/" + slug.split("/").map(encodeURIComponent).join("/"),
+      undefined,
+      { signal },
+    );
   },
 
   async uploadAsset(file: File, signal?: AbortSignal): Promise<UploadAssetResponse> {

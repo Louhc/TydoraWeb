@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, CLIENT_BUILD_ID, isReadOnlyNote, notesApi, type NoteSummary } from "../api/notesApi";
 import { useAutoSave } from "./useAutoSave";
+import { remapFolded, remapStarred, removeFolded, removeStarred } from "../utils/treeMarkers";
 import { LinkIndexService } from "@/wikilink/LinkIndexService";
 import { TagIndexService } from "@/tags/TagIndexService";
 
@@ -252,38 +253,250 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
     [flushSave, open, syncServerUpdated],
   );
 
+  const deleteNotes = useCallback(
+    async (slugs: string[]) => {
+      const targets = [...new Set(slugs.filter(Boolean))];
+      if (targets.length === 0) return;
+      for (const s of targets) cancelSave(s);
+
+      const deleted: string[] = [];
+      let lastError: string | null = null;
+      for (const s of targets) {
+        try {
+          await notesApi.deleteNote(s);
+          deleted.push(s);
+          syncServerUpdated(s, undefined);
+          LinkIndexService.removeNote(s);
+          TagIndexService.removeNote(s);
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
+          lastError = (e as Error).message;
+        }
+      }
+
+      if (deleted.length > 0) {
+        removeFolded(deleted);
+        removeStarred(deleted);
+        const deletedSet = new Set(deleted);
+        const remaining = notesRef.current.filter((n) => !deletedSet.has(n.slug));
+        setNotes(remaining);
+        if (deletedSet.has(activeSlugRef.current)) {
+          if (remaining[0]) {
+            await open(remaining[0].slug, { skipFlush: true });
+          } else {
+            setActiveSlug("");
+            setTitle("");
+            setMd("");
+            setCreated(undefined);
+          }
+        }
+        onToastRef.current(
+          deleted.length === 1 ? "已删除文章" : `已删除 ${deleted.length} 篇文章`,
+          "danger",
+        );
+      }
+
+      if (lastError) {
+        onToastRef.current(`删除失败：${lastError}`, "danger");
+      }
+    },
+    [cancelSave, open, syncServerUpdated],
+  );
+
   const deleteActiveNote = useCallback(async () => {
     const target = activeSlugRef.current;
     if (!target) return;
-    cancelSave(target);
-    try {
-      await notesApi.deleteNote(target);
-      syncServerUpdated(target, undefined);
-      LinkIndexService.removeNote(target);
-      TagIndexService.removeNote(target);
-      const remaining = notesRef.current.filter((n) => n.slug !== target);
-      setNotes(remaining);
-      if (remaining[0]) {
-        await open(remaining[0].slug, { skipFlush: true });
-      } else {
-        setActiveSlug("");
-        setTitle("");
-        setMd("");
-        setCreated(undefined);
-      }
-      onToastRef.current("已删除文章", "danger");
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
-      onToastRef.current(`删除失败：${(e as Error).message}`, "danger");
-    }
-  }, [cancelSave, open, syncServerUpdated]);
+    await deleteNotes([target]);
+  }, [deleteNotes]);
 
-  const markPublished = useCallback((slug: string) => {
+  const deleteFolder = useCallback(
+    async (dirPath: string) => {
+      if (!dirPath) return;
+      if (activeSlugRef.current.startsWith(`${dirPath}/`)) {
+        cancelSave(activeSlugRef.current);
+      }
+      try {
+        const res = await notesApi.deleteFolder(dirPath);
+        const deletedSet = new Set(res.deleted);
+        for (const s of res.deleted) {
+          syncServerUpdated(s, undefined);
+          LinkIndexService.removeNote(s);
+          TagIndexService.removeNote(s);
+        }
+        removeFolded([dirPath, ...res.deleted]);
+        removeStarred([dirPath, ...res.deleted]);
+        const remaining = notesRef.current.filter((n) => !deletedSet.has(n.slug));
+        setNotes(remaining);
+        if (deletedSet.has(activeSlugRef.current)) {
+          if (remaining[0]) {
+            await open(remaining[0].slug, { skipFlush: true });
+          } else {
+            setActiveSlug("");
+            setTitle("");
+            setMd("");
+            setCreated(undefined);
+          }
+        }
+        onToastRef.current(`已删除文件夹及 ${res.deleted.length} 篇文章`, "danger");
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
+        onToastRef.current(`删除文件夹失败：${(e as Error).message}`, "danger");
+      }
+    },
+    [cancelSave, open, syncServerUpdated],
+  );
+
+  const renameNote = useCallback(
+    async (fromSlug: string, toSlug: string, newTitle?: string): Promise<boolean> => {
+      if (!fromSlug || !toSlug) return false;
+      const isActive = activeSlugRef.current === fromSlug;
+      if (isActive) {
+        await flushSave();
+      }
+      try {
+        const res = await notesApi.renameNote(fromSlug, toSlug, newTitle);
+        remapFolded(fromSlug, res.slug);
+        remapStarred(fromSlug, res.slug);
+        syncServerUpdated(fromSlug, undefined);
+        syncServerUpdated(res.slug, res.updated);
+        LinkIndexService.removeNote(fromSlug);
+        TagIndexService.removeNote(fromSlug);
+        if (isActive) {
+          LinkIndexService.upsertNote(res.slug, res.title, mdRef.current);
+          TagIndexService.upsertNote(res.slug, res.title, mdRef.current);
+        } else {
+          LinkIndexService.ensureFileByName(res.title || res.slug, res.slug);
+        }
+        const list = await notesApi.listNotes();
+        setNotes(list);
+        if (isActive) {
+          setActiveSlug(res.slug);
+          setTitle(res.title);
+        }
+        onToastRef.current(
+          fromSlug === res.slug ? `已重命名为《${res.title}》` : `已移动至「${res.slug}」`,
+          "success",
+        );
+        return true;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
+        onToastRef.current(`操作失败：${(e as Error).message}`, "danger");
+        return false;
+      }
+    },
+    [flushSave, syncServerUpdated],
+  );
+
+  const renameFolder = useCallback(
+    async (fromDir: string, toDir: string): Promise<boolean> => {
+      if (!fromDir || !toDir || fromDir === toDir) return false;
+      const activeInFolder = activeSlugRef.current.startsWith(`${fromDir}/`);
+      if (activeInFolder) {
+        await flushSave();
+      }
+      try {
+        const res = await notesApi.renameFolder(fromDir, toDir);
+        remapFolded(fromDir, toDir);
+        remapStarred(fromDir, toDir);
+        for (const item of res.moved) {
+          syncServerUpdated(item.from, undefined);
+          LinkIndexService.removeNote(item.from);
+          TagIndexService.removeNote(item.from);
+        }
+        const list = await notesApi.listNotes();
+        setNotes(list);
+        for (const n of list) {
+          LinkIndexService.ensureFileByName(n.title || n.slug, n.slug);
+        }
+        if (activeInFolder) {
+          const nextActive = `${toDir}${activeSlugRef.current.slice(fromDir.length)}`;
+          await open(nextActive, { skipFlush: true });
+        }
+        onToastRef.current(`已更新文件夹「${toDir}」（${res.moved.length} 篇）`, "success");
+        return true;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
+        onToastRef.current(`操作失败：${(e as Error).message}`, "danger");
+        return false;
+      }
+    },
+    [flushSave, open, syncServerUpdated],
+  );
+
+  const duplicateNote = useCallback(
+    async (slug: string) => {
+      if (!slug) return;
+      if (activeSlugRef.current === slug) {
+        await flushSave();
+      }
+      try {
+        const detail = await notesApi.getNote(slug);
+        const existingSet = new Set(notesRef.current.map((n) => n.slug));
+        let copySlug = `${slug} 副本`;
+        let suffix = 1;
+        while (existingSet.has(copySlug)) {
+          suffix++;
+          copySlug = `${slug} 副本 ${suffix}`;
+        }
+        const baseTitle = detail.title || slug.split("/").pop() || slug;
+        const copyTitle = suffix === 1 ? `${baseTitle} 副本` : `${baseTitle} 副本 ${suffix}`;
+        const res = await notesApi.saveNote(copySlug, { title: copyTitle, md: detail.md });
+        syncServerUpdated(copySlug, res.updated);
+        LinkIndexService.upsertNote(copySlug, copyTitle, detail.md);
+        TagIndexService.upsertNote(copySlug, copyTitle, detail.md);
+        const list = await notesApi.listNotes();
+        setNotes(list);
+        await open(copySlug, { skipFlush: true });
+        onToastRef.current(`已创建副本《${copyTitle}》`, "success");
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
+        onToastRef.current(`创建副本失败：${(e as Error).message}`, "danger");
+      }
+    },
+    [flushSave, open, syncServerUpdated],
+  );
+
+  const markPublished = useCallback((slug: string, published = true) => {
     const now = Date.now();
     setNotes((prev) =>
-      prev.map((n) => (n.slug === slug ? { ...n, published: true, updated: now } : n)),
+      prev.map((n) => (n.slug === slug ? { ...n, published, updated: now } : n)),
     );
   }, []);
+
+  const publishNoteBySlug = useCallback(
+    async (slug: string) => {
+      if (!slug) return;
+      if (activeSlugRef.current === slug) {
+        await flushSave();
+      }
+      try {
+        await notesApi.publishNote({ slug });
+        markPublished(slug, true);
+        const target = notesRef.current.find((n) => n.slug === slug);
+        onToastRef.current(`《${target?.title || slug}》已发布`, "success");
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
+        onToastRef.current(`发布失败：${(e as Error).message}`, "danger");
+      }
+    },
+    [flushSave, markPublished],
+  );
+
+  const unpublishNoteBySlug = useCallback(
+    async (slug: string) => {
+      if (!slug) return;
+      try {
+        await notesApi.unpublishNote(slug);
+        markPublished(slug, false);
+        const target = notesRef.current.find((n) => n.slug === slug);
+        onToastRef.current(`《${target?.title || slug}》已取消发布`, "info");
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
+        onToastRef.current(`取消发布失败：${(e as Error).message}`, "danger");
+      }
+    },
+    [markPublished],
+  );
 
   const hydrateUnindexedNotes = useCallback(async () => {
     if (hydratingRef.current) return;
@@ -333,7 +546,14 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
     flushSave,
     createNote,
     deleteActiveNote,
+    deleteNotes,
+    deleteFolder,
+    renameNote,
+    renameFolder,
+    duplicateNote,
     markPublished,
+    publishNoteBySlug,
+    unpublishNoteBySlug,
     hydrateUnindexedNotes,
   };
 }

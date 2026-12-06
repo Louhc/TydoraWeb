@@ -1,0 +1,244 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Folder, FolderPlus, Home, X } from "lucide-react";
+import { isValidSlug } from "@shared/tydora-format";
+
+interface FolderPickerModalProps {
+  open: boolean;
+  sourcePath: string;
+  sourceLabel: string;
+  isDirectory: boolean;
+  existingDirs: string[];
+  onConfirm: (targetDir: string) => void;
+  onCancel: () => void;
+}
+
+function normalizeDir(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/\/+/g, "/")
+    .replace(/^\/+|\/+$/g, "");
+}
+
+function parentDirOf(path: string): string {
+  const idx = path.lastIndexOf("/");
+  return idx > 0 ? path.slice(0, idx) : "";
+}
+
+/**
+ * 移动到文件夹选择器（对齐桌面端 Tydora `FolderPicker`）：
+ * - 支持选择根目录或任意已有文件夹；
+ * - 支持直接输入新目录路径（如 `技术/笔记`），提交时自动创建对应目录层级；
+ * - 移动目录时自动过滤自身及其子目录，防止非法自包含移动。
+ */
+export default function FolderPickerModal({
+  open,
+  sourcePath,
+  sourceLabel,
+  isDirectory,
+  existingDirs,
+  onConfirm,
+  onCancel,
+}: FolderPickerModalProps) {
+  const currentParent = useMemo(() => parentDirOf(sourcePath), [sourcePath]);
+  const [selectedDir, setSelectedDir] = useState(currentParent);
+  const [customInput, setCustomInput] = useState("");
+  const [creatingCustom, setCreatingCustom] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setSelectedDir(currentParent);
+    setCustomInput("");
+    setCreatingCustom(false);
+  }, [open, currentParent, sourcePath]);
+
+  useEffect(() => {
+    if (creatingCustom) inputRef.current?.focus();
+  }, [creatingCustom]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onCancel]);
+
+  const selectableDirs = useMemo(() => {
+    return existingDirs.filter((d) => {
+      if (!isDirectory) return true;
+      return d !== sourcePath && !d.startsWith(`${sourcePath}/`);
+    });
+  }, [existingDirs, isDirectory, sourcePath]);
+
+  if (!open) return null;
+
+  const effectiveTarget = creatingCustom ? normalizeDir(customInput) : selectedDir;
+  const isSelfOrChild =
+    isDirectory &&
+    effectiveTarget !== "" &&
+    (effectiveTarget === sourcePath || effectiveTarget.startsWith(`${sourcePath}/`));
+  const isUnchanged = effectiveTarget === currentParent;
+  const isInvalid =
+    (effectiveTarget !== "" && !isValidSlug(effectiveTarget)) || isSelfOrChild;
+  const leafName = sourcePath.split("/").pop() || sourcePath;
+  const previewPath = effectiveTarget ? `${effectiveTarget}/${leafName}` : leafName;
+  const canConfirm = !isUnchanged && !isInvalid && (!creatingCustom || customInput.trim() !== "");
+
+  const handleSubmit = () => {
+    if (!canConfirm) return;
+    onConfirm(effectiveTarget);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
+      onClick={onCancel}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="移动到文件夹"
+        className="w-96 max-w-full rounded-xl bg-[var(--bg-surface)] border border-[var(--border)]/70 shadow-2xl overflow-hidden flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-4 py-3 border-b border-[var(--border)]/45 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-[var(--text-primary)]">
+              移动{isDirectory ? "文件夹" : "文章"}
+            </div>
+            <div className="text-[11px] text-[var(--text-tertiary)] truncate mt-0.5">
+              {sourceLabel}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-3 max-h-64 overflow-y-auto space-y-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              setCreatingCustom(false);
+              setSelectedDir("");
+            }}
+            className={`w-full text-left px-2.5 py-1.5 rounded-md text-xs flex items-center gap-2 transition-colors cursor-pointer ${
+              !creatingCustom && selectedDir === ""
+                ? "bg-[var(--accent)]/18 text-[var(--text-primary)] font-medium"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <Home className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
+            <span className="flex-1 truncate">根目录</span>
+            {currentParent === "" && (
+              <span className="text-[10px] text-[var(--text-tertiary)]">当前</span>
+            )}
+            {!creatingCustom && selectedDir === "" && (
+              <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+            )}
+          </button>
+
+          {selectableDirs.map((dir) => {
+            const active = !creatingCustom && selectedDir === dir;
+            const depth = dir.split("/").length - 1;
+            return (
+              <button
+                key={dir}
+                type="button"
+                onClick={() => {
+                  setCreatingCustom(false);
+                  setSelectedDir(dir);
+                }}
+                style={{ paddingLeft: `${10 + depth * 12}px` }}
+                className={`w-full text-left pr-2.5 py-1.5 rounded-md text-xs flex items-center gap-2 transition-colors cursor-pointer ${
+                  active
+                    ? "bg-[var(--accent)]/18 text-[var(--text-primary)] font-medium"
+                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-85" />
+                <span className="flex-1 truncate">{dir}</span>
+                {currentParent === dir && (
+                  <span className="text-[10px] text-[var(--text-tertiary)]">当前</span>
+                )}
+                {active && <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />}
+              </button>
+            );
+          })}
+
+          <div className="pt-2 mt-2 border-t border-[var(--border)]/35">
+            {creatingCustom ? (
+              <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-[var(--bg-primary)] border border-[var(--accent)]/60">
+                <FolderPlus className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                <input
+                  ref={inputRef}
+                  value={customInput}
+                  onChange={(e) => setCustomInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return;
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleSubmit();
+                    }
+                  }}
+                  placeholder="输入新目录，如 技术/笔记"
+                  className="flex-1 min-w-0 bg-transparent border-0 outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setCreatingCustom(true)}
+                className="w-full text-left px-2.5 py-1.5 rounded-md text-xs flex items-center gap-2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+              >
+                <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+                <span>移动到新建目录...</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="px-4 py-3 border-t border-[var(--border)]/45 bg-[var(--bg-secondary)]/55 space-y-2.5">
+          <div className="text-[11px] truncate">
+            {isSelfOrChild ? (
+              <span className="text-[var(--danger)]">不能移动到自身或其子目录下</span>
+            ) : isInvalid ? (
+              <span className="text-[var(--danger)]">目标目录路径不合法</span>
+            ) : (
+              <span className="text-[var(--text-tertiary)]">
+                目标路径：<span className="font-mono text-[var(--text-secondary)]">{previewPath}</span>
+              </span>
+            )}
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="px-3 py-1.5 rounded-md text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={!canConfirm}
+              className="px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[var(--accent)] text-[var(--bg-secondary)] hover:opacity-90 cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+            >
+              确认移动
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

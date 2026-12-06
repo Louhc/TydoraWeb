@@ -3,7 +3,7 @@
  */
 import crypto from "node:crypto";
 import path from "node:path";
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import {
   TYDORA_EXT,
   createTydoraDocument,
@@ -184,6 +184,19 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
     return { conflict: false, doc };
   }
 
+  async function pruneEmptyParentDirs(filePath) {
+    const rootResolved = path.resolve(vaultDir);
+    let cur = path.dirname(path.resolve(filePath));
+    while (cur !== rootResolved && cur.startsWith(rootResolved + path.sep)) {
+      try {
+        await rmdir(cur);
+      } catch {
+        break;
+      }
+      cur = path.dirname(cur);
+    }
+  }
+
   async function removeDoc(slug) {
     if (!isValidSlug(slug)) throw new Error("bad slug");
     const targetPath = docPathOf(slug);
@@ -192,6 +205,48 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
       await saveHistorySnapshot(slug, existingRaw, "deleted");
     }
     await unlink(targetPath).catch(() => {});
+    await pruneEmptyParentDirs(targetPath);
+  }
+
+  async function renameDoc(fromSlug, toSlug, { title } = {}) {
+    if (!isValidSlug(fromSlug) || !isValidSlug(toSlug)) throw new Error("bad slug");
+    const fromPath = docPathOf(fromSlug);
+    const toPath = docPathOf(toSlug);
+    const existingRaw = await readFile(fromPath, "utf8");
+    const existingDoc = parseTydoraDocument(existingRaw);
+
+    await saveHistorySnapshot(fromSlug, existingRaw, "renamed");
+
+    const nextTitle =
+      typeof title === "string" && title.trim() ? title.trim() : existingDoc.title || toSlug;
+    const now = Date.now();
+    const nextUpdated = now <= existingDoc.updated ? existingDoc.updated + 1 : now;
+
+    const doc = createTydoraDocument({
+      title: nextTitle,
+      body: existingDoc.body,
+      created: existingDoc.created || undefined,
+      updated: nextUpdated,
+    });
+    await writeAtomic(toPath, serializeTydoraDocument(doc));
+
+    if (fromSlug !== toSlug) {
+      await unlink(fromPath).catch(() => {});
+      await pruneEmptyParentDirs(fromPath);
+      if (meta[fromSlug]) {
+        meta[toSlug] = { ...meta[fromSlug] };
+        delete meta[fromSlug];
+        await saveMeta();
+      }
+    }
+    return { doc };
+  }
+
+  async function listSlugsByPrefix(dirPrefix) {
+    if (!isValidSlug(dirPrefix)) return [];
+    const slugs = await walkSlugs();
+    const prefix = `${dirPrefix}/`;
+    return slugs.filter((s) => s.startsWith(prefix));
   }
 
   async function walkSlugs(dir = vaultDir, base = "", out = []) {
@@ -280,7 +335,9 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
     readDoc,
     docExists,
     writeDoc,
+    renameDoc,
     removeDoc,
+    listSlugsByPrefix,
     listNotes,
     saveImageAsset,
     readImageAsset,

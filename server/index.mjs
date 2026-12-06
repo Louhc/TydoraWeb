@@ -334,6 +334,147 @@ export async function startBlogServer() {
           return sendJson(res, 200, { ok: true, updated: writeRes.doc.updated });
         }
 
+        // 重命名/移动单篇笔记 POST /api/notes/rename
+        if (req.method === "POST" && seg[0] === "notes" && seg[1] === "rename" && seg.length === 2) {
+          const stale = checkClientBuildVersion(req);
+          if (stale) return sendJson(res, stale.status, stale.payload);
+
+          const body = JSON.parse(await readUtf8Body(req));
+          const from = String(body.from || "").trim();
+          const to = String(body.to || "").trim();
+          const nextTitle = typeof body.title === "string" ? body.title : undefined;
+          if (!isValidSlug(from) || !isValidSlug(to)) {
+            return sendJson(res, 400, { error: "bad slug", message: "路径不合法" });
+          }
+          if (!(await vault.docExists(from))) {
+            return sendJson(res, 404, { error: "not found", message: "原文章不存在" });
+          }
+          if (from !== to && (await vault.docExists(to))) {
+            return sendJson(res, 409, {
+              error: "already_exists",
+              message: `目标位置已存在同名文章：${to}`,
+            });
+          }
+
+          const deniedFrom = auth.checkMutationPermission(req, from, vault.getMetaEntry(from), true);
+          if (deniedFrom) return sendJson(res, deniedFrom.status, { error: deniedFrom.error });
+          const deniedTo = auth.checkMutationPermission(req, to, vault.getMetaEntry(to), false);
+          if (deniedTo) return sendJson(res, deniedTo.status, { error: deniedTo.error });
+
+          const wasPublished = Boolean(vault.getMetaEntry(from)?.published);
+          const { doc } = await vault.renameDoc(from, to, { title: nextTitle });
+
+          if (wasPublished) {
+            if (from !== to) {
+              await ssg.unlinkPostStaticFiles([from]);
+            }
+            await ssg.publishPost(to);
+          }
+
+          return sendJson(res, 200, {
+            ok: true,
+            slug: to,
+            title: doc.title,
+            updated: doc.updated,
+          });
+        }
+
+        // 重命名/移动文件夹 POST /api/folders/rename
+        if (req.method === "POST" && seg[0] === "folders" && seg[1] === "rename" && seg.length === 2) {
+          const stale = checkClientBuildVersion(req);
+          if (stale) return sendJson(res, stale.status, stale.payload);
+
+          const body = JSON.parse(await readUtf8Body(req));
+          const from = String(body.from || "").trim();
+          const to = String(body.to || "").trim();
+          if (!isValidSlug(from) || !isValidSlug(to)) {
+            return sendJson(res, 400, { error: "bad folder", message: "目录路径不合法" });
+          }
+          if (from === to) {
+            return sendJson(res, 200, { ok: true, moved: [] });
+          }
+          if (to.startsWith(`${from}/`)) {
+            return sendJson(res, 400, { error: "invalid_move", message: "不能将文件夹移动到自身子目录下" });
+          }
+
+          const slugs = await vault.listSlugsByPrefix(from);
+          if (slugs.length === 0) {
+            return sendJson(res, 404, { error: "not found", message: "原文件夹不存在或为空" });
+          }
+
+          const movingSet = new Set(slugs);
+          const plan = [];
+          for (const oldSlug of slugs) {
+            const newSlug = `${to}${oldSlug.slice(from.length)}`;
+            if (!isValidSlug(newSlug)) {
+              return sendJson(res, 400, { error: "bad slug", message: `目标路径不合法：${newSlug}` });
+            }
+            if (!movingSet.has(newSlug) && (await vault.docExists(newSlug))) {
+              return sendJson(res, 409, {
+                error: "already_exists",
+                message: `目标位置已存在同名文章：${newSlug}`,
+              });
+            }
+            const deniedFrom = auth.checkMutationPermission(req, oldSlug, vault.getMetaEntry(oldSlug), true);
+            if (deniedFrom) return sendJson(res, deniedFrom.status, { error: deniedFrom.error });
+            const deniedTo = auth.checkMutationPermission(req, newSlug, vault.getMetaEntry(newSlug), false);
+            if (deniedTo) return sendJson(res, deniedTo.status, { error: deniedTo.error });
+            plan.push({ from: oldSlug, to: newSlug });
+          }
+
+          const publishedOldSlugs = [];
+          for (const item of plan) {
+            if (vault.getMetaEntry(item.from)?.published) {
+              publishedOldSlugs.push(item.from);
+            }
+            await vault.renameDoc(item.from, item.to);
+          }
+
+          if (publishedOldSlugs.length > 0) {
+            await ssg.unlinkPostStaticFiles(publishedOldSlugs);
+            await ssg.rebuildAll();
+          }
+
+          return sendJson(res, 200, { ok: true, moved: plan });
+        }
+
+        // 删除文件夹及其内全部笔记 POST /api/folders/delete
+        if (req.method === "POST" && seg[0] === "folders" && seg[1] === "delete" && seg.length === 2) {
+          const stale = checkClientBuildVersion(req);
+          if (stale) return sendJson(res, stale.status, stale.payload);
+
+          const body = JSON.parse(await readUtf8Body(req));
+          const dir = String(body.dir || "").trim();
+          if (!isValidSlug(dir)) {
+            return sendJson(res, 400, { error: "bad folder", message: "目录路径不合法" });
+          }
+
+          const slugs = await vault.listSlugsByPrefix(dir);
+          if (slugs.length === 0) {
+            return sendJson(res, 404, { error: "not found", message: "文件夹不存在或为空" });
+          }
+
+          // 预检所有文章权限，避免部分删除
+          for (const slug of slugs) {
+            const denied = auth.checkMutationPermission(req, slug, vault.getMetaEntry(slug), true);
+            if (denied) return sendJson(res, denied.status, { error: denied.error });
+          }
+
+          const publishedSlugs = [];
+          for (const slug of slugs) {
+            if (vault.getMetaEntry(slug)?.published) publishedSlugs.push(slug);
+            await vault.removeDoc(slug);
+            await vault.deleteMetaEntry(slug);
+          }
+
+          if (publishedSlugs.length > 0) {
+            await ssg.unlinkPostStaticFiles(publishedSlugs);
+            await ssg.rebuildAll();
+          }
+
+          return sendJson(res, 200, { ok: true, deleted: slugs });
+        }
+
         // 删除笔记 DELETE /api/notes/:slug
         if (req.method === "DELETE" && seg[0] === "notes" && seg.length >= 2) {
           const stale = checkClientBuildVersion(req);

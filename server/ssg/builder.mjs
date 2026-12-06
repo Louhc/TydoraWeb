@@ -194,10 +194,18 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
     return { rebuilt, skipped, assetVersion };
   }
 
+  /** 批量清理多篇静态页面（供文件夹重命名/删除使用，调用方再统一重建索引） */
+  async function unlinkPostStaticFiles(slugs) {
+    await Promise.all(
+      slugs.map((slug) => unlink(path.join(staticDir, `${slug}.html`)).catch(() => {})),
+    );
+  }
+
   return {
     ensureAssets,
     publishPost,
     removePostStatic,
+    unlinkPostStaticFiles,
     rebuildAll,
   };
 }
