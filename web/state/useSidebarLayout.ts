@@ -6,6 +6,12 @@ export const SIDE_MIN_W = 190;
 export const SIDE_MAX_W = 480;
 const SIDE_COLLAPSE_W = 120;
 const SIDE_DRAG_PX = 10;
+const MOBILE_BREAKPOINT = 768;
+
+function checkIsMobile(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.innerWidth < MOBILE_BREAKPOINT;
+}
 
 interface SideConfig {
   lo: boolean;
@@ -15,7 +21,7 @@ interface SideConfig {
 }
 
 function loadSideConfig(): SideConfig {
-  // 默认：左侧栏 ~240px 展开，右侧抽屉默认收起
+  // 默认：桌面左侧栏 ~240px 展开，右侧抽屉默认收起
   const def: SideConfig = { lo: true, ro: false, lw: 240, rw: 280 };
   try {
     const p = JSON.parse(localStorage.getItem(SIDE_KEY) || "{}");
@@ -39,13 +45,14 @@ export interface PullState {
 
 /**
  * 三栏工作台布局状态：
- * - 左栏默认 ~240px 可拖拽调宽、`Cmd/Ctrl + \` 折叠/展开；
- * - 右侧抽屉默认收起，支持拖拽调宽与点击收放。
+ * - 桌面端：左栏默认 ~240px 可拖拽调宽、`Cmd/Ctrl + \` 折叠/展开；右抽屉默认收起，支持拖拽调宽；
+ * - 移动端（< 768px）：两侧抽屉默认收起、互不共存、以浮层滑出，避免挤压正文编辑区，且不覆盖桌面端持久化布局。
  */
 export function useSidebarLayout() {
+  const [isMobile, setIsMobile] = useState<boolean>(checkIsMobile);
   const [initial] = useState(loadSideConfig);
-  const [leftOpen, setLeftOpen] = useState(initial.lo);
-  const [rightOpen, setRightOpen] = useState(initial.ro);
+  const [leftOpen, setLeftOpenRaw] = useState(() => (checkIsMobile() ? false : initial.lo));
+  const [rightOpen, setRightOpenRaw] = useState(() => (checkIsMobile() ? false : initial.ro));
   const [leftWidth, setLeftWidth] = useState(initial.lw);
   const [rightWidth, setRightWidth] = useState(initial.rw);
 
@@ -55,7 +62,28 @@ export function useSidebarLayout() {
   const pullMovedRef = useRef(false);
   const pullExpandedRef = useRef(false);
 
+  // 监听视口宽度变化（桌面 ↔ 移动端切换）
   useEffect(() => {
+    const mq = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`);
+    const onChange = (e: MediaQueryListEvent) => {
+      setIsMobile(e.matches);
+      if (e.matches) {
+        setLeftOpenRaw(false);
+        setRightOpenRaw(false);
+      } else {
+        const cfg = loadSideConfig();
+        setLeftOpenRaw(cfg.lo);
+        setRightOpenRaw(cfg.ro);
+      }
+    };
+    setIsMobile(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  // 仅在桌面端持久化布局，避免手机访问覆盖桌面折叠偏好
+  useEffect(() => {
+    if (isMobile) return;
     try {
       localStorage.setItem(
         SIDE_KEY,
@@ -64,7 +92,34 @@ export function useSidebarLayout() {
     } catch {
       /* ignore */
     }
-  }, [leftOpen, rightOpen, leftWidth, rightWidth]);
+  }, [isMobile, leftOpen, rightOpen, leftWidth, rightWidth]);
+
+  const setLeftOpen = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      setLeftOpenRaw((prev) => {
+        const resolved = typeof next === "function" ? next(prev) : next;
+        if (isMobile && resolved) setRightOpenRaw(false);
+        return resolved;
+      });
+    },
+    [isMobile],
+  );
+
+  const setRightOpen = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      setRightOpenRaw((prev) => {
+        const resolved = typeof next === "function" ? next(prev) : next;
+        if (isMobile && resolved) setLeftOpenRaw(false);
+        return resolved;
+      });
+    },
+    [isMobile],
+  );
+
+  const closeAll = useCallback(() => {
+    setLeftOpenRaw(false);
+    setRightOpenRaw(false);
+  }, []);
 
   // 绑定 Cmd/Ctrl + \ 折叠/展开左侧边栏
   useEffect(() => {
@@ -76,10 +131,11 @@ export function useSidebarLayout() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [setLeftOpen]);
 
   const startPull = useCallback(
     (side: "left" | "right") => (e: React.MouseEvent) => {
+      if (isMobile) return;
       e.preventDefault();
       const wasCollapsed = side === "left" ? !leftOpen : !rightOpen;
       const startWidth = wasCollapsed ? 0 : side === "left" ? leftWidth : rightWidth;
@@ -89,7 +145,7 @@ export function useSidebarLayout() {
       setPullWidth(startWidth);
       setPulling({ side, startX: e.clientX, startWidth, wasCollapsed });
     },
-    [leftOpen, rightOpen, leftWidth, rightWidth],
+    [isMobile, leftOpen, rightOpen, leftWidth, rightWidth],
   );
 
   useEffect(() => {
@@ -101,8 +157,8 @@ export function useSidebarLayout() {
       const live = Math.max(0, Math.min(SIDE_MAX_W, pulling.startWidth + outward));
       if (pulling.wasCollapsed && !pullExpandedRef.current && pullMovedRef.current) {
         pullExpandedRef.current = true;
-        if (pulling.side === "left") setLeftOpen(true);
-        else setRightOpen(true);
+        if (pulling.side === "left") setLeftOpenRaw(true);
+        else setRightOpenRaw(true);
       }
       pullWidthRef.current = live;
       setPullWidth(live);
@@ -115,19 +171,19 @@ export function useSidebarLayout() {
       setPulling(null);
       if (!moved) {
         if (wasCollapsed) {
-          if (side === "left") setLeftOpen(true);
-          else setRightOpen(true);
+          if (side === "left") setLeftOpenRaw(true);
+          else setRightOpenRaw(true);
         } else if (side === "left") {
-          setLeftOpen(false);
+          setLeftOpenRaw(false);
         } else {
-          setRightOpen(false);
+          setRightOpenRaw(false);
         }
         return;
       }
       if (!expanded) return;
       if (live < SIDE_COLLAPSE_W) {
-        if (side === "left") setLeftOpen(false);
-        else setRightOpen(false);
+        if (side === "left") setLeftOpenRaw(false);
+        else setRightOpenRaw(false);
       } else {
         const w = Math.max(SIDE_MIN_W, Math.min(SIDE_MAX_W, live));
         if (side === "left") setLeftWidth(w);
@@ -142,14 +198,16 @@ export function useSidebarLayout() {
     };
   }, [pulling]);
 
-  const toggleLeft = useCallback(() => setLeftOpen((p) => !p), []);
-  const toggleRight = useCallback(() => setRightOpen((p) => !p), []);
+  const toggleLeft = useCallback(() => setLeftOpen((p) => !p), [setLeftOpen]);
+  const toggleRight = useCallback(() => setRightOpen((p) => !p), [setRightOpen]);
 
   return {
+    isMobile,
     leftOpen,
     rightOpen,
     setLeftOpen,
     setRightOpen,
+    closeAll,
     toggleLeft,
     toggleRight,
     leftWidth,

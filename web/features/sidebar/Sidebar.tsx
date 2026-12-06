@@ -7,7 +7,6 @@ import {
   ChevronsUpDown,
   Copy,
   Crosshair,
-  EyeOff,
   FilePlus2,
   FileText,
   Folder,
@@ -25,6 +24,7 @@ import {
   Search,
   Star,
   Trash2,
+  X,
 } from "lucide-react";
 import { BLOG_FRONTEND_URL, IS_DEMO, isReadOnlyNote, type NoteSummary } from "../../api/notesApi";
 import { SIDE_MIN_W, type PullState } from "../../state/useSidebarLayout";
@@ -200,10 +200,12 @@ interface SidebarProps {
   activeSlug: string;
   creating?: boolean;
   open: boolean;
+  isMobile?: boolean;
   width: number;
   pulling: PullState | null;
   pullWidth: number;
   onStartPull: (e: React.MouseEvent) => void;
+  onCloseMobile?: () => void;
   onSelectNote: (slug: string) => void;
   onCreateNote: (initialDir?: string) => void;
   onCreateFolder: (dirPath: string) => Promise<boolean>;
@@ -223,10 +225,12 @@ export default function Sidebar({
   activeSlug,
   creating = false,
   open,
+  isMobile = false,
   width,
   pulling,
   pullWidth,
   onStartPull,
+  onCloseMobile,
   onSelectNote,
   onCreateNote,
   onCreateFolder,
@@ -1486,17 +1490,24 @@ export default function Sidebar({
     return { visibleRoot: vis, foldedRoot: fld };
   }, [tree, foldedPaths]);
 
-  const isResizing = pulling?.side === "left";
+  const isResizing = !isMobile && pulling?.side === "left";
   const computedWidth = open ? (isResizing ? pullWidth : width) : 0;
 
   return (
     <aside
-      style={{ width: computedWidth }}
-      className={`side-left relative shrink-0 bg-[var(--bg-secondary)] flex flex-col transition-all duration-200 ease-out overflow-hidden ${
-        open ? "opacity-100" : "opacity-0 pointer-events-none"
-      }${isResizing ? " resizing" : ""}${open && isResizing && pullWidth < SIDE_MIN_W ? " pushing-in" : ""}`}
+      style={isMobile ? undefined : { width: computedWidth }}
+      aria-hidden={isMobile && !open ? true : undefined}
+      className={
+        isMobile
+          ? `side-left side-mobile fixed inset-y-0 left-0 z-40 w-[min(84vw,320px)] bg-[var(--bg-secondary)] border-r border-[var(--border)]/60 shadow-2xl flex flex-col transition-transform duration-200 ease-out overflow-hidden ${
+              open ? "translate-x-0" : "-translate-x-full pointer-events-none"
+            }`
+          : `side-left relative shrink-0 bg-[var(--bg-secondary)] flex flex-col transition-all duration-200 ease-out overflow-hidden ${
+              open ? "opacity-100" : "opacity-0 pointer-events-none"
+            }${isResizing ? " resizing" : ""}${open && isResizing && pullWidth < SIDE_MIN_W ? " pushing-in" : ""}`
+      }
     >
-      {open && (
+      {!isMobile && open && (
         <div
           className="side-handle left"
           title="拖动调宽 · 单击收起"
@@ -1504,7 +1515,7 @@ export default function Sidebar({
         />
       )}
 
-      {/* 顶部搜索框 + 新建按钮 */}
+      {/* 顶部搜索框 + 新建按钮（移动端附带关闭按钮） */}
       <div className="px-3 pt-3 pb-2 space-y-2 shrink-0">
         <div className="flex items-center gap-1.5">
           <div className="relative flex-1 min-w-0">
@@ -1529,6 +1540,16 @@ export default function Sidebar({
             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             <span>新建</span>
           </button>
+          {isMobile && onCloseMobile && (
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="关闭侧栏"
+              className="shrink-0 h-[30px] w-[30px] rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* 状态筛选 */}
@@ -1571,21 +1592,6 @@ export default function Sidebar({
               >
                 <FolderPlus className="w-3.5 h-3.5" />
               </button>
-              {activeFoldedCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearAllFolded();
-                    setExpandedFoldedDirs(new Set());
-                    onToast("已取消全部折叠", "info");
-                  }}
-                  title="取消全部折叠"
-                  aria-label="取消全部折叠"
-                  className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-                >
-                  <EyeOff className="w-3.5 h-3.5" />
-                </button>
-              )}
               <button
                 type="button"
                 onClick={handleRevealActive}
@@ -1713,15 +1719,17 @@ export default function Sidebar({
       </div>
 
       {/* 底部：文章计数 + 环境/快捷键 */}
-      <div className="px-3 py-2 bg-[var(--bg-tertiary)]/35 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
+      <div className="px-3 py-2 pb-safe bg-[var(--bg-tertiary)]/35 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
         <span className="tabular-nums truncate">共 {notes.length} 篇文章</span>
         <div className="flex items-center gap-1.5 text-[10px] shrink-0">
           {IS_DEMO && (
             <span className="font-mono font-semibold text-[var(--accent)]">DEMO</span>
           )}
-          <kbd className="font-mono px-1.5 py-0.5 rounded bg-[var(--bg-hover)]" title="折叠侧边栏">
-            ⌘\
-          </kbd>
+          {!isMobile && (
+            <kbd className="font-mono px-1.5 py-0.5 rounded bg-[var(--bg-hover)]" title="折叠侧边栏">
+              ⌘\
+            </kbd>
+          )}
         </div>
       </div>
 

@@ -231,21 +231,24 @@ function collapseLiterals(view: any, range?: { from: number; to: number }, force
   const scanTo = range ? Math.min(size, range.to + 1) : size;
 
   const hits: Array<{ from: number; to: number; text: string }> = [];
+  let kept = 0;
   state.doc.nodesBetween(scanFrom, scanTo, (node: any, pos: number) => {
     if (node.type !== linkSource) return true;
-    const inside = sel.from >= pos && sel.to <= pos + node.nodeSize;
+    // 节点内部文本区间为 [pos + 1, pos + node.nodeSize - 1]；
+    // 光标停留在节点内部（含首尾字符处）保持展开，一旦移出到父段落（pos 或 pos + node.nodeSize 及之外）立即收起。
+    const inside = sel.from >= pos + 1 && sel.to <= pos + node.nodeSize - 1;
     if (force || !inside) hits.push({ from: pos, to: pos + node.nodeSize, text: node.textContent });
+    else kept++;
     return false;
   });
 
   if (!hits.length) {
-    if (!range) hasLiteral = false;
+    if (!range) hasLiteral = kept > 0;
     return;
   }
 
   const linkMark = state.schema.marks.link;
   const tr = state.tr;
-  let kept = 0;
   for (let i = hits.length - 1; i >= 0; i--) {
     const h = hits[i];
     /**
@@ -341,45 +344,11 @@ export const LinkSource = Node.create({
               const me = event as MouseEvent;
               composingHere = false;
               if (me.button !== 0 || me.ctrlKey || me.metaKey || me.altKey) return false;
-              /**
-               * 点击**已展开**的字面量 → 收起成链接 ✓（用户要求：再点一次收起来 ✓）。
-               *
-               * 展开态渲染成 `<span data-link-source>` ✓（不是 `<a>` ✗），所以要在
-               * 上面那条"点链接展开"的逻辑**之前**处理 ✓。
-               */
+              // 点击已展开的字面量：不再收起，交由 ProseMirror 把光标移到目标点击位置；
+              // 仅当光标离开超链接字面量范围时，由 view.update 中的 collapseLiterals 自动收起。
               const literalEl = (me.target as HTMLElement | null)?.closest?.("[data-link-source]") as HTMLElement | null;
               if (literalEl) {
-                let litPos = -1;
-                try {
-                  litPos = view.posAtDOM(literalEl, 0);
-                } catch {
-                  litPos = -1;
-                }
-                if (litPos >= 0) {
-                  /**
-                   * ⚠️ `posAtDOM` 返回的是字面量**内部**的位置 ✓，`doc.nodeAt()` 会拿到里面的
-                   * 文本节点 ✗（不是 `linkSource` ✗）→ 早期判断永远不成立 ✓ → 点了没反应 ✗（实测 ✓）。
-                   * 正确做法：解析出 `$pos` 后**逐层向上**找 `linkSource` 祖先 ✓。
-                   */
-                  const $pos = view.state.doc.resolve(litPos);
-                  let litDepth = -1;
-                  for (let d = $pos.depth; d > 0; d--) {
-                    if ($pos.node(d).type.name === "linkSource") {
-                      litDepth = d;
-                      break;
-                    }
-                  }
-                  if (litDepth > 0) {
-                    const from = $pos.before(litDepth);
-                    const to = $pos.after(litDepth);
-                    // 光标先落到字面量之后 ✓，再强制收起 ✓（收起后位置由 ProseMirror 映射 ✓）
-                    const tr = view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(to)));
-                    view.dispatch(tr);
-                    collapseLiterals(view, { from, to }, true);
-                    me.preventDefault();
-                    return true;
-                  }
-                }
+                return false;
               }
 
               const anchor = (me.target as HTMLElement | null)?.closest?.("a") as HTMLAnchorElement | null;

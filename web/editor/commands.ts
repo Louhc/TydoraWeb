@@ -23,6 +23,18 @@ import { notesApi } from "../api/notesApi";
 
 export type EditorMode = "wysiwym" | "source";
 
+/** 切换即时/源码模式时用于对齐光标与视口位置的锚点快照 */
+export interface ModeSyncAnchor {
+  /** 光标对应的 Markdown 源码字符偏移 */
+  mdCursor: number;
+  /** 视口顶部可见文本对应的 Markdown 源码字符偏移 */
+  mdTop: number;
+  /** 光标若在当前视口内，距滚动容器顶部的像素偏移；否则为 null */
+  cursorViewportY: number | null;
+  /** 兜底相对滚动比例 (0..1) */
+  scrollRatio: number;
+}
+
 export interface CommandContext {
   mode: EditorMode;
   getEditor: () => Editor | null;
@@ -244,22 +256,12 @@ export function runInsertRuby(ctx: CommandContext): void {
   suppressRubyAutoExpandOnce();
 }
 
-export function runInsertMath(ctx: CommandContext, block: boolean): void {
-  const latex = window.prompt(
-    block ? "LaTeX（块级公式）" : "LaTeX（行内公式）",
-    block ? "E = mc^2" : "x^2 + y^2 = z^2",
+export function runInsertMath(_ctx: CommandContext, block: boolean): void {
+  window.dispatchEvent(
+    new CustomEvent("math-dialog-open", {
+      detail: { latex: "", block },
+    }),
   );
-  if (!latex) return;
-  if (ctx.mode === "source") {
-    ctx.getSource()?.insert(block ? `$$\n${latex}\n$$` : `$${latex}$`);
-    return;
-  }
-  const ed = ctx.getEditor();
-  if (!ed || ed.isDestroyed) return;
-  ed.chain()
-    .focus()
-    .insertContent({ type: block ? "blockMath" : "inlineMath", attrs: { latex } })
-    .run();
 }
 
 export function runInsertLink(ctx: CommandContext): void {

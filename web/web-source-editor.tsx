@@ -22,6 +22,7 @@ import {
 } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import { tydoraMarkdownLanguage } from "@/Editor/markdown-language";
+import type { ModeSyncAnchor } from "./editor/commands";
 
 const externalSync = Annotation.define<boolean>();
 
@@ -88,6 +89,8 @@ export interface WebSourceHandle {
   getScrollTop: () => number;
   setScrollTop: (top: number) => void;
   scrollToLine: (lineNumber: number) => void;
+  captureModeAnchor: () => ModeSyncAnchor | null;
+  restoreModeAnchor: (anchor: ModeSyncAnchor) => void;
 }
 
 interface WebSourceEditorProps {
@@ -109,6 +112,50 @@ const WebSourceEditor = forwardRef<WebSourceHandle, WebSourceEditorProps>(
     const readOnlyRef = useRef(readOnly);
     readOnlyRef.current = readOnly;
     const initialDocRef = useRef(value);
+    const pendingAnchorRef = useRef<ModeSyncAnchor | null>(null);
+
+    const applyModeAnchor = (v: EditorView, anchor: ModeSyncAnchor) => {
+      const max = v.state.doc.length;
+      const cursor = Math.max(0, Math.min(anchor.mdCursor, max));
+      v.dispatch({
+        selection: { anchor: cursor, head: cursor },
+        scrollIntoView: false,
+      });
+
+      const alignScroll = () => {
+        const sc = v.scrollDOM;
+        const scRect = sc.getBoundingClientRect();
+        if (anchor.cursorViewportY !== null) {
+          try {
+            const block = v.lineBlockAt(cursor);
+            sc.scrollTop = Math.max(0, block.top - anchor.cursorViewportY);
+            v.focus();
+            return;
+          } catch {
+            /* fall through */
+          }
+        }
+        if (anchor.mdTop > 0) {
+          try {
+            const topPos = Math.max(0, Math.min(anchor.mdTop, v.state.doc.length));
+            const block = v.lineBlockAt(topPos);
+            sc.scrollTop = Math.max(0, block.top - 20);
+            return;
+          } catch {
+            /* fall through */
+          }
+        }
+        const maxScroll = Math.max(0, sc.scrollHeight - scRect.height);
+        if (maxScroll > 0 && anchor.scrollRatio > 0) {
+          sc.scrollTop = Math.round(anchor.scrollRatio * maxScroll);
+        }
+      };
+
+      requestAnimationFrame(() => {
+        alignScroll();
+        requestAnimationFrame(alignScroll);
+      });
+    };
 
     useImperativeHandle(
       ref,
@@ -156,6 +203,43 @@ const WebSourceEditor = forwardRef<WebSourceHandle, WebSourceEditorProps>(
           const line = v.state.doc.line(clamped);
           v.dispatch({ selection: { anchor: line.from }, scrollIntoView: true });
           v.focus();
+        },
+        captureModeAnchor: () => {
+          const v = viewRef.current;
+          if (!v) return null;
+          const sc = v.scrollDOM;
+          const scRect = sc.getBoundingClientRect();
+          const maxScroll = Math.max(0, sc.scrollHeight - sc.clientHeight);
+          const scrollRatio = maxScroll > 0 ? sc.scrollTop / maxScroll : 0;
+          const mdCursor = v.state.selection.main.head;
+
+          let cursorViewportY: number | null = null;
+          try {
+            const coords = v.coordsAtPos(mdCursor);
+            if (coords && coords.top >= scRect.top - 4 && coords.bottom <= scRect.bottom + 4) {
+              cursorViewportY = Math.max(0, Math.min(scRect.height - 24, coords.top - scRect.top));
+            }
+          } catch {
+            cursorViewportY = null;
+          }
+
+          let mdTop = 0;
+          try {
+            const topBlock = v.lineBlockAtHeight(sc.scrollTop + 20);
+            mdTop = topBlock.from;
+          } catch {
+            mdTop = 0;
+          }
+
+          return { mdCursor, mdTop, cursorViewportY, scrollRatio };
+        },
+        restoreModeAnchor: (anchor: ModeSyncAnchor) => {
+          const v = viewRef.current;
+          if (!v) {
+            pendingAnchorRef.current = anchor;
+            return;
+          }
+          applyModeAnchor(v, anchor);
         },
       }),
       [],
@@ -208,6 +292,11 @@ const WebSourceEditor = forwardRef<WebSourceHandle, WebSourceEditorProps>(
         }),
       });
       viewRef.current = view;
+      if (pendingAnchorRef.current) {
+        const anchor = pendingAnchorRef.current;
+        pendingAnchorRef.current = null;
+        applyModeAnchor(view, anchor);
+      }
       return () => {
         view.destroy();
         viewRef.current = null;

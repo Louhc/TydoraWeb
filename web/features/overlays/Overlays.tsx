@@ -43,7 +43,7 @@ export function FindReplaceBar({
 }: FindReplaceBarProps) {
   if (!open) return null;
   return (
-    <div className="absolute right-4 top-14 z-40 w-80 rounded-lg border border-[var(--border)]/60 bg-[var(--bg-surface)] shadow-xl p-2 flex flex-col gap-1.5">
+    <div className="absolute left-2 right-2 sm:left-auto sm:right-4 top-12 sm:top-14 z-40 w-auto sm:w-80 rounded-lg border border-[var(--border)]/60 bg-[var(--bg-surface)] shadow-xl p-2 flex flex-col gap-1.5">
       <div className="flex items-center gap-1">
         <input
           autoFocus
@@ -142,7 +142,7 @@ export function DeleteModal({
       onClick={onCancel}
     >
       <div
-        className="w-80 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-2xl p-4"
+        className="w-full max-w-80 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-2xl p-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="text-sm font-semibold text-[var(--text-primary)] mb-2">{heading}</div>
@@ -178,7 +178,7 @@ export function ToastStack({
 }) {
   if (toasts.length === 0) return null;
   return (
-    <div className="fixed bottom-4 right-4 z-50 space-y-2">
+    <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-4 z-50 space-y-2 pb-safe">
       {toasts.map((t) => {
         const tone =
           t.type === "success"

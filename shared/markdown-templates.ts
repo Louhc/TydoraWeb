@@ -198,6 +198,96 @@ function matchTemplateErrorAt(text: string, pos: number): { html: string; end: n
 }
 
 /**
+ * 占位符保护：将文本中的行内代码段（`` `...` ``）与行内数学公式（`$...$`）临时替换为
+ * 私用区占位符后再执行 `fn`，执行完毕后原样还原。
+ *
+ * 相比旧版按代码/公式切段分别处理：
+ * - 代码段里的 `` `{{Ruby|a|b}}` `` 仍完全不被识别为模板；
+ * - 模板内部嵌套 `$w$` / `$|x| > 0$` / `` `code` ``（如 `{{Wavy|||witness $w$ satisfying}}`）
+ *   不会把外层 `{{...}}` 截断成两半，且公式里的 `|` / `{{` 也不会干扰模板参数切分。
+ */
+export function withProtectedCodeAndMath(text: string, fn: (masked: string) => string): string {
+  if (!text.includes("`") && !text.includes("$")) return fn(text);
+
+  const slots: string[] = [];
+  let masked = "";
+  let i = 0;
+
+  while (i < text.length) {
+    // 1. 反引号代码段
+    if (text[i] === "`") {
+      let tickLen = 0;
+      while (i + tickLen < text.length && text[i + tickLen] === "`") tickLen++;
+      const delim = "`".repeat(tickLen);
+      let searchFrom = i + tickLen;
+      let closeIdx = -1;
+      while ((searchFrom = text.indexOf(delim, searchFrom)) !== -1) {
+        let end = searchFrom + tickLen;
+        while (end < text.length && text[end] === "`") end++;
+        if (end - searchFrom === tickLen) {
+          closeIdx = searchFrom;
+          break;
+        }
+        searchFrom = end;
+      }
+      if (closeIdx >= 0) {
+        const idx = slots.push(text.slice(i, closeIdx + tickLen)) - 1;
+        masked += `\uE100${idx}\uE101`;
+        i = closeIdx + tickLen;
+        continue;
+      }
+      masked += text.slice(i, i + tickLen);
+      i += tickLen;
+      continue;
+    }
+
+    // 2. 转义字符
+    if (text[i] === "\\" && i + 1 < text.length) {
+      masked += text[i] + text[i + 1];
+      i += 2;
+      continue;
+    }
+
+    // 3. 行内 $...$ 公式（跳过 $$ 与价格 $5）
+    if (
+      text[i] === "$" &&
+      text[i + 1] !== "$" &&
+      (i === 0 || text[i - 1] !== "$") &&
+      text[i + 1] !== " " &&
+      text[i + 1] !== "\t"
+    ) {
+      let m = i + 1;
+      while ((m = text.indexOf("$", m)) !== -1) {
+        let p = m - 1;
+        while (p >= 0 && text[p] === "\\") p--;
+        if ((m - p) % 2 === 1) break;
+        m++;
+      }
+      if (
+        m > i + 1 &&
+        text[m - 1] !== " " &&
+        text[m - 1] !== "\t" &&
+        !(text[m + 1] >= "0" && text[m + 1] <= "9")
+      ) {
+        const idx = slots.push(text.slice(i, m + 1)) - 1;
+        masked += `\uE100${idx}\uE101`;
+        i = m + 1;
+        continue;
+      }
+    }
+
+    masked += text[i++];
+  }
+
+  const transformed = fn(masked);
+  if (slots.length === 0) return transformed;
+  return transformed.replace(/\uE100(\d+)\uE101/g, (_full, idxStr: string) => {
+    const idx = Number(idxStr);
+    return slots[idx] ?? "";
+  });
+}
+
+/**
  * 递归重写文本里的模板。
  * `options.emitErrors` 默认 true（编辑器与 HTML 渲染一致）；摘要/纯文本提取可设为 false 以保留原文。
  */

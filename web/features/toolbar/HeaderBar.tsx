@@ -52,13 +52,14 @@ export default function HeaderBar({
   const dirPath = slugParts.length > 1 ? slugParts.slice(0, -1).join("/") : "";
 
   return (
-    <header className="h-12 px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 z-20 bg-[var(--bg-primary)]">
+    <header className="h-11 sm:h-12 px-2 sm:px-4 flex items-center justify-between gap-1 sm:gap-2 shrink-0 z-20 bg-[var(--bg-primary)] border-b border-[var(--border)]/35 sm:border-b-0">
       {/* 左侧：侧栏折叠 + 保存状态 */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <button
           type="button"
           onClick={onToggleLeft}
           title="切换左侧文章栏 (⌘\)"
+          aria-label="切换左侧文章栏"
           className={`p-1.5 rounded-md transition-colors cursor-pointer ${
             leftOpen
               ? "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
@@ -72,12 +73,12 @@ export default function HeaderBar({
           {saveStatus === "saving" ? (
             <>
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-pulse shrink-0" />
-              <span className="text-[var(--accent)] whitespace-nowrap">保存中...</span>
+              <span className="text-[var(--accent)] whitespace-nowrap hidden sm:inline">保存中...</span>
             </>
           ) : saveStatus === "error" ? (
             <>
               <span className="w-1.5 h-1.5 rounded-full bg-[var(--danger)] shrink-0" />
-              <span className="text-[var(--danger)] whitespace-nowrap">保存失败</span>
+              <span className="text-[var(--danger)] whitespace-nowrap hidden sm:inline">保存失败</span>
             </>
           ) : (
             <>
@@ -95,7 +96,7 @@ export default function HeaderBar({
       </div>
 
       {/* 中央：当前文档路径 / 可编辑文件名（与下方正文彻底分离） */}
-      <div className="flex-1 min-w-0 flex items-center justify-center px-1 sm:px-2">
+      <div className="flex-1 min-w-0 flex items-center justify-center px-0.5 sm:px-2">
         {hasActiveNote && (
           <div
             className="flex items-center gap-1 min-w-0 max-w-full"
@@ -112,15 +113,15 @@ export default function HeaderBar({
             )}
 
             {readOnly ? (
-              <span className="inline-flex items-center gap-1.5 px-2 py-1 text-[13px] font-medium text-[var(--text-primary)] truncate max-w-[240px]">
+              <span className="inline-flex items-center gap-1.5 px-1.5 sm:px-2 py-1 text-[13px] font-medium text-[var(--text-primary)] truncate max-w-full sm:max-w-[240px]">
                 <Lock className="w-3 h-3 text-[var(--text-tertiary)] shrink-0" />
                 <span className="truncate">{title || activeSlug}</span>
               </span>
             ) : (
-              <div className="inline-grid items-center min-w-0 max-w-[180px] sm:max-w-[260px] xl:max-w-[360px]">
+              <div className="inline-grid items-center min-w-0 max-w-full sm:max-w-[260px] xl:max-w-[360px]">
                 <span
                   aria-hidden
-                  className="col-start-1 row-start-1 invisible whitespace-pre px-2 py-1 text-[13px] font-medium border border-transparent truncate"
+                  className="col-start-1 row-start-1 invisible whitespace-pre px-1.5 sm:px-2 py-1 text-[13px] font-medium border border-transparent truncate"
                 >
                   {title || "无标题文章"}
                 </span>
@@ -136,7 +137,7 @@ export default function HeaderBar({
                   placeholder="无标题文章"
                   aria-label="文档标题"
                   title={`点击修改文档标题 · ${activeSlug}.tydora`}
-                  className="col-start-1 row-start-1 min-w-0 w-full px-2 py-1 rounded-md text-[13px] font-medium text-[var(--text-primary)] bg-transparent border border-transparent hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-secondary)] focus:border-[var(--accent)]/60 focus:outline-none transition-colors truncate"
+                  className="col-start-1 row-start-1 min-w-0 w-full px-1.5 sm:px-2 py-1 rounded-md text-[13px] font-medium text-[var(--text-primary)] bg-transparent border border-transparent hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-secondary)] focus:border-[var(--accent)]/60 focus:outline-none transition-colors truncate"
                 />
               </div>
             )}
@@ -145,7 +146,7 @@ export default function HeaderBar({
       </div>
 
       {/* 右侧：即时/源码切换、前台、发布、右侧栏开关（主题与更多操作已移至右侧栏） */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
         <div
           className="flex items-center p-0.5 rounded-md bg-[var(--bg-secondary)]"
           role="group"
@@ -155,7 +156,7 @@ export default function HeaderBar({
             type="button"
             onClick={() => onChangeMode("wysiwym")}
             title="即时渲染 (Ctrl+/)"
-            className={`px-2 py-1 rounded text-xs flex items-center gap-1 transition-colors cursor-pointer ${
+            className={`px-1.5 sm:px-2 py-1 rounded text-xs flex items-center gap-1 transition-colors cursor-pointer ${
               mode === "wysiwym"
                 ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -168,7 +169,7 @@ export default function HeaderBar({
             type="button"
             onClick={() => onChangeMode("source")}
             title="源码模式 (Ctrl+/)"
-            className={`px-2 py-1 rounded text-xs flex items-center gap-1 transition-colors cursor-pointer ${
+            className={`px-1.5 sm:px-2 py-1 rounded text-xs flex items-center gap-1 transition-colors cursor-pointer ${
               mode === "source"
                 ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -183,7 +184,8 @@ export default function HeaderBar({
           type="button"
           onClick={() => window.open(BLOG_FRONTEND_URL, "_blank")}
           title="打开博客前台"
-          className="px-2 py-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5 transition-colors cursor-pointer"
+          aria-label="打开博客前台"
+          className="p-1.5 sm:px-2 sm:py-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5 transition-colors cursor-pointer"
         >
           <Eye className="w-3.5 h-3.5" />
           <span className="hidden lg:inline">前台</span>
@@ -193,7 +195,7 @@ export default function HeaderBar({
           type="button"
           onClick={onPublish}
           disabled={readOnly || !hasActiveNote || publishing}
-          className="px-3 py-1.5 rounded-md text-xs font-semibold bg-[var(--accent)] hover:opacity-90 text-[var(--bg-secondary)] flex items-center gap-1.5 transition-opacity cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+          className="px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-semibold bg-[var(--accent)] hover:opacity-90 text-[var(--bg-secondary)] flex items-center gap-1 sm:gap-1.5 transition-opacity cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
         >
           <Send className="w-3.5 h-3.5" />
           <span>{publishing ? "发布中" : "发布"}</span>

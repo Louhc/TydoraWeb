@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Bold,
   CheckSquare,
@@ -40,7 +41,13 @@ interface FormatToolbarProps {
   disabled: boolean;
 }
 
-type PopoverKind = "heading" | "color" | "hl" | null;
+type PopoverKind = "heading" | "color" | "hl";
+
+interface PopoverState {
+  kind: PopoverKind;
+  left: number;
+  top: number;
+}
 
 function ToolBtn({
   icon: Icon,
@@ -53,7 +60,7 @@ function ToolBtn({
   label?: string;
   title: string;
   active?: boolean;
-  onClick: () => void;
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
   return (
     <button
@@ -61,7 +68,7 @@ function ToolBtn({
       title={title}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`px-1.5 py-1 rounded flex items-center gap-0.5 text-xs transition-colors cursor-pointer ${
+      className={`shrink-0 px-2 py-1.5 sm:px-1.5 sm:py-1 rounded flex items-center gap-0.5 text-xs transition-colors cursor-pointer ${
         active
           ? "text-[var(--accent)] bg-[var(--bg-hover)]"
           : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
@@ -74,20 +81,47 @@ function ToolBtn({
 }
 
 export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) {
-  const [popover, setPopover] = useState<PopoverKind>(null);
+  const [popover, setPopover] = useState<PopoverState | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!popover) return;
     const onDown = (e: MouseEvent) => {
-      if (barRef.current && !barRef.current.contains(e.target as Node)) {
-        setPopover(null);
+      const target = e.target as Node;
+      if (
+        barRef.current?.contains(target) ||
+        popoverRef.current?.contains(target)
+      ) {
+        return;
       }
+      setPopover(null);
     };
+    const onScrollOrResize = () => setPopover(null);
     document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    window.addEventListener("resize", onScrollOrResize);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
   }, [popover]);
+
+  const togglePopover = (
+    kind: PopoverKind,
+    panelWidth: number,
+    e: React.MouseEvent<HTMLButtonElement>,
+  ) => {
+    if (popover?.kind === kind) {
+      setPopover(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const maxLeft = Math.max(8, window.innerWidth - panelWidth - 8);
+    const left = Math.max(8, Math.min(rect.left, maxLeft));
+    const top = rect.bottom + 6;
+    setPopover({ kind, left, top });
+  };
 
   const onFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -101,7 +135,10 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
   return (
     <div
       ref={barRef}
-      className={`px-3 sm:px-4 py-1 bg-[var(--bg-secondary)]/55 flex items-center gap-0.5 flex-wrap shrink-0 z-10 ${
+      onScroll={() => {
+        if (popover) setPopover(null);
+      }}
+      className={`format-toolbar px-2 sm:px-4 py-1 bg-[var(--bg-secondary)]/55 flex items-center gap-0.5 flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap md:overflow-visible shrink-0 z-10 ${
         disabled ? "pointer-events-none opacity-40" : ""
       }`}
     >
@@ -122,55 +159,20 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
       {sep}
 
       {/* 块级结构 */}
-      <div className="relative">
-        <button
-          type="button"
-          title="标题级别"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setPopover((p) => (p === "heading" ? null : "heading"))}
-          className={`px-1.5 py-1 rounded flex items-center gap-0.5 text-xs transition-colors cursor-pointer ${
-            popover === "heading"
-              ? "text-[var(--accent)] bg-[var(--bg-hover)]"
-              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-          }`}
-        >
-          <Heading className="w-3.5 h-3.5" />
-          <ChevronDown className="w-2.5 h-2.5" />
-        </button>
-        {popover === "heading" && (
-          <div className="absolute left-0 top-full mt-1.5 w-32 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-xl py-1 z-30">
-            {[1, 2, 3].map((lvl) => (
-              <button
-                key={lvl}
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  setPopover(null);
-                  runBlockFormat(cmdCtx, "heading", lvl);
-                }}
-                className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between cursor-pointer"
-              >
-                <span className="font-medium">标题 H{lvl}</span>
-                <span className="font-mono text-[10px] text-[var(--text-tertiary)]">
-                  {"#".repeat(lvl)}
-                </span>
-              </button>
-            ))}
-            <div className="my-1 border-t border-[var(--border)]/40" />
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setPopover(null);
-                runBlockFormat(cmdCtx, "paragraph");
-              }}
-              className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-            >
-              正文段落
-            </button>
-          </div>
-        )}
-      </div>
+      <button
+        type="button"
+        title="标题级别"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => togglePopover("heading", 128, e)}
+        className={`shrink-0 px-2 py-1.5 sm:px-1.5 sm:py-1 rounded flex items-center gap-0.5 text-xs transition-colors cursor-pointer ${
+          popover?.kind === "heading"
+            ? "text-[var(--accent)] bg-[var(--bg-hover)]"
+            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+        }`}
+      >
+        <Heading className="w-3.5 h-3.5" />
+        <ChevronDown className="w-2.5 h-2.5" />
+      </button>
 
       <ToolBtn icon={List} title="无序列表" onClick={() => runBlockFormat(cmdCtx, "bullet")} />
       <ToolBtn icon={ListOrdered} title="有序列表" onClick={() => runBlockFormat(cmdCtx, "ordered")} />
@@ -191,99 +193,137 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
       {/* Tydora 语义模板（与右键菜单共享 shared/palette.ts） */}
       <ToolBtn icon={Waves} title="波浪下划线" onClick={() => runUnderline(cmdCtx, "wavy")} />
 
-      <div className="relative">
-        <ToolBtn
-          icon={Palette}
-          title="文字颜色"
-          active={popover === "color"}
-          onClick={() => setPopover((p) => (p === "color" ? null : "color"))}
-        />
-        {popover === "color" && (
-          <div
-            className="absolute left-0 top-full mt-1.5 p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-xl z-30 w-44"
-            onMouseDown={(e) => e.preventDefault()}
-          >
-            <div className="text-[11px] text-[var(--text-secondary)] mb-2">文字颜色</div>
-            <div className="grid grid-cols-6 gap-1.5">
-              {TEXT_COLORS.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  title={`${c.label} (${c.id})`}
-                  data-color-id={c.id}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    setPopover(null);
-                    runTextColor(cmdCtx, c.id);
-                  }}
-                  style={{ backgroundColor: c.color }}
-                  className="w-5 h-5 rounded-full hover:scale-110 transition-transform cursor-pointer ring-1 ring-[var(--border)]"
-                />
-              ))}
-            </div>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setPopover(null);
-                clearTextColor(cmdCtx);
-              }}
-              className="mt-2 w-full py-1 rounded text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-center gap-1 cursor-pointer"
-            >
-              <Eraser className="w-3 h-3" />
-              <span>清除颜色</span>
-            </button>
-          </div>
-        )}
-      </div>
+      <ToolBtn
+        icon={Palette}
+        title="文字颜色"
+        active={popover?.kind === "color"}
+        onClick={(e) => togglePopover("color", 176, e)}
+      />
 
-      <div className="relative">
-        <ToolBtn
-          icon={Highlighter}
-          title="高亮底色"
-          active={popover === "hl"}
-          onClick={() => setPopover((p) => (p === "hl" ? null : "hl"))}
-        />
-        {popover === "hl" && (
-          <div
-            className="absolute left-0 top-full mt-1.5 p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-xl z-30 w-44"
-            onMouseDown={(e) => e.preventDefault()}
-          >
-            <div className="text-[11px] text-[var(--text-secondary)] mb-2">高亮底色</div>
-            <div className="grid grid-cols-6 gap-1.5">
-              {HIGHLIGHT_COLORS.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  title={`${c.label} (${c.id})`}
-                  data-hilite-id={c.id}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    setPopover(null);
-                    runHighlightColor(cmdCtx, c.id);
-                  }}
-                  style={{ backgroundColor: c.color }}
-                  className="w-5 h-5 rounded-full hover:scale-110 transition-transform cursor-pointer ring-1 ring-[var(--border)]"
-                />
-              ))}
-            </div>
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setPopover(null);
-                clearHighlight(cmdCtx);
-              }}
-              className="mt-2 w-full py-1 rounded text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-center gap-1 cursor-pointer"
-            >
-              <Eraser className="w-3 h-3" />
-              <span>清除高亮</span>
-            </button>
-          </div>
-        )}
-      </div>
+      <ToolBtn
+        icon={Highlighter}
+        title="高亮底色"
+        active={popover?.kind === "hl"}
+        onClick={(e) => togglePopover("hl", 176, e)}
+      />
 
       <ToolBtn icon={Languages} title="日文注音 (Ruby)" onClick={() => runInsertRuby(cmdCtx)} />
+
+      {/* Portal 浮层：避免移动端 overflow-x-auto 裁切弹层，同时自动防越界 */}
+      {popover &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            style={{ left: popover.left, top: popover.top }}
+            className="fixed z-50"
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            {popover.kind === "heading" && (
+              <div className="w-32 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-xl py-1">
+                {[1, 2, 3].map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setPopover(null);
+                      runBlockFormat(cmdCtx, "heading", lvl);
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between cursor-pointer"
+                  >
+                    <span className="font-medium">标题 H{lvl}</span>
+                    <span className="font-mono text-[10px] text-[var(--text-tertiary)]">
+                      {"#".repeat(lvl)}
+                    </span>
+                  </button>
+                ))}
+                <div className="my-1 border-t border-[var(--border)]/40" />
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setPopover(null);
+                    runBlockFormat(cmdCtx, "paragraph");
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  正文段落
+                </button>
+              </div>
+            )}
+
+            {popover.kind === "color" && (
+              <div className="p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-xl w-44">
+                <div className="text-[11px] text-[var(--text-secondary)] mb-2">文字颜色</div>
+                <div className="grid grid-cols-6 gap-1.5">
+                  {TEXT_COLORS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      title={`${c.label} (${c.id})`}
+                      data-color-id={c.id}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setPopover(null);
+                        runTextColor(cmdCtx, c.id);
+                      }}
+                      style={{ backgroundColor: c.color }}
+                      className="w-5 h-5 rounded-full hover:scale-110 transition-transform cursor-pointer ring-1 ring-[var(--border)]"
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setPopover(null);
+                    clearTextColor(cmdCtx);
+                  }}
+                  className="mt-2 w-full py-1 rounded text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Eraser className="w-3 h-3" />
+                  <span>清除颜色</span>
+                </button>
+              </div>
+            )}
+
+            {popover.kind === "hl" && (
+              <div className="p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-xl w-44">
+                <div className="text-[11px] text-[var(--text-secondary)] mb-2">高亮底色</div>
+                <div className="grid grid-cols-6 gap-1.5">
+                  {HIGHLIGHT_COLORS.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      title={`${c.label} (${c.id})`}
+                      data-hilite-id={c.id}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setPopover(null);
+                        runHighlightColor(cmdCtx, c.id);
+                      }}
+                      style={{ backgroundColor: c.color }}
+                      className="w-5 h-5 rounded-full hover:scale-110 transition-transform cursor-pointer ring-1 ring-[var(--border)]"
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setPopover(null);
+                    clearHighlight(cmdCtx);
+                  }}
+                  className="mt-2 w-full py-1 rounded text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Eraser className="w-3 h-3" />
+                  <span>清除高亮</span>
+                </button>
+              </div>
+            )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

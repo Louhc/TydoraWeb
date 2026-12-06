@@ -2025,34 +2025,50 @@ html.platform-macos .tiptap-editor .frontmatter-node {
 
 .tiptap-editor hr {
   /* 上下间距用变量集中管理：上宽下窄。
-     关键：mask 的纵向位置必须写成 var(--hr-gap-top) 而不是 center ——
-     center 是相对"含 padding 的盒子"居中，会把上下的不对称抵消掉
-     （短划落在正中间，看起来下边距反而更宽，因为下面还叠了段落的 margin）。 */
+     不再依赖 padding + 整块 background-color + 双层 mask-composite（iOS Safari 下
+     会把整个 38px 含 padding 区域染成实心灰框并在内部反扣短划），改为纯 margin +
+     单层 repeating-linear-gradient 短划线 + 单层两端渐隐蒙版，各端表现完全一致。 */
   --hr-gap-top: 22px;
   --hr-gap-bottom: 16px;
+  position: relative;
+  box-sizing: content-box;
   height: 3px;
   border: 0;
-  padding: var(--hr-gap-top) 0 var(--hr-gap-bottom);
-  margin: 0 1%;
-  background-color: var(--hr-color, var(--text-primary, #333));
-  /* 颜色直接取主题的「主文字色」+ 透明度：深色主题自动是浅色线、浅色主题自动是深色线，
-     任何内置主题与用户自定义主题都成立，不会再出现「某个主题下看不见」。
-     （此前写死 fallback 为 #d0d7de、并靠 data-appearance 切黑白 —— 浅色主题下那条
-       fallback 灰太浅，是这次「浅色主题分隔线消失」的直接原因。） */
-  opacity: 0.8;
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='3'%3E%3Cline x1='6' y1='1.5' x2='16' y2='1.5' stroke='%23000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E"),
-    linear-gradient(to right, transparent 0, #000 2%, #000 98%, transparent 100%);
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='3'%3E%3Cline x1='6' y1='1.5' x2='16' y2='1.5' stroke='%23000' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E"),
-    linear-gradient(to right, transparent 0, #000 2%, #000 98%, transparent 100%);
-  /* 两层取交集：短划形状 ∩ 两端渐隐 */
-  -webkit-mask-composite: source-in;
-  mask-composite: intersect;
-  -webkit-mask-repeat: repeat-x, no-repeat;
-  mask-repeat: repeat-x, no-repeat;
-  -webkit-mask-size: 22px 3px, 100% 100%;
-  mask-size: 22px 3px, 100% 100%;
-  -webkit-mask-position: center var(--hr-gap-top), center;
-  mask-position: center var(--hr-gap-top), center;
+  padding: 0;
+  margin: var(--hr-gap-top) 1% var(--hr-gap-bottom);
+  background-color: transparent;
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0 6px,
+    var(--hr-color, var(--text-primary, #333)) 6px 16px,
+    transparent 16px 22px
+  );
+  background-size: 22px 2.5px;
+  background-position: center;
+  background-repeat: repeat-x;
+  opacity: 0.72;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 3%,
+    #000 97%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 3%,
+    #000 97%,
+    transparent 100%
+  );
+}
+
+/* 保留较宽的透明点击热区，便于桌面与触屏选中分隔线，同时不渲染任何底色 */
+.tiptap-editor hr::before {
+  content: "";
+  position: absolute;
+  inset: -10px 0;
+  background: transparent;
 }
 
 /* 分隔线颜色不再按 data-appearance 切黑白（那样只对内置明暗主题成立，一旦某个主题

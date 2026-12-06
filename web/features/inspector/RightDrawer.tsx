@@ -7,6 +7,7 @@ import {
   Download,
   FileText,
   Hash,
+  Images,
   Info,
   Link2,
   ListTree,
@@ -15,8 +16,8 @@ import {
   Palette,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import type { NoteSummary } from "../../api/notesApi";
 import { SIDE_MIN_W, type PullState } from "../../state/useSidebarLayout";
@@ -46,6 +47,7 @@ const getTagsVersion = () => TagIndexService.getVersion();
 
 interface RightDrawerProps {
   open: boolean;
+  isMobile?: boolean;
   tab: RightDrawerTab;
   selectedTag: string | null;
   searchQuery: string;
@@ -62,6 +64,7 @@ interface RightDrawerProps {
   readOnly: boolean;
   hasActiveNote: boolean;
   showLogout?: boolean;
+  onCloseMobile?: () => void;
   onTabChange: (tab: RightDrawerTab) => void;
   onSelectTag: (tag: string | null) => void;
   onSearchQueryChange: (q: string) => void;
@@ -88,6 +91,7 @@ interface RightDrawerProps {
  */
 export default function RightDrawer({
   open,
+  isMobile = false,
   tab,
   selectedTag,
   searchQuery,
@@ -104,6 +108,7 @@ export default function RightDrawer({
   readOnly,
   hasActiveNote,
   showLogout,
+  onCloseMobile,
   onTabChange,
   onSelectTag,
   onSearchQueryChange,
@@ -166,17 +171,24 @@ export default function RightDrawer({
   const resolveNoteByName = (name: string): NoteSummary | undefined =>
     notes.find((n) => n.slug === name || n.title === name || n.slug.endsWith(`/${name}`));
 
-  const isResizing = pulling?.side === "right";
+  const isResizing = !isMobile && pulling?.side === "right";
   const computedWidth = open ? (isResizing ? pullWidth : width) : 0;
 
   return (
     <aside
-      style={{ width: computedWidth }}
-      className={`side-right relative shrink-0 bg-[var(--bg-secondary)] flex flex-col transition-all duration-200 ease-out overflow-hidden ${
-        open ? "opacity-100" : "opacity-0 pointer-events-none"
-      }${isResizing ? " resizing" : ""}${open && isResizing && pullWidth < SIDE_MIN_W ? " pushing-in" : ""}`}
+      style={isMobile ? undefined : { width: computedWidth }}
+      aria-hidden={isMobile && !open ? true : undefined}
+      className={
+        isMobile
+          ? `side-right side-mobile fixed inset-y-0 right-0 z-40 w-[min(88vw,340px)] bg-[var(--bg-secondary)] border-l border-[var(--border)]/60 shadow-2xl flex flex-col transition-transform duration-200 ease-out overflow-hidden ${
+              open ? "translate-x-0" : "translate-x-full pointer-events-none"
+            }`
+          : `side-right relative shrink-0 bg-[var(--bg-secondary)] flex flex-col transition-all duration-200 ease-out overflow-hidden ${
+              open ? "opacity-100" : "opacity-0 pointer-events-none"
+            }${isResizing ? " resizing" : ""}${open && isResizing && pullWidth < SIDE_MIN_W ? " pushing-in" : ""}`
+      }
     >
-      {open && (
+      {!isMobile && open && (
         <div
           className="side-handle right"
           title="拖动调宽 · 单击收起"
@@ -184,12 +196,12 @@ export default function RightDrawer({
         />
       )}
 
-      {/* 顶部四分栏导航（48px 与主顶栏齐平） */}
-      <div className="h-12 px-2.5 flex items-center shrink-0">
+      {/* 顶部四分栏导航（48px 与主顶栏齐平，移动端附带关闭按钮） */}
+      <div className="h-12 px-2.5 flex items-center gap-1.5 shrink-0">
         <div
           role="tablist"
           aria-label="右侧工具栏"
-          className="w-full grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-[var(--bg-primary)]/75"
+          className="flex-1 min-w-0 grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-[var(--bg-primary)]/75"
         >
           {(
             [
@@ -220,6 +232,16 @@ export default function RightDrawer({
             );
           })}
         </div>
+        {isMobile && onCloseMobile && (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="关闭右侧栏"
+            className="shrink-0 h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       {/* 中部独立内容区 */}
@@ -527,11 +549,11 @@ export default function RightDrawer({
                 <button
                   type="button"
                   onClick={onOpenXhs}
-                  disabled={readOnly || !hasActiveNote}
+                  disabled={!hasActiveNote}
                   className="w-full px-2.5 py-2 rounded-md text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                  <span className="flex-1">小红书卡片</span>
+                  <Images className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
+                  <span className="flex-1">导出为卡片</span>
                 </button>
                 <button
                   type="button"
@@ -585,7 +607,7 @@ export default function RightDrawer({
       </div>
 
       {/* 底部常驻快捷条：快速切换主题色点 + 全局搜索快捷键 */}
-      <div className="px-3 py-2 bg-[var(--bg-tertiary)]/35 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
+      <div className="px-3 py-2 pb-safe bg-[var(--bg-tertiary)]/35 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
         <div className="flex items-center gap-1.5" role="group" aria-label="快捷切换主题">
           {THEME_OPTIONS.map((opt) => {
             const active = theme === opt.id;

@@ -5,6 +5,7 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { Extension, type Editor } from "@tiptap/core";
+import { TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import Paragraph from "@tiptap/extension-paragraph";
 import Bold from "@tiptap/extension-bold";
@@ -49,6 +50,12 @@ import { LinkSource } from "@/Editor/extensions/link-source";
 import { RubyMeasure } from "@/Editor/ruby-measure";
 import { installEmptyParagraphRule, installMarkdownRuleOnce } from "@/Editor/extensions/markdown-setup";
 import { useSmoothCaret } from "@/Editor/useSmoothCaret";
+import {
+  getCachedPositionMap,
+  mdOffsetToPmPos,
+  pmPosToMdOffset,
+} from "@/Editor/markdown-position-map";
+import type { ModeSyncAnchor } from "./editor/commands";
 import { DARK_CODE_VARS } from "./state/useTheme";
 
 export const CODE_THEME_VARS = DARK_CODE_VARS;
@@ -103,7 +110,9 @@ const MixedListSplit = Extension.create({
   },
 });
 
-export function buildWebExtensions() {
+export function buildWebExtensions(opts?: {
+  onMathClick?: (node: any, pos: number) => void;
+}) {
   return [
     StarterKit.configure({
       paragraph: false,
@@ -260,7 +269,11 @@ export function buildWebExtensions() {
     HardBreakCleanup,
     LinkSource,
     Callout,
-    MathExtension.configure({ onClick: () => {} }),
+    MathExtension.configure({
+      onClick: (node: any, pos: number) => {
+        opts?.onMathClick?.(node, pos);
+      },
+    }),
     Ruby,
     RubyMeasure,
     Underline,
@@ -292,6 +305,8 @@ export interface WebEditorHandle {
   setSearchHighlightCurrent: (mdFrom: number, mdTo: number) => void;
   scrollToFirstSearchHighlight: () => void;
   cloneDomForExport: () => HTMLElement | null;
+  captureModeAnchor: () => ModeSyncAnchor | null;
+  restoreModeAnchor: (anchor: ModeSyncAnchor) => void;
 }
 
 interface WebEditorProps {
@@ -300,10 +315,11 @@ interface WebEditorProps {
   editable?: boolean;
   onUploadImage?: (file: File) => Promise<string | null>;
   onContextMenu?: (pos: { x: number; y: number }) => void;
+  onMathClick?: (info: { latex: string; block: boolean; pos: number }) => void;
 }
 
 const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor(
-  { value, onChange, editable = true, onUploadImage, onContextMenu },
+  { value, onChange, editable = true, onUploadImage, onContextMenu, onMathClick },
   ref,
 ) {
   const onChangeRef = useRef(onChange);
@@ -312,15 +328,26 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
   onUploadRef.current = onUploadImage;
   const editableRef = useRef(editable);
   editableRef.current = editable;
+  const onMathClickRef = useRef(onMathClick);
+  onMathClickRef.current = onMathClick;
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const lastEmittedRef = useRef<string>(value);
+  const pendingAnchorRef = useRef<ModeSyncAnchor | null>(null);
 
   const editor = useEditor({
     immediatelyRender: false,
     editable,
-    extensions: buildWebExtensions(),
+    extensions: buildWebExtensions({
+      onMathClick: (node, pos) => {
+        onMathClickRef.current?.({
+          latex: String(node?.attrs?.latex ?? ""),
+          block: node?.type?.name === "blockMath",
+          pos,
+        });
+      },
+    }),
     content: value,
     editorProps: {
       handlePaste: (_view, event) => {
@@ -395,6 +422,65 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
       window.removeEventListener("table-toolbar-show", show);
       window.removeEventListener("table-toolbar-hide", hide);
     };
+  }, [editor]);
+
+  const applyModeAnchor = (ed: Editor, anchor: ModeSyncAnchor) => {
+    const scroller = scrollerRef.current;
+    if (!ed || ed.isDestroyed || !scroller) return;
+    const map = getCachedPositionMap(ed);
+    const maxPos = ed.state.doc.content.size;
+    const rawPmCursor = mdOffsetToPmPos(map, anchor.mdCursor);
+    const clampedCursor = Math.max(0, Math.min(rawPmCursor, maxPos));
+    try {
+      const sel = TextSelection.near(ed.state.doc.resolve(clampedCursor));
+      ed.view.dispatch(ed.state.tr.setSelection(sel));
+    } catch {
+      ed.commands.setTextSelection(clampedCursor);
+    }
+
+    const alignScroll = () => {
+      if (ed.isDestroyed || !scrollerRef.current) return;
+      const sc = scrollerRef.current;
+      const scRect = sc.getBoundingClientRect();
+      if (anchor.cursorViewportY !== null) {
+        try {
+          const coords = ed.view.coordsAtPos(ed.state.selection.head);
+          const targetTop = scRect.top + anchor.cursorViewportY;
+          sc.scrollTop = Math.max(0, sc.scrollTop + (coords.top - targetTop));
+          ed.commands.focus();
+          return;
+        } catch {
+          /* fall through */
+        }
+      }
+      if (anchor.mdTop > 0) {
+        try {
+          const pmTop = Math.max(0, Math.min(mdOffsetToPmPos(map, anchor.mdTop), ed.state.doc.content.size));
+          const coords = ed.view.coordsAtPos(pmTop);
+          sc.scrollTop = Math.max(0, sc.scrollTop + (coords.top - (scRect.top + 20)));
+          return;
+        } catch {
+          /* fall through */
+        }
+      }
+      const maxScroll = sc.scrollHeight - sc.clientHeight;
+      if (maxScroll > 0 && anchor.scrollRatio > 0) {
+        sc.scrollTop = Math.round(anchor.scrollRatio * maxScroll);
+      }
+    };
+
+    requestAnimationFrame(() => {
+      alignScroll();
+      requestAnimationFrame(alignScroll);
+    });
+  };
+
+  // 若模式切换恢复请求在 TipTap 初始化前到达，待 editor 就绪后立即还原
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !pendingAnchorRef.current) return;
+    const anchor = pendingAnchorRef.current;
+    pendingAnchorRef.current = null;
+    applyModeAnchor(editor, anchor);
   }, [editor]);
 
   useImperativeHandle(
@@ -491,6 +577,47 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
           }
         });
         return clone;
+      },
+      captureModeAnchor: () => {
+        if (!editor || editor.isDestroyed || !scrollerRef.current) return null;
+        const sc = scrollerRef.current;
+        const scRect = sc.getBoundingClientRect();
+        const maxScroll = Math.max(0, sc.scrollHeight - sc.clientHeight);
+        const scrollRatio = maxScroll > 0 ? sc.scrollTop / maxScroll : 0;
+        const map = getCachedPositionMap(editor);
+        const head = editor.state.selection.head;
+        const mdCursor = pmPosToMdOffset(map, head);
+
+        let cursorViewportY: number | null = null;
+        try {
+          const caret = editor.view.coordsAtPos(head);
+          if (caret.top >= scRect.top - 4 && caret.bottom <= scRect.bottom + 4) {
+            cursorViewportY = Math.max(0, Math.min(scRect.height - 24, caret.top - scRect.top));
+          }
+        } catch {
+          cursorViewportY = null;
+        }
+
+        let mdTop = 0;
+        try {
+          const contentEl = editor.view.dom;
+          const contentRect = contentEl.getBoundingClientRect();
+          const probeX = Math.max(scRect.left + 16, contentRect.left + 24);
+          const probeY = scRect.top + 24;
+          const topHit = editor.view.posAtCoords({ left: probeX, top: probeY });
+          if (topHit) mdTop = pmPosToMdOffset(map, topHit.pos);
+        } catch {
+          mdTop = 0;
+        }
+
+        return { mdCursor, mdTop, cursorViewportY, scrollRatio };
+      },
+      restoreModeAnchor: (anchor: ModeSyncAnchor) => {
+        if (!editor || editor.isDestroyed) {
+          pendingAnchorRef.current = anchor;
+          return;
+        }
+        applyModeAnchor(editor, anchor);
       },
     }),
     [editor],

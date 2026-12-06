@@ -12,13 +12,19 @@ import HeaderBar from "./features/toolbar/HeaderBar";
 import FormatToolbar from "./features/toolbar/FormatToolbar";
 import RightDrawer, { type RightDrawerTab } from "./features/inspector/RightDrawer";
 import { DeleteModal, FindReplaceBar, ToastStack, type ToastItem } from "./features/overlays/Overlays";
+import MathDialog, { type MathDialogState } from "./features/overlays/MathDialog";
 import { useAuth } from "./state/useAuth";
 import { useNoteStore } from "./state/useNoteStore";
 import { useSidebarLayout } from "./state/useSidebarLayout";
 import { useTheme, type ThemeId } from "./state/useTheme";
 import { useFindReplace } from "./state/useFindReplace";
 import { BLOG_FRONTEND_URL } from "./api/notesApi";
-import { uploadAndInsertImage, type CommandContext, type EditorMode } from "./editor/commands";
+import {
+  uploadAndInsertImage,
+  type CommandContext,
+  type EditorMode,
+  type ModeSyncAnchor,
+} from "./editor/commands";
 import { downloadTydoraFile, publishNoteDocument } from "./editor/publishHelper";
 import type { TocHeading } from "./utils/markdownMeta";
 import { WikiLinkAutocomplete } from "@/wikilink/WikiLinkAutocomplete";
@@ -86,11 +92,28 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
   const [composeDir, setComposeDir] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [ac, setAc] = useState<{ kind: "wiki" | "tag"; query: string; x: number; y: number; from: number } | null>(null);
+  const [mathDialog, setMathDialog] = useState<MathDialogState | null>(null);
+  const mathDialogRef = useRef<MathDialogState | null>(null);
+  mathDialogRef.current = mathDialog;
 
   const editorRef = useRef<WebEditorHandle | null>(null);
   const sourceRef = useRef<WebSourceHandle | null>(null);
   const focusAfterCreateRef = useRef(false);
   const pendingJumpRef = useRef<{ slug: string; line?: number; query?: string } | null>(null);
+  const pendingModeAnchorRef = useRef<ModeSyncAnchor | null>(null);
+
+  const handleChangeMode = useCallback(
+    (next: EditorMode) => {
+      if (next === mode) return;
+      const anchor =
+        mode === "wysiwym"
+          ? editorRef.current?.captureModeAnchor() ?? null
+          : sourceRef.current?.captureModeAnchor() ?? null;
+      pendingModeAnchorRef.current = anchor;
+      setMode(next);
+    },
+    [mode],
+  );
 
   const toast = useCallback((text: string, type: ToastItem["type"] = "success") => {
     const id = Date.now() + Math.random();
@@ -105,7 +128,7 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
 
   const creating = composeDir !== null;
 
-  useEffect(() => { setCtxPos(null); setAc(null); }, [store.activeSlug, mode, creating]);
+  useEffect(() => { setCtxPos(null); setAc(null); setMathDialog(null); }, [store.activeSlug, mode, creating]);
 
   // 自动补全打开期间实时追踪光标前文本：删除 # / 输入空格 / 转为标题 / 移走光标时立刻收起，继续输入时同步更新 query
   useEffect(() => {
@@ -181,12 +204,25 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
     return () => window.clearTimeout(timer);
   }, [creating, store.activeSlug, mode]);
 
+  // 切换即时/源码模式后，恢复之前记录的光标与视口锚点
+  useEffect(() => {
+    if (creating || !store.activeSlug) return;
+    const anchor = pendingModeAnchorRef.current;
+    if (!anchor) return;
+    pendingModeAnchorRef.current = null;
+    if (mode === "source") {
+      sourceRef.current?.restoreModeAnchor(anchor);
+    } else {
+      editorRef.current?.restoreModeAnchor(anchor);
+    }
+  }, [mode, creating, store.activeSlug]);
+
   // Ctrl+/ 切换即时/源码模式，Ctrl/Cmd+Shift+F 打开右侧全局搜索
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key === "/") {
         e.preventDefault();
-        setMode((m) => (m === "wysiwym" ? "source" : "wysiwym"));
+        handleChangeMode(mode === "wysiwym" ? "source" : "wysiwym");
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
@@ -198,7 +234,7 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [layout.setRightOpen]);
+  }, [layout.setRightOpen, mode, handleChangeMode]);
 
   // 全局搜索跳转：目标文档加载就绪后应用折叠高亮或滚到目标行
   useEffect(() => {
@@ -241,13 +277,109 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
     window.addEventListener("tag-click", onTagClick);
     window.addEventListener("wiki-link-trigger", onWikiAc);
     window.addEventListener("tag-trigger", onTagAc);
+    const onMathOpen = (e: Event) => {
+      const d = (e as CustomEvent).detail;
+      setMathDialog({
+        latex: typeof d?.latex === "string" ? d.latex : "",
+        block: d?.block !== false,
+        pos: null,
+        replace:
+          typeof d?.replaceFrom === "number" && typeof d?.replaceTo === "number"
+            ? { from: d.replaceFrom, to: d.replaceTo }
+            : undefined,
+      });
+    };
+    window.addEventListener("math-dialog-open", onMathOpen);
     return () => {
       window.removeEventListener("wiki-link-click", onWikiClick);
       window.removeEventListener("tag-click", onTagClick);
       window.removeEventListener("wiki-link-trigger", onWikiAc);
       window.removeEventListener("tag-trigger", onTagAc);
+      window.removeEventListener("math-dialog-open", onMathOpen);
     };
   }, [store.open, layout.setRightOpen]);
+
+  const handleMathClick = useCallback((info: { latex: string; block: boolean; pos: number }) => {
+    setMathDialog({
+      latex: info.latex,
+      block: info.block,
+      pos: info.pos,
+    });
+  }, []);
+
+  const handleMathConfirm = useCallback(
+    (latex: string, block: boolean) => {
+      const dialog = mathDialogRef.current;
+      if (!dialog) return;
+      if (mode === "source") {
+        sourceRef.current?.insert(block ? `$$\n${latex}\n$$` : `$${latex}$`);
+        setMathDialog(null);
+        sourceRef.current?.focus();
+        return;
+      }
+      const ed = editorRef.current?.getEditor();
+      if (!ed || ed.isDestroyed) {
+        setMathDialog(null);
+        return;
+      }
+      if (dialog.pos != null) {
+        const node = ed.state.doc.nodeAt(dialog.pos);
+        if (node) {
+          if (node.type.name === "blockMath") {
+            (ed.chain().focus() as any).updateBlockMath({ latex, pos: dialog.pos }).run();
+          } else if (node.type.name === "inlineMath") {
+            (ed.chain().focus() as any).updateInlineMath({ latex, pos: dialog.pos }).run();
+          }
+        }
+      } else if (dialog.replace) {
+        const { from, to } = dialog.replace;
+        if (block) {
+          (ed.chain().focus() as any).replaceRangeWithBlockMath({ from, to, latex }).run();
+        } else {
+          ed.chain()
+            .focus()
+            .deleteRange({ from, to })
+            .command(({ tr }) => {
+              tr.insert(from, ed.schema.nodes.inlineMath.create({ latex }));
+              return true;
+            })
+            .run();
+        }
+      } else {
+        const from = ed.state.selection.from;
+        if (block) {
+          (ed.chain().focus() as any).insertBlockMath({ latex, pos: from }).run();
+        } else {
+          (ed.chain().focus() as any).insertInlineMath({ latex, pos: from }).run();
+        }
+      }
+      setMathDialog(null);
+      ed.commands.focus();
+    },
+    [mode],
+  );
+
+  const handleMathDelete = useCallback(() => {
+    const dialog = mathDialogRef.current;
+    const ed = editorRef.current?.getEditor();
+    if (dialog?.pos != null && ed && !ed.isDestroyed) {
+      const node = ed.state.doc.nodeAt(dialog.pos);
+      if (node) {
+        ed.chain()
+          .focus()
+          .deleteRange({ from: dialog.pos, to: dialog.pos + node.nodeSize })
+          .run();
+      }
+    }
+    setMathDialog(null);
+    ed?.commands.focus();
+  }, []);
+
+  const handleMathCancel = useCallback(() => {
+    setMathDialog(null);
+    if (mode === "source") sourceRef.current?.focus();
+    else editorRef.current?.focus();
+  }, [mode]);
 
   const cmdCtx = useMemo<CommandContext>(() => ({
     mode,
@@ -260,12 +392,14 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
   const handleOpenCreate = useCallback((initialDir = "") => {
     void store.flushSave();
     setComposeDir(initialDir);
-  }, [store.flushSave]);
+    if (layout.isMobile) layout.closeAll();
+  }, [store.flushSave, layout.isMobile, layout.closeAll]);
 
   const handleSelectNote = useCallback((slug: string) => {
     setComposeDir(null);
     void store.open(slug);
-  }, [store.open]);
+    if (layout.isMobile) layout.closeAll();
+  }, [store.open, layout.isMobile, layout.closeAll]);
 
   const handleClearGlobalSearchHighlight = useCallback(() => {
     editorRef.current?.clearSearchHighlight();
@@ -274,6 +408,7 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
   const handleSelectSearchResult = useCallback(
     (slug: string, line?: number, highlightQuery?: string) => {
       setComposeDir(null);
+      if (layout.isMobile) layout.closeAll();
       if (slug === store.activeSlug && !creating) {
         if (mode === "source") {
           if (line) sourceRef.current?.scrollToLine(line);
@@ -286,7 +421,7 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
       pendingJumpRef.current = { slug, line, query: highlightQuery };
       void store.open(slug);
     },
-    [creating, mode, store.activeSlug, store.open],
+    [creating, mode, store.activeSlug, store.open, layout.isMobile, layout.closeAll],
   );
 
   const handleSearchTag = useCallback(
@@ -341,6 +476,7 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
 
   const handleJumpHeading = (h: TocHeading) => {
     if (creating) return;
+    if (layout.isMobile) layout.closeAll();
     if (mode === "source") sourceRef.current?.scrollToLine(h.line);
     else editorRef.current?.scrollToHeading(h.text, h.occurrence);
   };
@@ -415,12 +551,21 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
   }, [deleteTarget, store.deleteFolder, store.deleteNotes]);
 
   return (
-    <div className="dash-shell h-full w-full max-w-full flex overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)] text-sm">
+    <div className="dash-shell h-full w-full max-w-full flex overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)] text-sm relative">
+      {layout.isMobile && (layout.leftOpen || layout.rightOpen) && (
+        <div
+          className="fixed inset-0 z-30 bg-black/50 backdrop-blur-[1px] transition-opacity"
+          onClick={layout.closeAll}
+          aria-hidden
+        />
+      )}
+
       <Sidebar
         notes={store.notes} folders={store.folders} activeSlug={store.activeSlug} creating={creating}
-        open={layout.leftOpen} width={layout.leftWidth}
+        open={layout.leftOpen} isMobile={layout.isMobile} width={layout.leftWidth}
         pulling={layout.pulling} pullWidth={layout.pullWidth}
-        onStartPull={layout.startPull("left")} onSelectNote={handleSelectNote}
+        onStartPull={layout.startPull("left")} onCloseMobile={layout.closeAll}
+        onSelectNote={handleSelectNote}
         onCreateNote={handleOpenCreate}
         onCreateFolder={store.createFolder}
         onRenameNote={store.renameNote}
@@ -442,7 +587,7 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
           activeSlug={store.activeSlug} title={store.title}
           saveStatus={store.saveStatus} lastSaved={store.lastSaved} readOnly={store.readOnly}
           hasActiveNote={!creating && !!store.activeSlug} publishing={publishing}
-          onToggleLeft={layout.toggleLeft} onToggleRight={layout.toggleRight} onChangeMode={setMode}
+          onToggleLeft={layout.toggleLeft} onToggleRight={layout.toggleRight} onChangeMode={handleChangeMode}
           onTitleChange={store.editTitle}
           onPublish={() => void handlePublish()}
         />
@@ -515,9 +660,9 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
         ) : (
           <div className="flex-1 min-h-0 relative overflow-hidden">
             {mode === "wysiwym" ? (
-              <WebEditor ref={editorRef} key={store.activeSlug} value={store.md} onChange={store.editMd} editable={!store.readOnly} onUploadImage={handleUploadImage} onContextMenu={setCtxPos} />
+              <WebEditor ref={editorRef} key={store.activeSlug} value={store.md} onChange={store.editMd} editable={!store.readOnly} onUploadImage={handleUploadImage} onContextMenu={setCtxPos} onMathClick={handleMathClick} />
             ) : (
-              <div className="h-full max-w-[760px] mx-auto px-8 py-6">
+              <div className="h-full max-w-[760px] mx-auto px-4 py-4 sm:px-8 sm:py-6">
                 <WebSourceEditor ref={sourceRef} key={`${store.activeSlug}:src`} value={store.md} onChange={store.editMd} readOnly={store.readOnly} onUploadImage={handleUploadImage} />
               </div>
             )}
@@ -530,13 +675,33 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
             {ac?.kind === "wiki" && <WikiLinkAutocomplete query={ac.query} position={{ x: ac.x, y: ac.y }} onSelect={handleAcSelect} onClose={() => setAc(null)} />}
             {ac?.kind === "tag" && <TagAutocomplete query={ac.query} position={{ x: ac.x, y: ac.y }} onSelect={handleAcSelect} onClose={() => setAc(null)} />}
             <WebContextMenu editor={editorRef.current?.getEditor() ?? null} position={ctxPos} onClose={() => setCtxPos(null)} onToast={toast} />
-            <WebXhsPanel open={xhsOpen} onClose={() => setXhsOpen(false)} content={store.md} title={store.title} getContentElement={() => editorRef.current?.cloneDomForExport() ?? null} />
+            <WebXhsPanel
+              open={xhsOpen}
+              onClose={() => setXhsOpen(false)}
+              content={store.md}
+              title={store.title}
+              editorTheme={theme}
+              getContentElement={() => editorRef.current?.cloneDomForExport() ?? null}
+            />
+            {mathDialog && (
+              <MathDialog
+                latex={mathDialog.latex}
+                block={mathDialog.block}
+                lockBlock={mathDialog.pos != null || mathDialog.replace != null}
+                canDelete={mathDialog.pos != null}
+                readOnly={store.readOnly}
+                onConfirm={handleMathConfirm}
+                onDelete={handleMathDelete}
+                onCancel={handleMathCancel}
+              />
+            )}
           </>
         )}
       </main>
 
       <RightDrawer
         open={layout.rightOpen}
+        isMobile={layout.isMobile}
         tab={rightTab}
         selectedTag={selectedTag}
         searchQuery={globalSearchQuery}
@@ -553,6 +718,7 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
         readOnly={store.readOnly}
         hasActiveNote={!creating && !!store.activeSlug}
         showLogout={authRequired}
+        onCloseMobile={layout.closeAll}
         onTabChange={setRightTab}
         onSelectTag={setSelectedTag}
         onSearchQueryChange={setGlobalSearchQuery}
@@ -564,7 +730,11 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
         onJumpHeading={handleJumpHeading}
         onOpenNote={handleSelectNote}
         onHydrateIndexes={() => void store.hydrateUnindexedNotes()}
-        onOpenXhs={() => setXhsOpen(true)}
+        onOpenXhs={() => {
+          if (mode === "source") handleChangeMode("wysiwym");
+          if (layout.isMobile) layout.closeAll();
+          setXhsOpen(true);
+        }}
         onExport={() => {
           downloadTydoraFile(store.activeSlug, store.title, store.md, store.created);
           toast("已导出 .tydora", "success");

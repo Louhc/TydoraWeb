@@ -28,6 +28,7 @@ import {
   splitParams,
   toTranslucentColor,
   UNDERLINE_WIDTH_RE,
+  withProtectedCodeAndMath,
   type UnderlineStyle,
 } from "./markdown-templates";
 import {
@@ -150,7 +151,7 @@ function protectTemplatePipesInSource(src: string): string {
     }
     if (!raw.includes("{{") || !raw.includes("|")) continue;
 
-    lines[li] = rewriteOutsideCodeAndMath(raw, (seg) => {
+    lines[li] = withProtectedCodeAndMath(raw, (seg) => {
       let out = "";
       let i = 0;
       while (i < seg.length) {
@@ -169,89 +170,6 @@ function protectTemplatePipesInSource(src: string): string {
   return lines.join("\n");
 }
 
-/** 仅对行内代码段与 `$...$` 数学公式之外的片段执行转换，防止代码示例里的语法被误改写 */
-function rewriteOutsideCodeAndMath(text: string, fn: (segment: string) => string): string {
-  let out = "";
-  let buf = "";
-  let i = 0;
-
-  const flush = () => {
-    if (buf) {
-      out += fn(buf);
-      buf = "";
-    }
-  };
-
-  while (i < text.length) {
-    // 1. 反引号代码段
-    if (text[i] === "`") {
-      let tickLen = 0;
-      while (i + tickLen < text.length && text[i + tickLen] === "`") tickLen++;
-      const delim = "`".repeat(tickLen);
-      let searchFrom = i + tickLen;
-      let closeIdx = -1;
-      while ((searchFrom = text.indexOf(delim, searchFrom)) !== -1) {
-        let end = searchFrom + tickLen;
-        while (end < text.length && text[end] === "`") end++;
-        if (end - searchFrom === tickLen) {
-          closeIdx = searchFrom;
-          break;
-        }
-        searchFrom = end;
-      }
-      if (closeIdx >= 0) {
-        flush();
-        out += text.slice(i, closeIdx + tickLen);
-        i = closeIdx + tickLen;
-        continue;
-      }
-      buf += text.slice(i, i + tickLen);
-      i += tickLen;
-      continue;
-    }
-
-    // 2. 转义字符
-    if (text[i] === "\\" && i + 1 < text.length) {
-      buf += text[i] + text[i + 1];
-      i += 2;
-      continue;
-    }
-
-    // 3. 行内 $...$ 公式（跳过 $$ 与价格 $5）
-    if (
-      text[i] === "$" &&
-      text[i + 1] !== "$" &&
-      (i === 0 || text[i - 1] !== "$") &&
-      text[i + 1] !== " " &&
-      text[i + 1] !== "\t"
-    ) {
-      let m = i + 1;
-      while ((m = text.indexOf("$", m)) !== -1) {
-        let p = m - 1;
-        while (p >= 0 && text[p] === "\\") p--;
-        if ((m - p) % 2 === 1) break;
-        m++;
-      }
-      if (
-        m > i + 1 &&
-        text[m - 1] !== " " &&
-        text[m - 1] !== "\t" &&
-        !(text[m + 1] >= "0" && text[m + 1] <= "9")
-      ) {
-        flush();
-        out += text.slice(i, m + 1);
-        i = m + 1;
-        continue;
-      }
-    }
-
-    buf += text[i++];
-  }
-
-  flush();
-  return out;
-}
-
 // ── Tydora 模板渲染（Hilite / Color / Font / Underlines / Ruby / ==mark==） ──
 
 const UNDERLINE_STYLE_BY_NAME: Record<string, UnderlineStyle> = {
@@ -263,7 +181,7 @@ const UNDERLINE_STYLE_BY_NAME: Record<string, UnderlineStyle> = {
 };
 
 function renderTydoraTemplatesInText(text: string): string {
-  return rewriteOutsideCodeAndMath(text, (segment) => {
+  return withProtectedCodeAndMath(text, (segment) => {
     let rewritten = segment;
     if (rewritten.includes("{{")) {
       rewritten = rewriteTemplates(rewritten, (match, inner) => {
