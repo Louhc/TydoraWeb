@@ -154,7 +154,14 @@ export function buildWebExtensions() {
     Bold,
     Italic,
     Strike,
-    Code,
+    // 禁用 @tiptap/extension-code 自带 markInputRule（多字符 IME 一次性提交 `` `中文` `` 时
+    // 其 textEnd 计算越界会抛 TypeError: Cannot read properties of undefined (reading 'nodeSize')）；
+    // 行内代码即时识别统一由 TemplateLive 在 appendTransaction 中安全处理（兼容单字、IME 与 `` 左移填字）。
+    Code.extend({
+      addInputRules() {
+        return [];
+      },
+    }),
     Blockquote,
     BulletList,
     OrderedList,

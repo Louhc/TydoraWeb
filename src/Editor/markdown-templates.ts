@@ -1,6 +1,7 @@
 import { getHTMLFromFragment } from "@tiptap/core";
 import { Fragment } from "@tiptap/pm/model";
 import { installMarkdownRuleOnce } from "./extensions/markdown-setup";
+import { applyOutsideCodeSpans } from "../wikilink/codeSpanGuard";
 import {
   rewriteTemplates,
   type TemplateMatch,
@@ -80,9 +81,11 @@ export function installTemplateRuleOnce(markdownit: any, id = "md_template"): bo
     for (const token of state.tokens ?? []) {
       if (token?.type !== "inline" || typeof token.content !== "string") continue;
       if (!token.content.includes("{{")) continue;
-      token.content = rewriteTemplates(
-        token.content,
-        (m, inner) => renderers.get(m.name)?.(m, inner) ?? null,
+      token.content = applyOutsideCodeSpans(token.content, (chunk) =>
+        rewriteTemplates(
+          chunk,
+          (m, inner) => renderers.get(m.name)?.(m, inner) ?? null,
+        ),
       );
     }
   });

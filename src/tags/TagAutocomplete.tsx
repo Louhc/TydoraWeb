@@ -76,36 +76,49 @@ export function TagAutocomplete({ query, position, onSelect, onClose }: TagAutoc
         e.stopPropagation();
         setSelectedIndex((i) => Math.max(i - 1, 0));
       } else if (e.key === "Enter" || e.key === "Tab") {
-        e.preventDefault();
-        e.stopPropagation();
         if (suggestions.length > 0 && suggestions[selectedIndex]) {
+          e.preventDefault();
+          e.stopPropagation();
           onSelect(suggestions[selectedIndex]);
         } else if (query.trim()) {
           // 没有匹配项时，用用户输入的内容创建新标签
+          e.preventDefault();
+          e.stopPropagation();
           onSelect(query.trim());
+        } else {
+          // 无可选项且无输入时关闭面板，不吞掉 Enter/Tab
+          onClose();
         }
       } else if (e.key === "Escape") {
+        e.preventDefault();
         e.stopPropagation();
         onClose();
       } else if (e.key === " ") {
-        if (suggestions.length > 0 && suggestions[selectedIndex]) {
-          if (query.trim()) {
-            // 用户已输入查询文本，空格时自动补全为选中的标签
-            e.preventDefault();
-            e.stopPropagation();
-            onSelect(suggestions[selectedIndex]);
-          } else {
-            // query 为空（用户只输入了 #），说明用户可能想输入标题 (# 标题)
-            // 关闭面板，让空格键正常输入到编辑器
-            onClose();
-          }
+        if (query.trim() && suggestions.length > 0 && suggestions[selectedIndex]) {
+          // 用户已输入查询文本且有匹配项，空格时自动补全为选中的标签
+          e.preventDefault();
+          e.stopPropagation();
+          onSelect(suggestions[selectedIndex]);
+        } else {
+          // 其余情况（例如只输了 # 或无匹配项）一律关闭面板，让空格正常输入
+          onClose();
         }
+      }
+    };
+
+    const handleOutsideMouseDown = (e: MouseEvent) => {
+      if (listRef.current && !listRef.current.contains(e.target as Node)) {
+        onClose();
       }
     };
 
     // 捕获阶段拦截，在编辑器内部处理器之前阻止 Enter/Arrow 等按键
     document.addEventListener("keydown", handleKeyDown, true);
-    return () => document.removeEventListener("keydown", handleKeyDown, true);
+    document.addEventListener("mousedown", handleOutsideMouseDown, true);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown, true);
+      document.removeEventListener("mousedown", handleOutsideMouseDown, true);
+    };
   }, [suggestions, selectedIndex, onSelect, onClose, query]);
 
   // 计算菜单位置，确保不溢出窗口

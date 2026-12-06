@@ -10,6 +10,7 @@ import {
   templateErrorHtml,
 } from "../markdown-templates";
 import { RUBY_TOGGLE_META, suppressRubyAutoExpandOnce } from "./ruby";
+import { findClosingBackticks } from "../../wikilink/codeSpanGuard";
 
 /** 不做即时转换的块 / 父节点：源码类块与注音本体、错误块源码 */
 const SKIP_BLOCK_TYPES = new Set(["codeBlock", "code_block", "frontmatter", "templateError"]);
@@ -133,7 +134,9 @@ export const TemplateLive = Extension.create({
       outerMarks: readonly any[],
       /** 顶层扫描才给：判断某 Ruby 字面量是否处于「展开编辑中」，是则跳过不收 */
       rubyEditing?: (start: number, end: number) => boolean,
-    ): { frag: Fragment; ruby: boolean; spans: Array<{ from: number; to: number; size: number }> } | null => {
+      /** 顶层扫描才给：判断某行内代码 `` `...` `` 光标是否正停在其内部编辑（如先打 `` 再左移输入） */
+      inlineCodeEditing?: (start: number, end: number) => boolean,
+    ): { frag: Fragment; ruby: boolean; code: boolean; spans: Array<{ from: number; to: number; size: number }> } | null => {
       const pieces: any[] = [];
       // 已转换字面量的原文区间 → 替换后节点尺寸：供调用方语义重置光标
       //（整文本节点替换会把区间内光标被 PM 自动映射到替换末 = 段末，用户实测光标跳/消失）。
@@ -141,8 +144,43 @@ export const TemplateLive = Extension.create({
       let plainStart = 0;
       let changed = false;
       let ruby = false;
+      let code = false;
       let i = 0;
       while (i < s.length) {
+        // 行内代码反引号守卫 + 即时识别（覆盖 IME 合成插入、先打 `` 再左移填字、以及内部含 {{Ruby|...}} 的情况）
+        if (s[i] === "`") {
+          let bs = 0;
+          for (let p = i - 1; p >= 0 && s[p] === "\\"; p--) bs++;
+          if (bs % 2 === 0) {
+            let tickLen = 0;
+            while (i + tickLen < s.length && s[i + tickLen] === "`") tickLen++;
+            const closeIdx = findClosingBackticks(s, i, tickLen);
+            if (closeIdx === -1) {
+              // 存在未闭合开反引号（例如正在输入 `{{Ruby|文字|Ruby}}）：暂缓其后全部模板/公式转换
+              break;
+            }
+            const end = closeIdx + tickLen;
+            const innerCode = s.slice(i + tickLen, closeIdx);
+            const canConvertCode =
+              Boolean(schema.marks.code) &&
+              tickLen < 3 &&
+              innerCode.length > 0 &&
+              !innerCode.includes("\n") &&
+              !(inlineCodeEditing && inlineCodeEditing(i, end));
+            if (canConvertCode) {
+              if (i > plainStart) pieces.push(schema.text(s.slice(plainStart, i), outerMarks as any));
+              const codeMark = schema.marks.code.create();
+              pieces.push(schema.text(innerCode, [codeMark]));
+              spans.push({ from: i, to: end, size: innerCode.length });
+              changed = true;
+              code = true;
+              plainStart = end;
+            }
+            // 无论是否立即转换，成对反引号内部绝不执行模板/Ruby/数学转换
+            i = end;
+            continue;
+          }
+        }
         // 行内数学 $...$：任意时刻配平即收起（先打左 $ 或先打右 $ 皆可；
         // 数学编辑走 MathDialog，不依赖源码态，故光标在内部也收）
         const mm = matchInlineMathAt(s, i);
@@ -200,7 +238,7 @@ export const TemplateLive = Extension.create({
       }
       if (!changed) return null;
       if (plainStart < s.length) pieces.push(schema.text(s.slice(plainStart), outerMarks as any));
-      return { frag: Fragment.fromArray(pieces), ruby, spans };
+      return { frag: Fragment.fromArray(pieces), ruby, code, spans };
     };
 
     return [
@@ -309,6 +347,14 @@ export const TemplateLive = Extension.create({
 
           const replacements: Replacement[] = [];
           let madeRuby = false;
+          let madeCode = false;
+          const inlineCodeEditingAt = (from: number, to: number): boolean => {
+            const sel = newState.selection;
+            if (!sel.empty) return false;
+            // 光标严格停在开/闭反引号内部时（例如先打 `` 再左移填字），保持字面量可继续输入；
+            // 光标到达闭合反引号右端（sel.head === to）或移出区间后立刻收拢为行内代码。
+            return sel.head > from && sel.head < to;
+          };
           const splitBlocks = new Set(blockSplits.map((b) => b.blockPos));
           for (const [blockPos, block] of blocks) {
             // 本 pass 先做块级拆分；拆出的前后文本块下一 pass 再做行内转换
@@ -320,11 +366,15 @@ export const TemplateLive = Extension.create({
                 if (!node.isText) return;
                 if (parent && SKIP_TEXT_PARENTS.has(parent.type.name)) return;
                 if (node.marks.some((mk: any) => mk.type.name === "code")) return;
-                const conv = convertText(node.text, node.marks, (start, end) =>
-                  rubyEditingAt(pos + start, pos + end),
+                const conv = convertText(
+                  node.text,
+                  node.marks,
+                  (start, end) => rubyEditingAt(pos + start, pos + end),
+                  (start, end) => inlineCodeEditingAt(pos + start, pos + end),
                 );
                 if (!conv) return;
                 madeRuby = madeRuby || conv.ruby;
+                madeCode = madeCode || conv.code;
                 replacements.push({ from: pos, to: pos + node.text.length, frag: conv.frag, spans: conv.spans });
               },
             );
@@ -361,6 +411,10 @@ export const TemplateLive = Extension.create({
           }
           if (ih != null && replacements.length > 0) {
             tr = tr.setSelection(TextSelection.create(tr.doc, ih));
+          }
+          if (madeCode && tr.selection.empty) {
+            // 收拢行内代码后清除 storedMarks，避免后续紧跟输入的普通文本被粘进 <code>
+            tr = tr.setStoredMarks([]);
           }
           // 块级拆分：整块重建为 [段, blockMath, 段, …]（自右向左，位置不漂移）。
           // 不用 split/insert：空段会多序列化出空行，且光标映射不可控；

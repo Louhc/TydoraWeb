@@ -58,6 +58,7 @@ import {
   WORD_MARK_END,
   WORD_MARK_START,
 } from "./markdown-setup";
+import { applyOutsideCodeSpans, hasUnclosedBacktick } from "../../wikilink/codeSpanGuard";
 
 /** 转义 HTML 文本/属性里的特殊字符 */
 function esc(s: string): string {  return s
@@ -215,9 +216,11 @@ function buildConvertTr(state: any, range?: { from: number; to: number }): any |
     range ? range.to : state.doc.content.size,
     (node: any, pos: number) => {
       if (!node.isText || !node.text) return;
+      if (node.marks?.some((mk: any) => mk.type.name === "code")) return;
       re.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = re.exec(node.text))) {
+        if (hasUnclosedBacktick(node.text.slice(0, m.index))) continue;
         const from = pos + m.index;
         const to = from + m[0].length;
         // 闭区间：在字面量内、或贴着左右两端（含右端 to）→ 保持展开
@@ -948,6 +951,11 @@ export const Ruby = Node.create({
           const base = match[1]?.trim();
           const rt = match[2]?.trim();
           if (!base || !rt) return;
+          // 行内代码或未闭合反引号内（正在输入 `{{Ruby|...}}`）不提前转为注音节点
+          const $start = state.doc.resolve(range.from);
+          if ($start.marks().some((m: any) => m.type.name === "code")) return;
+          const prefixBefore = $start.parent.textBetween(0, $start.parentOffset, "\n", "\0");
+          if (hasUnclosedBacktick(prefixBefore)) return;
           /**
            * 关键：把**被替换字面量上的 marks 一并交给 ruby 节点**。
            *
@@ -1011,9 +1019,11 @@ export const Ruby = Node.create({
                 .split("\n")
                 .map((line: string) =>
                   /^\s*\|.*\|\s*$/.test(line)
-                    ? line.replace(
-                        /\{\{([^{}]*)\}\}/g,
-                        (_m: string, inner: string) => `{{${inner.replace(/\|/g, "\u0001")}}}`,
+                    ? applyOutsideCodeSpans(line, (chunk) =>
+                        chunk.replace(
+                          /\{\{([^{}]*)\}\}/g,
+                          (_m: string, inner: string) => `{{${inner.replace(/\|/g, "\u0001")}}}`,
+                        ),
                       )
                     : line,
                 )
@@ -1028,25 +1038,27 @@ export const Ruby = Node.create({
             markdownit.core.ruler.before("inline", "md_wrapper", (mdState: any) => {
               mdState.tokens.forEach((token: any) => {
                 if (token.type !== "inline" || !token.content || !token.content.includes("{{")) return;
-                token.content = token.content.replace(
-                  /\{\{\s*([^{}]+?)\s*\}\}/g,
-                  (whole: string, inner: string) => {
-                    const m = RUBY_INNER.exec(inner);
-                    // 未知命令：把表格保护用的占位符还原成竖线后原样保留，
-                    // 免得 \u0001 这种控制字符漏进正文（以后扩展语法时这里也不用改）。
-                    if (!m) return whole.replace(/\u0001/g, "|");
-                    const base = m[1].trim();
-                    const rt = m[2].trim();
-                    if (!base || !rt) return whole.replace(/\u0001/g, "|");
-                    // 输出与 renderHTML 一致的**单元素 + data-rt** 结构：
-                    // 不要产出 <ruby>+<rt> 的嵌套结构，那样会让叶子节点里出现多个子元素，
-                    // 导致 ProseMirror 的选区边界解析不稳定（拖选闪烁、无法以它为边界）。
-                    // 两端的 U+E000 / U+E001 是"词边界"标记，见 markdown-setup.ts。
-                    // 与 renderHTML 保持同一套宽度变量，避免展开/收起时左右留白跳动 ✓
-    const widthStyle =
-      `--ruby-rt-w:${rubyWidthEm(rt, 0.5)}em;--ruby-base-w:${rubyWidthEm(base, 1)}em`;
-    return `${WORD_MARK_START}<span class="md-ruby" data-rt="${esc(rt)}" style="${widthStyle}">${esc(base)}</span>${WORD_MARK_END}`;
-                  },
+                token.content = applyOutsideCodeSpans(token.content, (chunk) =>
+                  chunk.replace(
+                    /\{\{\s*([^{}]+?)\s*\}\}/g,
+                    (whole: string, inner: string) => {
+                      const m = RUBY_INNER.exec(inner);
+                      // 未知命令：把表格保护用的占位符还原成竖线后原样保留，
+                      // 免得 \u0001 这种控制字符漏进正文（以后扩展语法时这里也不用改）。
+                      if (!m) return whole.replace(/\u0001/g, "|");
+                      const base = m[1].trim();
+                      const rt = m[2].trim();
+                      if (!base || !rt) return whole.replace(/\u0001/g, "|");
+                      // 输出与 renderHTML 一致的**单元素 + data-rt** 结构：
+                      // 不要产出 <ruby>+<rt> 的嵌套结构，那样会让叶子节点里出现多个子元素，
+                      // 导致 ProseMirror 的选区边界解析不稳定（拖选闪烁、无法以它为边界）。
+                      // 两端的 U+E000 / U+E001 是"词边界"标记，见 markdown-setup.ts。
+                      // 与 renderHTML 保持同一套宽度变量，避免展开/收起时左右留白跳动 ✓
+                      const widthStyle =
+                        `--ruby-rt-w:${rubyWidthEm(rt, 0.5)}em;--ruby-base-w:${rubyWidthEm(base, 1)}em`;
+                      return `${WORD_MARK_START}<span class="md-ruby" data-rt="${esc(rt)}" style="${widthStyle}">${esc(base)}</span>${WORD_MARK_END}`;
+                    },
+                  ),
                 );
               });
             });

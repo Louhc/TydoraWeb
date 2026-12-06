@@ -3,6 +3,7 @@
 import { Node, mergeAttributes, InputRule } from "@tiptap/core";
 import { applyOutsideHtmlTags } from "./html-tag-guard";
 import { installMarkdownRuleOnce } from "./markdown-setup";
+import { applyOutsideCodeSpans } from "../../wikilink/codeSpanGuard";
 
 /** 标签字符转义 */
 function encodeTag(s: string): string {
@@ -101,14 +102,18 @@ export const Tag = Node.create({
         },
       }),
 
-      // Rule 2: 输入 # 时触发自动补全（行首或空白之后都允许）
+      // Rule 2: 触发标签自动补全
+      // - 行首（^）：至少输入 1 个非空白/非 # 字符（如 #前端）才弹出，避免输入 Markdown 标题（# / ## / ### ）时误弹；
+      // - 非行首（空白后 \s#）：输入 # 即可触发补全；
+      // - 代码块内不触发。
       new InputRule({
-        find: /(^|\s)#([^\s#\]\)\}，,。！？；;：:"'`]*)$/,
+        find: /(?:^#([^\s#\]\)\}，,。！？；;：:"'`、/\\]+)|(\s)#([^\s#\]\)\}，,。！？；;：:"'`、/\\]*))$/,
         handler: ({ range, match }) => {
-          const query = match[2] || "";
+          const editor = this.editor;
+          if (editor?.isActive("codeBlock")) return;
+          const query = match[1] ?? match[3] ?? "";
           let screenPos: { x: number; y: number } | null = null;
           try {
-            const editor = this.editor;
             if (editor) {
               const prefixOffset = match[0].indexOf("#");
               const tagStart = range.from + prefixOffset;
@@ -203,14 +208,18 @@ export const Tag = Node.create({
                 if (token.type === "inline" && token.content) {
                   // 捕获组 1: 前缀（空白或行首^），必须保留！
                   // 否则多个连续标签会因为缺少空格分隔而解析失败
-                  token.content = applyOutsideHtmlTags(token.content, (__tagText) => __tagText.replace(
-                    /(^|\s)(?<!\w)#([^\s#\]\)\}，,。！？；;：:"'`、/\\]+(?:\/[^\s#\]\)\}，,。！？；;：:"'`、/\\]+)*)(?!\w)/g,
-                    (_m: string, prefix: string, tag: string) => {
-                      if (/^\d+$/.test(tag)) return _m; // 纯数字不转换
-                      // 关键：必须保留 prefix（空格/行首），否则多个标签会黏在一起
-                      return `${prefix}<span data-tag="${encodeTag(tag)}">#${tag}</span>`;
-                    }
-                  ));
+                  token.content = applyOutsideCodeSpans(token.content, (codeOutside) =>
+                    applyOutsideHtmlTags(codeOutside, (__tagText) =>
+                      __tagText.replace(
+                        /(^|\s)(?<!\w)#([^\s#\]\)\}，,。！？；;：:"'`、/\\]+(?:\/[^\s#\]\)\}，,。！？；;：:"'`、/\\]+)*)(?!\w)/g,
+                        (_m: string, prefix: string, tag: string) => {
+                          if (/^\d+$/.test(tag)) return _m; // 纯数字不转换
+                          // 关键：必须保留 prefix（空格/行首），否则多个标签会黏在一起
+                          return `${prefix}<span data-tag="${encodeTag(tag)}">#${tag}</span>`;
+                        },
+                      ),
+                    ),
+                  );
                 }
               });
             });

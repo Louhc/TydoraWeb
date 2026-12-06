@@ -104,7 +104,70 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
 
   const creating = composeDir !== null;
 
-  useEffect(() => { setCtxPos(null); }, [store.activeSlug, mode, creating]);
+  useEffect(() => { setCtxPos(null); setAc(null); }, [store.activeSlug, mode, creating]);
+
+  // 自动补全打开期间实时追踪光标前文本：删除 # / 输入空格 / 转为标题 / 移走光标时立刻收起，继续输入时同步更新 query
+  useEffect(() => {
+    if (!ac) return;
+    const ed = editorRef.current?.getEditor();
+    if (!ed || ed.isDestroyed) return;
+
+    const syncAutocomplete = () => {
+      if (ed.isDestroyed) {
+        setAc(null);
+        return;
+      }
+      const { selection } = ed.state;
+      if (!selection.empty) {
+        setAc(null);
+        return;
+      }
+      const $from = selection.$from;
+      const textBefore = $from.parent.textBetween(0, $from.parentOffset, "\n", "\0");
+
+      if (ac.kind === "tag") {
+        if (ed.isActive("codeBlock")) {
+          setAc(null);
+          return;
+        }
+        const m = textBefore.match(
+          /(?:^#([^\s#\]\)\}，,。！？；;：:"'`、/\\]+)|\s#([^\s#\]\)\}，,。！？；;：:"'`、/\\]*))$/,
+        );
+        if (!m) {
+          setAc(null);
+          return;
+        }
+        const nextQuery = m[1] ?? m[2] ?? "";
+        const hashOffsetInMatch = m[0].indexOf("#");
+        const nextFrom = selection.head - (m[0].length - hashOffsetInMatch);
+        if (nextQuery !== ac.query || nextFrom !== ac.from) {
+          setAc((prev) =>
+            prev && prev.kind === "tag" ? { ...prev, query: nextQuery, from: nextFrom } : prev,
+          );
+        }
+      } else {
+        const m = textBefore.match(/(?:\[\[([^\]]*)|【【([^】]*))$/);
+        if (!m) {
+          setAc(null);
+          return;
+        }
+        const nextQuery = m[1] ?? m[2] ?? "";
+        const nextFrom = selection.head - m[0].length;
+        if (nextQuery !== ac.query || nextFrom !== ac.from) {
+          setAc((prev) =>
+            prev && prev.kind === "wiki" ? { ...prev, query: nextQuery, from: nextFrom } : prev,
+          );
+        }
+      }
+    };
+
+    ed.on("update", syncAutocomplete);
+    ed.on("selectionUpdate", syncAutocomplete);
+    return () => {
+      ed.off("update", syncAutocomplete);
+      ed.off("selectionUpdate", syncAutocomplete);
+    };
+  }, [ac]);
 
   // 新建文章完成后，下一帧自动聚焦正文编辑器实现无缝写作
   useEffect(() => {
@@ -272,8 +335,22 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
   const handleAcSelect = (value: string) => {
     const ed = editorRef.current?.getEditor();
     if (ac && ed) {
-      const text = ac.kind === "wiki" ? `[[${value}]]` : `#${value}`;
-      ed.chain().focus().deleteRange({ from: ac.from, to: ed.state.selection.head }).insertContent(text).run();
+      if (ac.kind === "tag") {
+        ed.chain()
+          .focus()
+          .deleteRange({ from: ac.from, to: ed.state.selection.head })
+          .insertContent([
+            { type: "tag", attrs: { tag: value } },
+            { type: "text", text: " " },
+          ])
+          .run();
+      } else {
+        ed.chain()
+          .focus()
+          .deleteRange({ from: ac.from, to: ed.state.selection.head })
+          .insertContent(`[[${value}]]`)
+          .run();
+      }
     }
     setAc(null);
   };
