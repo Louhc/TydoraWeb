@@ -72,6 +72,8 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
   const [mode, setMode] = useState<EditorMode>("wysiwym");
   const [rightTab, setRightTab] = useState<RightDrawerTab>("toc");
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [globalSearchQuery, setGlobalSearchQuery] = useState("");
+  const [searchFocusTrigger, setSearchFocusTrigger] = useState(0);
   const [ctxPos, setCtxPos] = useState<{ x: number; y: number } | null>(null);
   const [xhsOpen, setXhsOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<
@@ -87,6 +89,7 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
   const editorRef = useRef<WebEditorHandle | null>(null);
   const sourceRef = useRef<WebSourceHandle | null>(null);
   const focusAfterCreateRef = useRef(false);
+  const pendingJumpRef = useRef<{ slug: string; line?: number; query?: string } | null>(null);
 
   const toast = useCallback((text: string, type: ToastItem["type"] = "success") => {
     const id = Date.now() + Math.random();
@@ -114,17 +117,40 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
     return () => window.clearTimeout(timer);
   }, [creating, store.activeSlug, mode]);
 
-  // Ctrl+/ 切换即时/源码模式
+  // Ctrl+/ 切换即时/源码模式，Ctrl/Cmd+Shift+F 打开右侧全局搜索
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "/") {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key === "/") {
         e.preventDefault();
         setMode((m) => (m === "wysiwym" ? "source" : "wysiwym"));
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setRightTab("search");
+        layout.setRightOpen(true);
+        setSearchFocusTrigger((n) => n + 1);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [layout.setRightOpen]);
+
+  // 全局搜索跳转：目标文档加载就绪后应用折叠高亮或滚到目标行
+  useEffect(() => {
+    const pending = pendingJumpRef.current;
+    if (!pending || creating || store.activeSlug !== pending.slug) return;
+    pendingJumpRef.current = null;
+    const timer = window.setTimeout(() => {
+      if (mode === "source") {
+        if (pending.line) sourceRef.current?.scrollToLine(pending.line);
+      } else if (pending.query) {
+        editorRef.current?.setSearchHighlight(pending.query, true);
+        requestAnimationFrame(() => editorRef.current?.scrollToFirstSearchHighlight());
+      }
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [creating, store.activeSlug, store.md, mode]);
 
   // 双链与标签交互事件桥接
   useEffect(() => {
@@ -176,6 +202,38 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
     setComposeDir(null);
     void store.open(slug);
   }, [store.open]);
+
+  const handleClearGlobalSearchHighlight = useCallback(() => {
+    editorRef.current?.clearSearchHighlight();
+  }, []);
+
+  const handleSelectSearchResult = useCallback(
+    (slug: string, line?: number, highlightQuery?: string) => {
+      setComposeDir(null);
+      if (slug === store.activeSlug && !creating) {
+        if (mode === "source") {
+          if (line) sourceRef.current?.scrollToLine(line);
+        } else if (highlightQuery) {
+          editorRef.current?.setSearchHighlight(highlightQuery, true);
+          requestAnimationFrame(() => editorRef.current?.scrollToFirstSearchHighlight());
+        }
+        return;
+      }
+      pendingJumpRef.current = { slug, line, query: highlightQuery };
+      void store.open(slug);
+    },
+    [creating, mode, store.activeSlug, store.open],
+  );
+
+  const handleSearchTag = useCallback(
+    (tag: string) => {
+      setGlobalSearchQuery(`#${tag}`);
+      setRightTab("search");
+      layout.setRightOpen(true);
+      setSearchFocusTrigger((n) => n + 1);
+    },
+    [layout.setRightOpen],
+  );
 
   const handleCreateSubmit = useCallback(async (payload: { slug: string; title: string; initialMd: string }) => {
     const ok = await store.createNote(payload.slug, {
@@ -247,8 +305,11 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
     setDeleteTarget({
       kind: "folder",
       dirPath,
-      heading: "删除文件夹",
-      description: `确认删除文件夹「${dirPath}」及其内的 ${noteCount} 篇文章？源文件与已发布静态页面将一并移除。`,
+      heading: noteCount > 0 ? "删除文件夹" : "删除空文件夹",
+      description:
+        noteCount > 0
+          ? `确认删除文件夹「${dirPath}」及其内的 ${noteCount} 篇文章？源文件与已发布静态页面将一并移除。`
+          : `确认删除空文件夹「${dirPath}」？`,
     });
   }, []);
 
@@ -266,11 +327,12 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
   return (
     <div className="dash-shell h-full w-full max-w-full flex overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)] text-sm">
       <Sidebar
-        notes={store.notes} activeSlug={store.activeSlug} creating={creating}
+        notes={store.notes} folders={store.folders} activeSlug={store.activeSlug} creating={creating}
         open={layout.leftOpen} width={layout.leftWidth}
         pulling={layout.pulling} pullWidth={layout.pullWidth}
         onStartPull={layout.startPull("left")} onSelectNote={handleSelectNote}
         onCreateNote={handleOpenCreate}
+        onCreateFolder={store.createFolder}
         onRenameNote={store.renameNote}
         onRenameFolder={store.renameFolder}
         onDuplicateNote={store.duplicateNote}
@@ -287,17 +349,12 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
 
         <HeaderBar
           leftOpen={layout.leftOpen} rightOpen={layout.rightOpen} mode={mode}
-          theme={theme} activeSlug={store.activeSlug} title={store.title}
+          activeSlug={store.activeSlug} title={store.title}
           saveStatus={store.saveStatus} lastSaved={store.lastSaved} readOnly={store.readOnly}
           hasActiveNote={!creating && !!store.activeSlug} publishing={publishing}
           onToggleLeft={layout.toggleLeft} onToggleRight={layout.toggleRight} onChangeMode={setMode}
-          onThemeChange={onThemeChange} onTitleChange={store.editTitle}
-          onPublish={() => void handlePublish()} onOpenXhs={() => setXhsOpen(true)}
-          onExport={() => { downloadTydoraFile(store.activeSlug, store.title, store.md, store.created); toast("已导出 .tydora", "success"); }}
-          onCopySource={() => void navigator.clipboard.writeText(store.md).then(() => toast("已复制源码", "info")).catch(() => toast("复制失败", "danger"))}
-          onRequestDelete={() => { if (store.activeSlug) requestDeleteNotes([store.activeSlug]); }}
-          showLogout={authRequired}
-          onLogout={() => void handleLogout()}
+          onTitleChange={store.editTitle}
+          onPublish={() => void handlePublish()}
         />
 
         {!creating && (
@@ -341,6 +398,7 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
         {creating ? (
           <NewArticleView
             notes={store.notes}
+            folders={store.folders}
             initialDir={composeDir}
             canCancel={!!store.activeSlug}
             onCancel={() => setComposeDir(null)}
@@ -387,7 +445,51 @@ function Workspace({ theme, onThemeChange, authRequired, onLogout }: WorkspacePr
         )}
       </main>
 
-      <RightDrawer open={layout.rightOpen} tab={rightTab} selectedTag={selectedTag} width={layout.rightWidth} pulling={layout.pulling} pullWidth={layout.pullWidth} notes={store.notes} activeSlug={store.activeSlug} currentNote={store.currentNote} title={store.title} md={store.md} readOnly={store.readOnly} onTabChange={setRightTab} onSelectTag={setSelectedTag} onStartPull={layout.startPull("right")} onJumpHeading={handleJumpHeading} onOpenNote={handleSelectNote} onHydrateIndexes={() => void store.hydrateUnindexedNotes()} />
+      <RightDrawer
+        open={layout.rightOpen}
+        tab={rightTab}
+        selectedTag={selectedTag}
+        searchQuery={globalSearchQuery}
+        searchFocusTrigger={searchFocusTrigger}
+        theme={theme}
+        width={layout.rightWidth}
+        pulling={layout.pulling}
+        pullWidth={layout.pullWidth}
+        notes={store.notes}
+        activeSlug={store.activeSlug}
+        currentNote={store.currentNote}
+        title={store.title}
+        md={store.md}
+        readOnly={store.readOnly}
+        hasActiveNote={!creating && !!store.activeSlug}
+        showLogout={authRequired}
+        onTabChange={setRightTab}
+        onSelectTag={setSelectedTag}
+        onSearchQueryChange={setGlobalSearchQuery}
+        onSearchTag={handleSearchTag}
+        onClearSearchHighlight={handleClearGlobalSearchHighlight}
+        onSelectSearchResult={handleSelectSearchResult}
+        onThemeChange={onThemeChange}
+        onStartPull={layout.startPull("right")}
+        onJumpHeading={handleJumpHeading}
+        onOpenNote={handleSelectNote}
+        onHydrateIndexes={() => void store.hydrateUnindexedNotes()}
+        onOpenXhs={() => setXhsOpen(true)}
+        onExport={() => {
+          downloadTydoraFile(store.activeSlug, store.title, store.md, store.created);
+          toast("已导出 .tydora", "success");
+        }}
+        onCopySource={() =>
+          void navigator.clipboard
+            .writeText(store.md)
+            .then(() => toast("已复制源码", "info"))
+            .catch(() => toast("复制失败", "danger"))
+        }
+        onRequestDelete={() => {
+          if (store.activeSlug) requestDeleteNotes([store.activeSlug]);
+        }}
+        onLogout={() => void handleLogout()}
+      />
       <DeleteModal
         open={deleteTarget !== null}
         title={store.title || store.activeSlug}

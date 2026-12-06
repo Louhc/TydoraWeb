@@ -97,6 +97,32 @@ export interface DeleteFolderResponse {
   deleted: string[];
 }
 
+export interface CreateFolderResponse {
+  ok: boolean;
+  dir: string;
+  existed?: boolean;
+}
+
+export interface GlobalSearchMatch {
+  line: number;
+  content: string;
+}
+
+export interface GlobalSearchResultItem {
+  slug: string;
+  title: string;
+  published: boolean;
+  matches: GlobalSearchMatch[];
+}
+
+export interface GlobalSearchResponse {
+  query: string;
+  tag: string | null;
+  keyword: string;
+  totalFiles: number;
+  results: GlobalSearchResultItem[];
+}
+
 export interface UploadAssetResponse {
   ok: boolean;
   url: string;
@@ -278,6 +304,23 @@ export const notesApi = {
 
   listNotes(signal?: AbortSignal): Promise<NoteSummary[]> {
     return requestJson<NoteSummary[]>("GET", "/api/notes", undefined, { signal });
+  },
+
+  listFolders(signal?: AbortSignal): Promise<string[]> {
+    return requestJson<string[]>("GET", "/api/folders", undefined, { signal });
+  },
+
+  createFolder(dir: string, signal?: AbortSignal): Promise<CreateFolderResponse> {
+    return requestJson<CreateFolderResponse>("POST", "/api/folders", { dir }, { signal });
+  },
+
+  searchNotes(query: string, signal?: AbortSignal): Promise<GlobalSearchResponse> {
+    return requestJson<GlobalSearchResponse>(
+      "GET",
+      `/api/search?q=${encodeURIComponent(query)}`,
+      undefined,
+      { signal },
+    );
   },
 
   getNote(slug: string, signal?: AbortSignal): Promise<NoteDetail> {

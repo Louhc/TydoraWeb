@@ -19,6 +19,7 @@ interface UseNoteStoreOptions {
  */
 export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNoteStoreOptions) {
   const [notes, setNotes] = useState<NoteSummary[]>([]);
+  const [folders, setFolders] = useState<string[]>([]);
   const [activeSlug, setActiveSlug] = useState("");
   const [title, setTitle] = useState("");
   const [md, setMd] = useState("");
@@ -35,6 +36,16 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
   mdRef.current = md;
   const notesRef = useRef(notes);
   notesRef.current = notes;
+  const foldersRef = useRef(folders);
+  foldersRef.current = folders;
+
+  const refreshTreeData = useCallback(async (signal?: AbortSignal) => {
+    const [list, dirs] = await Promise.all([
+      notesApi.listNotes(signal),
+      notesApi.listFolders(signal).catch(() => [] as string[]),
+    ]);
+    return { list, dirs };
+  }, []);
   const clientOutdatedRef = useRef(clientOutdated);
   clientOutdatedRef.current = clientOutdated;
   const conflictSlugRef = useRef(conflictSlug);
@@ -157,6 +168,7 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
       openAbortRef.current?.abort();
       cancelSave();
       setNotes([]);
+      setFolders([]);
       setActiveSlug("");
       setTitle("");
       setMd("");
@@ -169,11 +181,11 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
     const ac = new AbortController();
     let mounted = true;
     setLoading(true);
-    notesApi
-      .listNotes(ac.signal)
-      .then(async (list) => {
+    refreshTreeData(ac.signal)
+      .then(async ({ list, dirs }) => {
         if (!mounted) return;
         setNotes(list);
+        setFolders(dirs);
         for (const n of list) {
           LinkIndexService.ensureFileByName(n.title || n.slug, n.slug);
         }
@@ -195,7 +207,7 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
       ac.abort();
       openAbortRef.current?.abort();
     };
-  }, [enabled, open, cancelSave]);
+  }, [enabled, open, cancelSave, refreshTreeData]);
 
   const editMd = useCallback(
     (nextMd: string) => {
@@ -239,8 +251,9 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
         syncServerUpdated(clean, res.updated);
         LinkIndexService.upsertNote(clean, resolvedTitle, initialMd);
         TagIndexService.upsertNote(clean, resolvedTitle, initialMd);
-        const list = await notesApi.listNotes();
+        const { list, dirs } = await refreshTreeData();
         setNotes(list);
+        setFolders(dirs);
         await open(clean, { skipFlush: true });
         onToastRef.current(`已创建《${resolvedTitle}》`, "info");
         return true;
@@ -250,7 +263,29 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
         return false;
       }
     },
-    [flushSave, open, syncServerUpdated],
+    [flushSave, open, refreshTreeData, syncServerUpdated],
+  );
+
+  const createFolder = useCallback(
+    async (dirPath: string): Promise<boolean> => {
+      const clean = dirPath.trim();
+      if (!clean) return false;
+      try {
+        await notesApi.createFolder(clean);
+        const dirs = await notesApi.listFolders().catch(() => {
+          const next = new Set(foldersRef.current);
+          next.add(clean);
+          return Array.from(next).sort((a, b) => a.localeCompare(b, "zh-Hans-CN"));
+        });
+        setFolders(dirs);
+        return true;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
+        onToastRef.current(`创建文件夹失败：${(e as Error).message}`, "danger");
+        return false;
+      }
+    },
+    [],
   );
 
   const deleteNotes = useCallback(
@@ -280,6 +315,7 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
         const deletedSet = new Set(deleted);
         const remaining = notesRef.current.filter((n) => !deletedSet.has(n.slug));
         setNotes(remaining);
+        notesApi.listFolders().then(setFolders).catch(() => {});
         if (deletedSet.has(activeSlugRef.current)) {
           if (remaining[0]) {
             await open(remaining[0].slug, { skipFlush: true });
@@ -327,6 +363,10 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
         removeStarred([dirPath, ...res.deleted]);
         const remaining = notesRef.current.filter((n) => !deletedSet.has(n.slug));
         setNotes(remaining);
+        const dirs = await notesApi.listFolders().catch(() =>
+          foldersRef.current.filter((d) => d !== dirPath && !d.startsWith(`${dirPath}/`)),
+        );
+        setFolders(dirs);
         if (deletedSet.has(activeSlugRef.current)) {
           if (remaining[0]) {
             await open(remaining[0].slug, { skipFlush: true });
@@ -337,7 +377,12 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
             setCreated(undefined);
           }
         }
-        onToastRef.current(`已删除文件夹及 ${res.deleted.length} 篇文章`, "danger");
+        onToastRef.current(
+          res.deleted.length > 0
+            ? `已删除文件夹及 ${res.deleted.length} 篇文章`
+            : `已删除空文件夹「${dirPath}」`,
+          "danger",
+        );
       } catch (e) {
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
         onToastRef.current(`删除文件夹失败：${(e as Error).message}`, "danger");
@@ -367,8 +412,9 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
         } else {
           LinkIndexService.ensureFileByName(res.title || res.slug, res.slug);
         }
-        const list = await notesApi.listNotes();
+        const { list, dirs } = await refreshTreeData();
         setNotes(list);
+        setFolders(dirs);
         if (isActive) {
           setActiveSlug(res.slug);
           setTitle(res.title);
@@ -384,7 +430,7 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
         return false;
       }
     },
-    [flushSave, syncServerUpdated],
+    [flushSave, refreshTreeData, syncServerUpdated],
   );
 
   const renameFolder = useCallback(
@@ -403,8 +449,9 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
           LinkIndexService.removeNote(item.from);
           TagIndexService.removeNote(item.from);
         }
-        const list = await notesApi.listNotes();
+        const { list, dirs } = await refreshTreeData();
         setNotes(list);
+        setFolders(dirs);
         for (const n of list) {
           LinkIndexService.ensureFileByName(n.title || n.slug, n.slug);
         }
@@ -412,7 +459,12 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
           const nextActive = `${toDir}${activeSlugRef.current.slice(fromDir.length)}`;
           await open(nextActive, { skipFlush: true });
         }
-        onToastRef.current(`已更新文件夹「${toDir}」（${res.moved.length} 篇）`, "success");
+        onToastRef.current(
+          res.moved.length > 0
+            ? `已更新文件夹「${toDir}」（${res.moved.length} 篇）`
+            : `已更新文件夹「${toDir}」`,
+          "success",
+        );
         return true;
       } catch (e) {
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
@@ -420,7 +472,7 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
         return false;
       }
     },
-    [flushSave, open, syncServerUpdated],
+    [flushSave, open, refreshTreeData, syncServerUpdated],
   );
 
   const duplicateNote = useCallback(
@@ -528,6 +580,7 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
 
   return {
     notes,
+    folders,
     activeSlug,
     currentNote,
     title,
@@ -545,6 +598,7 @@ export function useNoteStore({ enabled = true, onToast, onBeforeSwitch }: UseNot
     editTitle,
     flushSave,
     createNote,
+    createFolder,
     deleteActiveNote,
     deleteNotes,
     deleteFolder,

@@ -268,6 +268,39 @@ export async function startBlogServer() {
           return sendJson(res, 200, { ok: true, url: result.url, name: result.filename });
         }
 
+        // 文件夹列表 GET /api/folders（包含空文件夹，支持文件树展示新建空目录）
+        if (req.method === "GET" && seg[0] === "folders" && seg.length === 1) {
+          const folders = await vault.listFolders();
+          return sendJson(res, 200, folders);
+        }
+
+        // 创建文件夹 POST /api/folders
+        if (req.method === "POST" && seg[0] === "folders" && seg.length === 1) {
+          const stale = checkClientBuildVersion(req);
+          if (stale) return sendJson(res, stale.status, stale.payload);
+
+          const body = JSON.parse(await readUtf8Body(req));
+          const dir = String(body.dir || "").trim();
+          if (!isValidSlug(dir)) {
+            return sendJson(res, 400, { error: "bad folder", message: "目录路径不合法" });
+          }
+          if (await vault.docExists(dir)) {
+            return sendJson(res, 409, {
+              error: "already_exists",
+              message: `存在同名文章，无法创建文件夹：${dir}`,
+            });
+          }
+          const created = await vault.createFolder(dir);
+          return sendJson(res, 200, { ok: true, dir: created.dir, existed: created.existed });
+        }
+
+        // 全库全文搜索 GET /api/search?q=...
+        if (req.method === "GET" && seg[0] === "search" && seg.length === 1) {
+          const q = url.searchParams.get("q") || "";
+          const data = await vault.searchNotes(q);
+          return sendJson(res, 200, data);
+        }
+
         // 笔记列表 GET /api/notes
         if (req.method === "GET" && seg[0] === "notes" && seg.length === 1) {
           const list = await vault.listNotes((s) => auth.isProtected(s));
@@ -399,7 +432,17 @@ export async function startBlogServer() {
 
           const slugs = await vault.listSlugsByPrefix(from);
           if (slugs.length === 0) {
-            return sendJson(res, 404, { error: "not found", message: "原文件夹不存在或为空" });
+            if (!(await vault.folderExists(from))) {
+              return sendJson(res, 404, { error: "not found", message: "原文件夹不存在" });
+            }
+            if (await vault.folderExists(to)) {
+              return sendJson(res, 409, {
+                error: "already_exists",
+                message: `目标位置已存在同名文件夹：${to}`,
+              });
+            }
+            await vault.renameEmptyFolder(from, to);
+            return sendJson(res, 200, { ok: true, moved: [] });
           }
 
           const movingSet = new Set(slugs);
@@ -422,12 +465,23 @@ export async function startBlogServer() {
             plan.push({ from: oldSlug, to: newSlug });
           }
 
+          // 连同其下的空子目录一并迁移
+          const allDirs = await vault.listFolders();
+          const subDirs = allDirs.filter((d) => d.startsWith(`${from}/`));
+
           const publishedOldSlugs = [];
           for (const item of plan) {
             if (vault.getMetaEntry(item.from)?.published) {
               publishedOldSlugs.push(item.from);
             }
             await vault.renameDoc(item.from, item.to);
+          }
+
+          for (const sub of subDirs) {
+            await vault.createFolder(`${to}${sub.slice(from.length)}`);
+          }
+          if (await vault.folderExists(from)) {
+            await vault.removeFolderDir(from);
           }
 
           if (publishedOldSlugs.length > 0) {
@@ -451,7 +505,11 @@ export async function startBlogServer() {
 
           const slugs = await vault.listSlugsByPrefix(dir);
           if (slugs.length === 0) {
-            return sendJson(res, 404, { error: "not found", message: "文件夹不存在或为空" });
+            if (!(await vault.folderExists(dir))) {
+              return sendJson(res, 404, { error: "not found", message: "文件夹不存在" });
+            }
+            await vault.removeFolderDir(dir);
+            return sendJson(res, 200, { ok: true, deleted: [] });
           }
 
           // 预检所有文章权限，避免部分删除
@@ -465,6 +523,9 @@ export async function startBlogServer() {
             if (vault.getMetaEntry(slug)?.published) publishedSlugs.push(slug);
             await vault.removeDoc(slug);
             await vault.deleteMetaEntry(slug);
+          }
+          if (await vault.folderExists(dir)) {
+            await vault.removeFolderDir(dir);
           }
 
           if (publishedSlugs.length > 0) {

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ChevronDown,
   ChevronRight,
@@ -12,6 +13,7 @@ import {
   Folder,
   FolderInput,
   FolderOpen,
+  FolderPlus,
   Globe,
   GlobeLock,
   Link2,
@@ -81,26 +83,40 @@ interface MoveModalState {
   isDirectory: boolean;
 }
 
-function buildTree(notes: NoteSummary[]): TreeNode[] {
+function buildTree(notes: NoteSummary[], folders: string[] = []): TreeNode[] {
   const root: TreeNode[] = [];
   const dirs = new Map<string, TreeNode>();
-  const sorted = [...notes].sort((a, b) => a.slug.localeCompare(b.slug, "zh-Hans-CN"));
-  for (const n of sorted) {
-    const parts = n.slug.split("/");
+
+  const ensureDirPath = (dirPath: string): TreeNode[] => {
+    if (!dirPath) return root;
+    const parts = dirPath.split("/").filter(Boolean);
     let level = root;
     let acc = "";
-    for (let i = 0; i < parts.length - 1; i++) {
-      acc = acc ? `${acc}/${parts[i]}` : parts[i];
+    for (const part of parts) {
+      acc = acc ? `${acc}/${part}` : part;
       let d = dirs.get(acc);
       if (!d) {
-        d = { name: parts[i], path: acc, children: [] };
+        d = { name: part, path: acc, children: [] };
         dirs.set(acc, d);
         level.push(d);
       }
       level = d.children;
     }
+    return level;
+  };
+
+  for (const folder of folders) {
+    ensureDirPath(folder);
+  }
+
+  const sorted = [...notes].sort((a, b) => a.slug.localeCompare(b.slug, "zh-Hans-CN"));
+  for (const n of sorted) {
+    const parts = n.slug.split("/");
+    const parent = parts.slice(0, -1).join("/");
+    const level = ensureDirPath(parent);
     level.push({ name: parts[parts.length - 1], path: n.slug, children: [], note: n });
   }
+
   const sortLevel = (ls: TreeNode[]) => {
     ls.sort((a, b) =>
       !!a.note === !!b.note
@@ -180,6 +196,7 @@ function buildEditorUrl(slug: string): string {
 
 interface SidebarProps {
   notes: NoteSummary[];
+  folders?: string[];
   activeSlug: string;
   creating?: boolean;
   open: boolean;
@@ -189,6 +206,7 @@ interface SidebarProps {
   onStartPull: (e: React.MouseEvent) => void;
   onSelectNote: (slug: string) => void;
   onCreateNote: (initialDir?: string) => void;
+  onCreateFolder: (dirPath: string) => Promise<boolean>;
   onRenameNote: (fromSlug: string, toSlug: string, newTitle?: string) => Promise<boolean>;
   onRenameFolder: (fromDir: string, toDir: string) => Promise<boolean>;
   onDuplicateNote: (slug: string) => Promise<void>;
@@ -201,6 +219,7 @@ interface SidebarProps {
 
 export default function Sidebar({
   notes,
+  folders = [],
   activeSlug,
   creating = false,
   open,
@@ -210,6 +229,7 @@ export default function Sidebar({
   onStartPull,
   onSelectNote,
   onCreateNote,
+  onCreateFolder,
   onRenameNote,
   onRenameFolder,
   onDuplicateNote,
@@ -245,6 +265,28 @@ export default function Sidebar({
   } | null>(null);
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
   const [moveModal, setMoveModal] = useState<MoveModalState | null>(null);
+
+  // 鼠标拖拽移动状态（迁移自桌面端 Tydora：5px 位移阈值 + 目标高亮 + 悬停自动展开）
+  const [dragGhost, setDragGhost] = useState<{
+    srcPath: string;
+    label: string;
+    isDirectory: boolean;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [dragOverDir, setDragOverDir] = useState<string | null>(null);
+  const dragStartRef = useRef<{
+    x: number;
+    y: number;
+    path: string;
+    label: string;
+    isDirectory: boolean;
+  } | null>(null);
+  const dragActiveRef = useRef(false);
+  const dragOverDirRef = useRef<string | null>(null);
+  const suppressNextClickRef = useRef(false);
+  const autoExpandTimerRef = useRef<number | null>(null);
+  const autoExpandTargetRef = useRef<string | null>(null);
 
   const treeRef = useRef<HTMLDivElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -290,11 +332,16 @@ export default function Sidebar({
     [notes, filter, query],
   );
 
-  const tree = useMemo(() => buildTree(notes), [notes]);
+  const tree = useMemo(() => buildTree(notes, folders), [notes, folders]);
   const allDirPaths = useMemo(() => collectAllDirPaths(tree), [tree]);
   const noteBySlug = useMemo(() => new Map(notes.map((n) => [n.slug, n])), [notes]);
   const dirSet = useMemo(() => new Set(allDirPaths), [allDirPaths]);
   const treeMode = !query && filter === "all";
+
+  const noteBySlugRef = useRef(noteBySlug);
+  noteBySlugRef.current = noteBySlug;
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
 
   // 统计当前树中实际命中的折叠项数量（过滤掉已删除的历史键）
   const activeFoldedCount = useMemo(() => {
@@ -496,27 +543,61 @@ export default function Sidebar({
     requestAnimationFrame(() => treeRef.current?.focus({ preventScroll: true }));
   }, []);
 
-  const handleConfirmMove = useCallback(
-    async (targetDir: string) => {
-      if (!moveModal) return;
-      const { path, isDirectory } = moveModal;
-      setMoveModal(null);
-      const leaf = path.split("/").pop() || path;
+  /** 创建唯一名称的新文件夹并立即进入内联重命名（与桌面端 Tydora 一致） */
+  const handleCreateFolder = useCallback(
+    async (parentDir = "") => {
+      const base = "新建文件夹";
+      let leaf = base;
+      let candidate = parentDir ? `${parentDir}/${leaf}` : leaf;
+      let n = 1;
+      while (dirSet.has(candidate) || noteBySlug.has(candidate)) {
+        leaf = `${base} ${n++}`;
+        candidate = parentDir ? `${parentDir}/${leaf}` : leaf;
+      }
+      const ok = await onCreateFolder(candidate);
+      if (!ok) return;
+      if (parentDir) {
+        setExpanded((prev) => new Set([...prev, ...ancestorDirsOf(candidate), parentDir]));
+      }
+      setSelectedPaths(new Set([candidate]));
+      setEditing({ path: candidate, isDirectory: true, initialValue: leaf });
+    },
+    [dirSet, noteBySlug, onCreateFolder],
+  );
+
+  /** 工具栏点击「新建文件夹」时的落点目录：选中目录→该目录内；选中文章→其所在目录；否则根目录 */
+  const resolveToolbarFolderTarget = useCallback((): string => {
+    const sel = selectedPaths.size === 1 ? [...selectedPaths][0] : "";
+    if (sel) {
+      if (dirSet.has(sel)) return sel;
+      if (noteBySlug.has(sel)) return parentDirOf(sel);
+    }
+    return "";
+  }, [selectedPaths, dirSet, noteBySlug]);
+
+  /** 执行文章或文件夹移动到目标目录（供弹窗与拖拽共用） */
+  const moveEntryToDir = useCallback(
+    async (srcPath: string, isDirectory: boolean, targetDir: string) => {
+      const leaf = srcPath.split("/").pop() || srcPath;
       const nextPath = targetDir ? `${targetDir}/${leaf}` : leaf;
-      if (nextPath === path) return;
+      if (nextPath === srcPath) return;
+      if (isDirectory && (targetDir === srcPath || targetDir.startsWith(`${srcPath}/`))) {
+        onToast("不能将文件夹移动到自身子目录下", "danger");
+        return;
+      }
 
       if (isDirectory) {
-        const ok = await onRenameFolder(path, nextPath);
+        const ok = await onRenameFolder(srcPath, nextPath);
         if (ok) {
-          remapExpandedDirs(path, nextPath);
+          remapExpandedDirs(srcPath, nextPath);
           if (targetDir) {
             setExpanded((prev) => new Set([...prev, ...ancestorDirsOf(nextPath), targetDir]));
           }
           setSelectedPaths(new Set([nextPath]));
         }
       } else {
-        const note = noteBySlug.get(path);
-        const ok = await onRenameNote(path, nextPath, note?.title);
+        const note = noteBySlugRef.current.get(srcPath);
+        const ok = await onRenameNote(srcPath, nextPath, note?.title);
         if (ok) {
           if (targetDir) {
             setExpanded((prev) => new Set([...prev, ...ancestorDirsOf(nextPath), targetDir]));
@@ -525,8 +606,137 @@ export default function Sidebar({
         }
       }
     },
-    [moveModal, noteBySlug, onRenameFolder, onRenameNote, remapExpandedDirs],
+    [onRenameFolder, onRenameNote, onToast, remapExpandedDirs],
   );
+
+  const handleConfirmMove = useCallback(
+    async (targetDir: string) => {
+      if (!moveModal) return;
+      const { path, isDirectory } = moveModal;
+      setMoveModal(null);
+      await moveEntryToDir(path, isDirectory, targetDir);
+    },
+    [moveModal, moveEntryToDir],
+  );
+
+  // ── 鼠标拖拽移动（5px 阈值、目标目录高亮、悬停自动展开折叠目录） ──
+  const handleTreeNodeMouseDown = useCallback(
+    (e: React.MouseEvent, nodePath: string, label: string, isDirectory: boolean, readOnly: boolean) => {
+      if (e.button !== 0 || readOnly || editing || !treeMode) return;
+      dragStartRef.current = { x: e.clientX, y: e.clientY, path: nodePath, label, isDirectory };
+      dragActiveRef.current = false;
+    },
+    [editing, treeMode],
+  );
+
+  useEffect(() => {
+    const clearAutoExpand = () => {
+      if (autoExpandTimerRef.current !== null) {
+        window.clearTimeout(autoExpandTimerRef.current);
+        autoExpandTimerRef.current = null;
+      }
+      autoExpandTargetRef.current = null;
+    };
+
+    const resolveDropDir = (
+      clientX: number,
+      clientY: number,
+      srcPath: string,
+      isDirectory: boolean,
+    ): string | null => {
+      const container = treeRef.current;
+      if (!container) return null;
+      const el = document.elementFromPoint(clientX, clientY);
+      if (!el || !container.contains(el)) return null;
+
+      let targetDir = "";
+      const row = el.closest<HTMLElement>("[data-tree-path]");
+      if (row?.dataset.treePath) {
+        targetDir =
+          row.dataset.isDir === "1"
+            ? row.dataset.treePath
+            : parentDirOf(row.dataset.treePath);
+      } else {
+        targetDir = "";
+      }
+
+      if (targetDir === parentDirOf(srcPath)) return null;
+      if (isDirectory && (targetDir === srcPath || targetDir.startsWith(`${srcPath}/`))) {
+        return null;
+      }
+      return targetDir;
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      const start = dragStartRef.current;
+      if (!start) return;
+      if (!dragActiveRef.current) {
+        if (Math.abs(e.clientX - start.x) < 5 && Math.abs(e.clientY - start.y) < 5) return;
+        dragActiveRef.current = true;
+        window.getSelection()?.removeAllRanges();
+      }
+      setDragGhost({
+        srcPath: start.path,
+        label: start.label,
+        isDirectory: start.isDirectory,
+        x: e.clientX,
+        y: e.clientY,
+      });
+      const targetDir = resolveDropDir(e.clientX, e.clientY, start.path, start.isDirectory);
+      dragOverDirRef.current = targetDir;
+      setDragOverDir(targetDir);
+
+      // 悬停在折叠文件夹上 450ms 自动展开，方便拖入深层目录
+      if (targetDir && !expandedRef.current.has(targetDir)) {
+        if (autoExpandTargetRef.current !== targetDir) {
+          clearAutoExpand();
+          autoExpandTargetRef.current = targetDir;
+          autoExpandTimerRef.current = window.setTimeout(() => {
+            setExpanded((prev) => {
+              if (prev.has(targetDir)) return prev;
+              const next = new Set(prev);
+              next.add(targetDir);
+              return next;
+            });
+            autoExpandTimerRef.current = null;
+          }, 450);
+        }
+      } else {
+        clearAutoExpand();
+      }
+    };
+
+    const onMouseUp = () => {
+      const start = dragStartRef.current;
+      const wasActive = dragActiveRef.current;
+      const targetDir = dragOverDirRef.current;
+
+      dragStartRef.current = null;
+      dragActiveRef.current = false;
+      dragOverDirRef.current = null;
+      clearAutoExpand();
+      setDragGhost(null);
+      setDragOverDir(null);
+
+      if (wasActive && start) {
+        suppressNextClickRef.current = true;
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 80);
+        if (targetDir !== null) {
+          void moveEntryToDir(start.path, start.isDirectory, targetDir);
+        }
+      }
+    };
+
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    return () => {
+      clearAutoExpand();
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
+  }, [moveEntryToDir]);
 
   const copyText = useCallback(
     (text: string, label: string) => {
@@ -597,6 +807,11 @@ export default function Sidebar({
           onClick: () => onCreateNote(""),
         },
         {
+          label: "新建文件夹",
+          icon: <FolderPlus className={MENU_ICON_CLS} />,
+          onClick: () => void handleCreateFolder(""),
+        },
+        {
           label: hasExpandedDir ? "折叠全部文件夹" : "展开全部文件夹",
           icon: hasExpandedDir ? (
             <ChevronsDownUp className={MENU_ICON_CLS} />
@@ -661,6 +876,11 @@ export default function Sidebar({
           onClick: () => onCreateNote(ctxMenu.path),
         },
         {
+          label: "在此新建子文件夹",
+          icon: <FolderPlus className={MENU_ICON_CLS} />,
+          onClick: () => void handleCreateFolder(ctxMenu.path),
+        },
+        {
           label: ctxMenu.isOpen ? "收起此目录" : "展开此目录",
           icon: ctxMenu.isOpen ? (
             <ChevronsDownUp className={MENU_ICON_CLS} />
@@ -711,7 +931,8 @@ export default function Sidebar({
           onClick: () => copyText(ctxMenu.path, "目录路径"),
         },
         {
-          label: `删除文件夹（${ctxMenu.noteCount} 篇）`,
+          label:
+            ctxMenu.noteCount > 0 ? `删除文件夹（${ctxMenu.noteCount} 篇）` : "删除空文件夹",
           icon: <Trash2 className={MENU_ICON_CLS} />,
           danger: true,
           disabled: ctxMenu.readOnly,
@@ -742,6 +963,11 @@ export default function Sidebar({
         label: "新建文章",
         icon: <FilePlus2 className={MENU_ICON_CLS} />,
         onClick: () => onCreateNote(parentDir),
+      },
+      {
+        label: "新建文件夹",
+        icon: <FolderPlus className={MENU_ICON_CLS} />,
+        onClick: () => void handleCreateFolder(parentDir),
       },
       {
         label: "重命名",
@@ -838,6 +1064,7 @@ export default function Sidebar({
     selectedPaths,
     noteBySlug,
     onCreateNote,
+    handleCreateFolder,
     handleCollapseAll,
     handleExpandAll,
     onToast,
@@ -919,6 +1146,7 @@ export default function Sidebar({
       const displayLabel = note.title || node.name;
 
       const handleNoteClick = (e: React.MouseEvent) => {
+        if (suppressNextClickRef.current) return;
         const now = Date.now();
         const isFastDouble =
           lastClickRef.current.path === note.slug && now - lastClickRef.current.at < 260;
@@ -1009,6 +1237,7 @@ export default function Sidebar({
           data-tree-path={note.slug}
           data-is-dir="0"
           onClick={handleNoteClick}
+          onMouseDown={(e) => handleTreeNodeMouseDown(e, note.slug, displayLabel, false, readOnly)}
           onContextMenu={handleNoteContextMenu}
           title={note.slug}
           className={`tree-row w-full text-left pr-2.5 py-1.5 rounded-md flex items-center gap-2 transition-colors cursor-pointer ${
@@ -1017,7 +1246,7 @@ export default function Sidebar({
               : isSelected
                 ? "tree-row-selected text-[var(--text-primary)]"
                 : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-          }${starred ? " starred" : ""}`}
+          }${starred ? " starred" : ""}${dragGhost?.srcPath === note.slug ? " opacity-45" : ""}`}
           style={{ paddingLeft: depth * 14 + 10 }}
         >
           <span
@@ -1054,6 +1283,7 @@ export default function Sidebar({
     const folderReadOnly = descendantNotes.some((n) => isReadOnlyNote(n));
 
     const handleFolderClick = (e: React.MouseEvent) => {
+      if (suppressNextClickRef.current) return;
       const now = Date.now();
       const isFastDouble =
         lastClickRef.current.path === node.path && now - lastClickRef.current.at < 260;
@@ -1115,12 +1345,18 @@ export default function Sidebar({
       }
     }
 
+    const isDragTarget = dragOverDir === node.path;
+
     return (
-      <div key={node.path} className="tree-branch">
+      <div key={node.path} className={`tree-branch${isDragTarget ? " drag-over-branch" : ""}`}>
         <div
           className={`group flex items-center rounded-md transition-colors ${
-            isSelected ? "tree-row-selected" : "hover:bg-[var(--bg-hover)]"
-          }${starred ? " starred" : ""}`}
+            isDragTarget
+              ? "tree-drag-over"
+              : isSelected
+                ? "tree-row-selected"
+                : "hover:bg-[var(--bg-hover)]"
+          }${starred ? " starred" : ""}${dragGhost?.srcPath === node.path ? " opacity-45" : ""}`}
           onContextMenu={handleFolderContextMenu}
         >
           {isEditing ? (
@@ -1165,6 +1401,9 @@ export default function Sidebar({
                 data-tree-path={node.path}
                 data-is-dir="1"
                 onClick={handleFolderClick}
+                onMouseDown={(e) =>
+                  handleTreeNodeMouseDown(e, node.path, node.name, true, folderReadOnly)
+                }
                 title={node.path}
                 className="flex-1 min-w-0 text-left pr-1 py-1.5 flex items-center gap-1.5 text-xs text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                 style={{ paddingLeft: depth * 14 + 6 }}
@@ -1212,12 +1451,23 @@ export default function Sidebar({
             className="tree-children space-y-0.5"
             style={{ "--tree-depth": depth } as React.CSSProperties}
           >
-            {visibleChildren.map((child) => renderNode(child, depth + 1))}
-            {renderFoldedSection(
-              foldedChildren,
-              normalizeTreeKey(node.path),
-              node.name,
-              depth + 1,
+            {visibleChildren.length === 0 && foldedChildren.length === 0 ? (
+              <div
+                className="py-1 text-[11px] italic text-[var(--text-tertiary)] select-none"
+                style={{ paddingLeft: (depth + 1) * 14 + 10 }}
+              >
+                空文件夹
+              </div>
+            ) : (
+              <>
+                {visibleChildren.map((child) => renderNode(child, depth + 1))}
+                {renderFoldedSection(
+                  foldedChildren,
+                  normalizeTreeKey(node.path),
+                  node.name,
+                  depth + 1,
+                )}
+              </>
             )}
           </div>
         )}
@@ -1312,6 +1562,15 @@ export default function Sidebar({
               {activeFoldedCount > 0 ? `已折叠 ${activeFoldedCount} 项` : "文件树"}
             </span>
             <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleCreateFolder(resolveToolbarFolderTarget())}
+                title="新建文件夹"
+                aria-label="新建文件夹"
+                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+              </button>
               {activeFoldedCount > 0 && (
                 <button
                   type="button"
@@ -1371,7 +1630,9 @@ export default function Sidebar({
           e.preventDefault();
           setCtxMenu({ kind: "blank", x: e.clientX, y: e.clientY });
         }}
-        className="sidebar-tree-body flex-1 overflow-y-auto px-2 pb-3 space-y-0.5 min-h-0 outline-none select-none"
+        className={`sidebar-tree-body flex-1 overflow-y-auto px-2 pb-3 space-y-0.5 min-h-0 outline-none select-none${
+          dragGhost ? " dragging" : ""
+        }${dragOverDir === "" ? " drag-over-root" : ""}`}
       >
         {treeMode ? (
           tree.length === 0 ? (
@@ -1482,6 +1743,27 @@ export default function Sidebar({
         onConfirm={(dir) => void handleConfirmMove(dir)}
         onCancel={() => setMoveModal(null)}
       />
+
+      {dragGhost &&
+        createPortal(
+          <div
+            className="tree-drag-ghost"
+            style={{ left: dragGhost.x + 14, top: dragGhost.y + 12 }}
+          >
+            {dragGhost.isDirectory ? (
+              <Folder className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+            ) : (
+              <FileText className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+            )}
+            <span className="truncate max-w-[160px]">{dragGhost.label}</span>
+            {dragOverDir !== null && (
+              <span className="text-[10px] text-[var(--accent)] font-mono shrink-0">
+                → {dragOverDir || "根目录"}
+              </span>
+            )}
+          </div>,
+          document.body,
+        )}
     </aside>
   );
 }

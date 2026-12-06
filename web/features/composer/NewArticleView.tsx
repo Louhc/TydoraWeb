@@ -15,6 +15,7 @@ import type { NoteSummary } from "../../api/notesApi";
 
 interface NewArticleViewProps {
   notes: NoteSummary[];
+  folders?: string[];
   initialDir?: string;
   canCancel: boolean;
   onCancel: () => void;
@@ -86,6 +87,7 @@ function extractExistingDirs(notes: NoteSummary[]): string[] {
  */
 export default function NewArticleView({
   notes,
+  folders = [],
   initialDir = "",
   canCancel,
   onCancel,
@@ -137,10 +139,10 @@ export default function NewArticleView({
 
   const existingDirs = useMemo(() => {
     const base = extractExistingDirs(notes);
-    const merged = new Set([...base, ...customDirs]);
+    const merged = new Set([...base, ...folders, ...customDirs]);
     if (dir) merged.add(dir);
     return Array.from(merged).sort((a, b) => a.localeCompare(b, "zh-Hans-CN"));
-  }, [notes, customDirs, dir]);
+  }, [notes, folders, customDirs, dir]);
 
   const effectiveSlugPart = slugTouched ? slugPart.trim() : slugSegmentFromTitle(title);
 

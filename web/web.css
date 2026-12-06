@@ -446,3 +446,47 @@ body {
   opacity: 0.65;
   margin: var(--menu-divider-margin-y, 3px) 6px;
 }
+
+/* ── 文件树拖拽移动反馈 ── */
+.sidebar-tree-body.dragging {
+  cursor: grabbing;
+}
+.sidebar-tree-body.drag-over-root {
+  background: rgba(var(--accent-rgb, 137, 180, 250), 0.08);
+  outline: 1px dashed rgba(var(--accent-rgb, 137, 180, 250), 0.55);
+  outline-offset: -3px;
+  border-radius: 6px;
+}
+.tree-branch.drag-over-branch {
+  background: rgba(var(--accent-rgb, 137, 180, 250), 0.14);
+  border-radius: 6px;
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1.5px;
+}
+.tree-drag-over {
+  background: transparent !important;
+}
+.tree-drag-ghost {
+  position: fixed;
+  z-index: 9500;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--accent);
+  color: var(--text-primary);
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  white-space: nowrap;
+}
+
+/* ── 全局搜索高亮标记 ── */
+.search-result-mark {
+  background: rgba(var(--accent-rgb, 137, 180, 250), 0.28);
+  color: var(--text-primary);
+  border-radius: 2px;
+  padding: 0 1px;
+}

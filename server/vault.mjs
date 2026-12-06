@@ -3,11 +3,17 @@
  */
 import crypto from "node:crypto";
 import path from "node:path";
-import { mkdir, readdir, readFile, rename, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import {
   TYDORA_EXT,
   createTydoraDocument,
+  extractTagsFromMarkdown,
+  foldQuery,
+  foldText,
   isValidSlug,
+  matchContent,
+  matchesTagQuery,
+  parseTagSearchQuery,
   parseTydoraDocument,
   serializeTydoraDocument,
 } from "./dist/shared.mjs";
@@ -73,6 +79,10 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
 
   function docPathOf(slug) {
     return path.join(vaultDir, slug + TYDORA_EXT);
+  }
+
+  function folderPathOf(dirPath) {
+    return path.join(vaultDir, dirPath);
   }
 
   function historyDirOf(slug) {
@@ -184,19 +194,6 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
     return { conflict: false, doc };
   }
 
-  async function pruneEmptyParentDirs(filePath) {
-    const rootResolved = path.resolve(vaultDir);
-    let cur = path.dirname(path.resolve(filePath));
-    while (cur !== rootResolved && cur.startsWith(rootResolved + path.sep)) {
-      try {
-        await rmdir(cur);
-      } catch {
-        break;
-      }
-      cur = path.dirname(cur);
-    }
-  }
-
   async function removeDoc(slug) {
     if (!isValidSlug(slug)) throw new Error("bad slug");
     const targetPath = docPathOf(slug);
@@ -205,7 +202,6 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
       await saveHistorySnapshot(slug, existingRaw, "deleted");
     }
     await unlink(targetPath).catch(() => {});
-    await pruneEmptyParentDirs(targetPath);
   }
 
   async function renameDoc(fromSlug, toSlug, { title } = {}) {
@@ -232,7 +228,6 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
 
     if (fromSlug !== toSlug) {
       await unlink(fromPath).catch(() => {});
-      await pruneEmptyParentDirs(fromPath);
       if (meta[fromSlug]) {
         meta[toSlug] = { ...meta[fromSlug] };
         delete meta[fromSlug];
@@ -247,6 +242,122 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
     const slugs = await walkSlugs();
     const prefix = `${dirPrefix}/`;
     return slugs.filter((s) => s.startsWith(prefix));
+  }
+
+  async function folderExists(dirPath) {
+    if (!isValidSlug(dirPath)) return false;
+    try {
+      const st = await stat(folderPathOf(dirPath));
+      return st.isDirectory();
+    } catch {
+      return false;
+    }
+  }
+
+  async function createFolder(dirPath) {
+    if (!isValidSlug(dirPath)) throw new Error("bad folder");
+    const target = folderPathOf(dirPath);
+    const existed = await folderExists(dirPath);
+    await mkdir(target, { recursive: true });
+    return { dir: dirPath, existed };
+  }
+
+  async function renameEmptyFolder(fromDir, toDir) {
+    if (!isValidSlug(fromDir) || !isValidSlug(toDir)) throw new Error("bad folder");
+    const fromFull = folderPathOf(fromDir);
+    const toFull = folderPathOf(toDir);
+    await mkdir(path.dirname(toFull), { recursive: true });
+    await rename(fromFull, toFull);
+  }
+
+  async function removeFolderDir(dirPath) {
+    if (!isValidSlug(dirPath)) throw new Error("bad folder");
+    const target = folderPathOf(dirPath);
+    await rm(target, { recursive: true, force: true });
+  }
+
+  async function listFolders(dir = vaultDir, base = "", out = []) {
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith(".")) continue;
+      const rel = base ? `${base}/${e.name}` : e.name;
+      out.push(rel);
+      await listFolders(path.join(dir, e.name), rel, out);
+    }
+    if (!base) {
+      out.sort((a, b) => a.localeCompare(b, "zh-Hans-CN"));
+    }
+    return out;
+  }
+
+  /**
+   * 全库全文搜索（复用 shared/vault-search.ts：T1 字形折叠 + Ruby 三形 + `#标签 关键字`）。
+   */
+  async function searchNotes(rawQuery, maxFiles = 50) {
+    const trimmed = String(rawQuery || "").trim();
+    if (!trimmed) {
+      return { query: "", tag: null, keyword: "", totalFiles: 0, results: [] };
+    }
+
+    const parsedTag = parseTagSearchQuery(trimmed);
+    const tagFilter = parsedTag ? parsedTag.tag : null;
+    const keyword = parsedTag ? parsedTag.keyword : trimmed;
+    const foldedKeyword = keyword ? foldQuery(keyword.toLowerCase()) : "";
+
+    const slugs = await walkSlugs();
+    const results = [];
+
+    for (const slug of slugs) {
+      let doc;
+      try {
+        doc = await readDoc(slug);
+      } catch {
+        continue;
+      }
+      const title = doc.title || slug;
+      const body = doc.body || "";
+
+      if (tagFilter) {
+        const fileTags = extractTagsFromMarkdown(body);
+        if (!fileTags.some((t) => matchesTagQuery(t, tagFilter))) {
+          continue;
+        }
+        if (!foldedKeyword) {
+          results.push({
+            slug,
+            title,
+            published: !!meta[slug]?.published,
+            matches: [],
+            score: 1,
+          });
+          continue;
+        }
+      }
+
+      const titleHit = foldText(title.toLowerCase()).includes(foldedKeyword);
+      const slugHit = foldText(slug.toLowerCase()).includes(foldedKeyword);
+      const lineMatches = matchContent(body, foldedKeyword, 5);
+
+      if (titleHit || slugHit || lineMatches) {
+        results.push({
+          slug,
+          title,
+          published: !!meta[slug]?.published,
+          matches: lineMatches || [],
+          score: (titleHit ? 4 : 0) + (slugHit ? 2 : 0) + (lineMatches ? lineMatches.length : 0),
+        });
+      }
+    }
+
+    results.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, "zh-Hans-CN"));
+    const totalFiles = results.length;
+    return {
+      query: trimmed,
+      tag: tagFilter,
+      keyword,
+      totalFiles,
+      results: results.slice(0, maxFiles).map(({ score: _score, ...item }) => item),
+    };
   }
 
   async function walkSlugs(dir = vaultDir, base = "", out = []) {
@@ -338,6 +449,12 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
     renameDoc,
     removeDoc,
     listSlugsByPrefix,
+    folderExists,
+    createFolder,
+    renameEmptyFolder,
+    removeFolderDir,
+    listFolders,
+    searchNotes,
     listNotes,
     saveImageAsset,
     readImageAsset,

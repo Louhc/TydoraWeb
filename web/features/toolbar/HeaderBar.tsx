@@ -1,40 +1,22 @@
-import { useEffect, useRef, useState } from "react";
 import {
-  Check,
   ChevronRight,
   Code2,
-  Copy,
-  Download,
   Eye,
   FileText,
   Folder,
   Lock,
-  LogOut,
-  Moon,
-  MoreHorizontal,
   PanelLeft,
   PanelRight,
   Send,
-  Sparkles,
-  Sun,
-  Trash2,
 } from "lucide-react";
 import { BLOG_FRONTEND_URL } from "../../api/notesApi";
 import type { EditorMode } from "../../editor/commands";
 import type { SaveStatus } from "../../state/useAutoSave";
-import { THEME_OPTIONS, type ThemeId } from "../../state/useTheme";
-
-const THEME_SWATCH: Record<ThemeId, { bg: string; accent: string }> = {
-  "black-yellow": { bg: "#272729", accent: "#f6d679" },
-  dark: { bg: "#1e1e2e", accent: "#89b4fa" },
-  white: { bg: "#ffffff", accent: "#2563eb" },
-};
 
 interface HeaderBarProps {
   leftOpen: boolean;
   rightOpen: boolean;
   mode: EditorMode;
-  theme: ThemeId;
   activeSlug: string;
   title: string;
   saveStatus: SaveStatus;
@@ -45,22 +27,14 @@ interface HeaderBarProps {
   onToggleLeft: () => void;
   onToggleRight: () => void;
   onChangeMode: (next: EditorMode) => void;
-  onThemeChange: (next: ThemeId) => void;
   onTitleChange: (next: string) => void;
   onPublish: () => void;
-  onOpenXhs: () => void;
-  onExport: () => void;
-  onCopySource: () => void;
-  onRequestDelete: () => void;
-  showLogout?: boolean;
-  onLogout?: () => void;
 }
 
 export default function HeaderBar({
   leftOpen,
   rightOpen,
   mode,
-  theme,
   activeSlug,
   title,
   saveStatus,
@@ -71,56 +45,18 @@ export default function HeaderBar({
   onToggleLeft,
   onToggleRight,
   onChangeMode,
-  onThemeChange,
   onTitleChange,
   onPublish,
-  onOpenXhs,
-  onExport,
-  onCopySource,
-  onRequestDelete,
-  showLogout,
-  onLogout,
 }: HeaderBarProps) {
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [themeOpen, setThemeOpen] = useState(false);
-  const moreRef = useRef<HTMLDivElement>(null);
-  const themeRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!moreOpen && !themeOpen) return;
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (moreOpen && moreRef.current && !moreRef.current.contains(target)) {
-        setMoreOpen(false);
-      }
-      if (themeOpen && themeRef.current && !themeRef.current.contains(target)) {
-        setThemeOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setMoreOpen(false);
-        setThemeOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [moreOpen, themeOpen]);
-
   const slugParts = activeSlug ? activeSlug.split("/") : [];
   const dirPath = slugParts.length > 1 ? slugParts.slice(0, -1).join("/") : "";
-  const activeThemeMeta = THEME_OPTIONS.find((o) => o.id === theme) ?? THEME_OPTIONS[0];
-  const ActiveThemeIcon = theme === "white" ? Sun : theme === "dark" ? Moon : Sparkles;
 
   return (
     <header className="h-12 px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 z-20 bg-[var(--bg-primary)]">
       {/* 左侧：侧栏折叠 + 保存状态 */}
       <div className="flex items-center gap-2 shrink-0">
         <button
+          type="button"
           onClick={onToggleLeft}
           title="切换左侧文章栏 (⌘\)"
           className={`p-1.5 rounded-md transition-colors cursor-pointer ${
@@ -208,7 +144,7 @@ export default function HeaderBar({
         )}
       </div>
 
-      {/* 右侧：即时/源码切换、前台、发布、主题、右侧抽屉、更多菜单 */}
+      {/* 右侧：即时/源码切换、前台、发布、右侧栏开关（主题与更多操作已移至右侧栏） */}
       <div className="flex items-center gap-1.5 shrink-0">
         <div
           className="flex items-center p-0.5 rounded-md bg-[var(--bg-secondary)]"
@@ -216,6 +152,7 @@ export default function HeaderBar({
           aria-label="编辑模式"
         >
           <button
+            type="button"
             onClick={() => onChangeMode("wysiwym")}
             title="即时渲染 (Ctrl+/)"
             className={`px-2 py-1 rounded text-xs flex items-center gap-1 transition-colors cursor-pointer ${
@@ -228,6 +165,7 @@ export default function HeaderBar({
             <span className="hidden md:inline">即时</span>
           </button>
           <button
+            type="button"
             onClick={() => onChangeMode("source")}
             title="源码模式 (Ctrl+/)"
             className={`px-2 py-1 rounded text-xs flex items-center gap-1 transition-colors cursor-pointer ${
@@ -242,6 +180,7 @@ export default function HeaderBar({
         </div>
 
         <button
+          type="button"
           onClick={() => window.open(BLOG_FRONTEND_URL, "_blank")}
           title="打开博客前台"
           className="px-2 py-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -251,6 +190,7 @@ export default function HeaderBar({
         </button>
 
         <button
+          type="button"
           onClick={onPublish}
           disabled={readOnly || !hasActiveNote || publishing}
           className="px-3 py-1.5 rounded-md text-xs font-semibold bg-[var(--accent)] hover:opacity-90 text-[var(--bg-secondary)] flex items-center gap-1.5 transition-opacity cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
@@ -259,76 +199,11 @@ export default function HeaderBar({
           <span>{publishing ? "发布中" : "发布"}</span>
         </button>
 
-        {/* 主题切换独立轻菜单 */}
-        <div className="relative" ref={themeRef}>
-          <button
-            type="button"
-            onClick={() => {
-              setMoreOpen(false);
-              setThemeOpen((v) => !v);
-            }}
-            title={`切换主题（当前：${activeThemeMeta.label}）`}
-            aria-label="切换主题"
-            aria-haspopup="menu"
-            aria-expanded={themeOpen}
-            className={`p-1.5 rounded-md transition-colors cursor-pointer ${
-              themeOpen
-                ? "text-[var(--accent)] bg-[var(--bg-hover)]"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-            }`}
-          >
-            <ActiveThemeIcon className="w-4 h-4" />
-          </button>
-
-          {themeOpen && (
-            <div
-              role="menu"
-              aria-label="主题选择"
-              className="absolute right-0 mt-1.5 w-36 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-xl py-1 z-40"
-            >
-              {THEME_OPTIONS.map((opt) => {
-                const active = theme === opt.id;
-                const swatch = THEME_SWATCH[opt.id];
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={active}
-                    onClick={() => {
-                      onThemeChange(opt.id);
-                      setThemeOpen(false);
-                    }}
-                    className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                      active
-                        ? "text-[var(--text-primary)] bg-[var(--bg-hover)] font-medium"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <span
-                        className="w-3.5 h-3.5 rounded-full border border-[var(--border)] flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: swatch.bg }}
-                        aria-hidden
-                      >
-                        <span
-                          className="w-1.5 h-1.5 rounded-full"
-                          style={{ backgroundColor: swatch.accent }}
-                        />
-                      </span>
-                      <span>{opt.label}</span>
-                    </span>
-                    {active && <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
         <button
+          type="button"
           onClick={onToggleRight}
-          title="大纲与文章属性"
+          title="右侧工具栏（搜索 · 大纲 · 属性 · 主题与更多）"
+          aria-label="切换右侧栏"
           className={`p-1.5 rounded-md transition-colors cursor-pointer ${
             rightOpen
               ? "text-[var(--accent)] bg-[var(--bg-hover)]"
@@ -337,88 +212,6 @@ export default function HeaderBar({
         >
           <PanelRight className="w-4 h-4" />
         </button>
-
-        <div className="relative" ref={moreRef}>
-          <button
-            onClick={() => {
-              setThemeOpen(false);
-              setMoreOpen((v) => !v);
-            }}
-            title="更多操作"
-            className={`p-1.5 rounded-md transition-colors cursor-pointer ${
-              moreOpen
-                ? "text-[var(--text-primary)] bg-[var(--bg-hover)]"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-            }`}
-          >
-            <MoreHorizontal className="w-4 h-4" />
-          </button>
-
-          {moreOpen && (
-            <div className="absolute right-0 mt-1.5 w-44 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-xl py-1 z-40">
-              <button
-                onClick={() => {
-                  setMoreOpen(false);
-                  onOpenXhs();
-                }}
-                disabled={readOnly || !hasActiveNote}
-                className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                <span>小红书卡片</span>
-              </button>
-              <button
-                onClick={() => {
-                  setMoreOpen(false);
-                  onExport();
-                }}
-                disabled={!hasActiveNote}
-                className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-              >
-                <Download className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                <span>导出 .tydora</span>
-              </button>
-              <button
-                onClick={() => {
-                  setMoreOpen(false);
-                  onCopySource();
-                }}
-                disabled={!hasActiveNote}
-                className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-              >
-                <Copy className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                <span>复制源码</span>
-              </button>
-              <div className="my-1 border-t border-[var(--border)]/50" />
-              <button
-                onClick={() => {
-                  setMoreOpen(false);
-                  onRequestDelete();
-                }}
-                disabled={readOnly || !hasActiveNote}
-                className="w-full px-3 py-1.5 text-left text-xs text-[var(--danger)] hover:bg-[var(--bg-hover)] flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>删除文章</span>
-              </button>
-              {showLogout && onLogout && (
-                <>
-                  <div className="my-1 border-t border-[var(--border)]/50" />
-                  <button
-                    onClick={() => {
-                      setMoreOpen(false);
-                      onLogout();
-                    }}
-                    className="w-full px-3 py-1.5 text-left text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 cursor-pointer"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>退出登录</span>
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
       </div>
     </header>
   );

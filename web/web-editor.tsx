@@ -278,9 +278,10 @@ export interface WebEditorHandle {
   getScrollTop: () => number;
   setScrollTop: (top: number) => void;
   scrollToHeading: (text: string, occurrenceIndex?: number) => void;
-  setSearchHighlight: (query: string) => void;
+  setSearchHighlight: (query: string, fold?: boolean) => void;
   clearSearchHighlight: () => void;
   setSearchHighlightCurrent: (mdFrom: number, mdTo: number) => void;
+  scrollToFirstSearchHighlight: () => void;
   cloneDomForExport: () => HTMLElement | null;
 }
 
@@ -442,8 +443,10 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
         const fallback = headings.find((h) => (h.textContent ?? "").trim() === text);
         fallback?.scrollIntoView({ behavior: "smooth", block: "center" });
       },
-      setSearchHighlight: (query: string) => {
-        if (editor && !editor.isDestroyed) (editor.commands as any).setSearchHighlight?.(query);
+      setSearchHighlight: (query: string, fold = false) => {
+        if (editor && !editor.isDestroyed) {
+          (editor.commands as any).setSearchHighlight?.(query, fold);
+        }
       },
       clearSearchHighlight: () => {
         if (editor && !editor.isDestroyed) (editor.commands as any).clearSearchHighlight?.();
@@ -452,6 +455,14 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
         if (editor && !editor.isDestroyed) {
           (editor.commands as any).setSearchHighlightCurrent?.(mdFrom, mdTo);
         }
+      },
+      scrollToFirstSearchHighlight: () => {
+        const root = editor && !editor.isDestroyed ? editor.view.dom : null;
+        if (!root) return;
+        const target =
+          root.querySelector<HTMLElement>(".search-highlight-current") ||
+          root.querySelector<HTMLElement>(".search-highlight");
+        target?.scrollIntoView({ behavior: "smooth", block: "center" });
       },
       cloneDomForExport: () => {
         if (!editor || editor.isDestroyed) return null;
