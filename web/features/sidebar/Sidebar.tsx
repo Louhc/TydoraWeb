@@ -23,9 +23,12 @@ import {
   ListTree,
   Lock,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   Search,
   Settings,
+  ShieldCheck,
   Star,
   Trash2,
   X,
@@ -272,7 +275,9 @@ interface SidebarProps {
   onDeleteSelection: (payload: { slugs: string[]; dirs: string[] }) => void;
   onPublishNote: (slug: string) => Promise<void>;
   onUnpublishNote: (slug: string) => Promise<void>;
-  onOpenSettings: () => void;
+  onTogglePinNote: (slug: string, pinned: boolean) => Promise<boolean>;
+  onEnableProtection: (slug: string) => Promise<{ ok: boolean; error?: string }>;
+  onOpenSettings: (tab?: "general" | "editor" | "theme" | "actions" | "shortcuts" | "about") => void;
   onToast: (text: string, type?: "success" | "info" | "danger") => void;
 }
 
@@ -298,6 +303,8 @@ export default function Sidebar({
   onDeleteSelection,
   onPublishNote,
   onUnpublishNote,
+  onTogglePinNote,
+  onEnableProtection,
   onOpenSettings,
   onToast,
 }: SidebarProps) {
@@ -1316,6 +1323,28 @@ export default function Sidebar({
           void (note.published ? onUnpublishNote(note.slug) : onPublishNote(note.slug)),
       },
       {
+        label: note.pinned ? "取消博客置顶" : "置顶到博客",
+        icon: note.pinned ? (
+          <PinOff className={MENU_ICON_CLS} />
+        ) : (
+          <Pin className={MENU_ICON_CLS} />
+        ),
+        disabled: readOnly,
+        onClick: () => void onTogglePinNote(note.slug, !note.pinned),
+      },
+      note.protected
+        ? {
+            label: "已只读保护（去设置解除）",
+            icon: <ShieldCheck className={MENU_ICON_CLS} />,
+            onClick: () => onOpenSettings("actions"),
+          }
+        : {
+            label: "开启只读保护",
+            icon: <Lock className={MENU_ICON_CLS} />,
+            disabled: readOnly,
+            onClick: () => void onEnableProtection(note.slug),
+          },
+      {
         label: "复制路径",
         icon: <Link2 className={MENU_ICON_CLS} />,
         separator: true,
@@ -1368,6 +1397,9 @@ export default function Sidebar({
     onDuplicateNote,
     onPublishNote,
     onUnpublishNote,
+    onTogglePinNote,
+    onEnableProtection,
+    onOpenSettings,
   ]);
 
   const dragPathSet = useMemo(
@@ -1557,6 +1589,11 @@ export default function Sidebar({
           />
           {showFileIcons && <FileText className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />}
           <span className="tree-name text-[13px] truncate flex-1">{displayLabel}</span>
+          {note.pinned && (
+            <span title="博客置顶" className="inline-flex shrink-0">
+              <Pin className="w-3 h-3 text-[var(--accent)] opacity-85" aria-hidden="true" />
+            </span>
+          )}
           {starred && (
             <Star
               className="tree-star w-3 h-3 shrink-0"
@@ -1565,7 +1602,9 @@ export default function Sidebar({
             />
           )}
           {note.protected && (
-            <Lock className="w-3 h-3 shrink-0 text-[var(--text-tertiary)]" />
+            <span title="只读保护（可在设置中输入 Token 解除）" className="inline-flex shrink-0">
+              <Lock className="w-3 h-3 text-[var(--text-tertiary)]" aria-hidden="true" />
+            </span>
           )}
           <span className="text-[10px] shrink-0 text-[var(--text-tertiary)] tabular-nums">
             {formatRelativeTime(note.updated)}
@@ -1793,7 +1832,7 @@ export default function Sidebar({
       aria-hidden={isMobile && !open ? true : undefined}
       className={
         isMobile
-          ? `side-left side-mobile fixed inset-y-0 left-0 z-40 w-[min(84vw,320px)] bg-[var(--bg-secondary)] border-r border-[var(--border)]/60 shadow-2xl flex flex-col transition-transform duration-200 ease-out overflow-hidden ${
+          ? `side-left side-mobile fixed inset-y-0 left-0 z-40 w-[min(84vw,320px)] bg-[var(--bg-secondary)] border-r border-t-border/60 shadow-2xl flex flex-col transition-transform duration-200 ease-out overflow-hidden ${
               open ? "translate-x-0" : "-translate-x-full pointer-events-none"
             }`
           : `side-left relative shrink-0 bg-[var(--bg-secondary)] flex flex-col transition-all duration-200 ease-out overflow-hidden ${
@@ -1818,7 +1857,7 @@ export default function Sidebar({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索文章..."
-              className="w-full bg-[var(--bg-primary)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] pl-8 pr-2.5 py-1.5 rounded-md border border-transparent focus:border-[var(--accent)]/60 focus:outline-none transition-colors"
+              className="w-full bg-[var(--bg-primary)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] pl-8 pr-2.5 py-1.5 rounded-md border border-transparent focus:border-t-accent/60 focus:outline-none transition-colors"
             />
           </div>
           <button
@@ -1827,7 +1866,7 @@ export default function Sidebar({
             title="新建文章"
             className={`shrink-0 h-[30px] px-2.5 rounded-md text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer ${
               creating
-                ? "bg-[var(--bg-surface)] text-[var(--accent)] ring-1 ring-[var(--accent)]/60"
+                ? "bg-[var(--bg-surface)] text-[var(--accent)] ring-1 ring-t-accent/60"
                 : "bg-[var(--accent)] hover:opacity-90 text-[var(--bg-secondary)]"
             }`}
           >
@@ -1847,7 +1886,7 @@ export default function Sidebar({
         </div>
 
         {/* 状态筛选 */}
-        <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-md bg-[var(--bg-primary)]/70">
+        <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-md bg-t-bg/70">
           {(
             [
               ["all", "全部"],
@@ -1964,7 +2003,7 @@ export default function Sidebar({
         {selectedPaths.size > 1 && (
           <div
             data-batch-bar="1"
-            className="flex items-center justify-between gap-1 px-2 py-1 rounded-md bg-[var(--accent)]/14 border border-[var(--accent)]/35 text-[11px] text-[var(--text-primary)]"
+            className="flex items-center justify-between gap-1 px-2 py-1 rounded-md bg-t-accent/14 border border-t-accent/35 text-[11px] text-[var(--text-primary)]"
           >
             <span className="font-medium truncate tabular-nums">
               已选 {selectedPaths.size} 项
@@ -2012,7 +2051,7 @@ export default function Sidebar({
                 onClick={() => requestDeletePaths(selectedPaths)}
                 title="批量删除 (Delete)"
                 aria-label="批量删除"
-                className="p-1 rounded hover:bg-[var(--danger)]/15 text-[var(--danger)] cursor-pointer"
+                className="p-1 rounded hover:bg-t-danger/15 text-[var(--danger)] cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -2143,6 +2182,11 @@ export default function Sidebar({
                   <span className="tree-name text-[13px] font-medium truncate flex-1">
                     {n.title || "未命名文章"}
                   </span>
+                  {n.pinned && (
+                    <span title="博客置顶" className="inline-flex shrink-0">
+                      <Pin className="w-3 h-3 text-[var(--accent)] opacity-85" aria-hidden="true" />
+                    </span>
+                  )}
                   {starred && (
                     <Star
                       className="tree-star w-3 h-3 shrink-0"
@@ -2151,7 +2195,9 @@ export default function Sidebar({
                     />
                   )}
                   {n.protected && (
-                    <Lock className="w-3 h-3 shrink-0 text-[var(--text-tertiary)]" />
+                    <span title="只读保护（可在设置中输入 Token 解除）" className="inline-flex shrink-0">
+                      <Lock className="w-3 h-3 text-[var(--text-tertiary)]" aria-hidden="true" />
+                    </span>
                   )}
                 </div>
                 <div className="mt-1 pl-3.5 flex items-center justify-between text-[10px] text-[var(--text-tertiary)]">
@@ -2179,7 +2225,7 @@ export default function Sidebar({
       </div>
 
       {/* 底部：文章计数 + 环境标识 + 设置入口按钮（对齐桌面端 Tydora 左下角设置） */}
-      <div className="px-3 py-2 pb-safe bg-[var(--bg-tertiary)]/35 border-t border-[var(--border)]/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
+      <div className="px-3 py-2 pb-safe bg-t-tertiary/35 border-t border-t-border/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="tabular-nums truncate">共 {notes.length} 篇文章</span>
           {IS_DEMO && (
@@ -2191,7 +2237,7 @@ export default function Sidebar({
         <button
           type="button"
           data-sidebar-settings="1"
-          onClick={onOpenSettings}
+          onClick={() => onOpenSettings()}
           title="工作台设置 (Ctrl+,)"
           aria-label="打开工作台设置"
           className="px-2 py-1 rounded-md text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"

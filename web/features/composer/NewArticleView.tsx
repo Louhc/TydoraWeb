@@ -238,7 +238,7 @@ export default function NewArticleView({
         </div>
 
         {/* 主标题输入：与编辑器正文标题完全同尺幅、零跳动 */}
-        <div className="border-b border-[var(--border)]/35 pb-4">
+        <div className="border-b border-t-border/35 pb-4">
           <input
             ref={titleInputRef}
             type="text"
@@ -269,7 +269,7 @@ export default function NewArticleView({
                 onClick={() => setDir("")}
                 className={`px-2.5 py-1 rounded-md text-xs transition-colors cursor-pointer border ${
                   dir === ""
-                    ? "bg-[var(--bg-surface)] text-[var(--accent)] border-[var(--accent)]/40 font-medium"
+                    ? "bg-[var(--bg-surface)] text-[var(--accent)] border-t-accent/40 font-medium"
                     : "bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-transparent hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                 }`}
               >
@@ -285,7 +285,7 @@ export default function NewArticleView({
                     onClick={() => setDir(d)}
                     className={`px-2.5 py-1 rounded-md text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${
                       active
-                        ? "bg-[var(--bg-surface)] text-[var(--accent)] border-[var(--accent)]/40 font-medium"
+                        ? "bg-[var(--bg-surface)] text-[var(--accent)] border-t-accent/40 font-medium"
                         : "bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-transparent hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                     }`}
                   >
@@ -296,7 +296,7 @@ export default function NewArticleView({
               })}
 
               {customDirOpen ? (
-                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-secondary)] border border-[var(--accent)]/60">
+                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-secondary)] border border-t-accent/60">
                   <FolderPlus className="w-3 h-3 text-[var(--accent)] shrink-0" />
                   <input
                     ref={customDirInputRef}
@@ -337,7 +337,7 @@ export default function NewArticleView({
                 <button
                   type="button"
                   onClick={() => setCustomDirOpen(true)}
-                  className="px-2.5 py-1 rounded-md text-xs inline-flex items-center gap-1 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-dashed border-[var(--border)]/60 transition-colors cursor-pointer"
+                  className="px-2.5 py-1 rounded-md text-xs inline-flex items-center gap-1 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-dashed border-t-border/60 transition-colors cursor-pointer"
                 >
                   <FolderPlus className="w-3 h-3" />
                   <span>新目录</span>
@@ -377,8 +377,8 @@ export default function NewArticleView({
             <div
               className={`flex items-center h-10 px-3 rounded-lg bg-[var(--bg-secondary)] border transition-colors ${
                 validation.kind === "invalid" || validation.kind === "duplicate"
-                  ? "border-[var(--danger)]/70"
-                  : "border-[var(--border)]/45 focus-within:border-[var(--accent)]"
+                  ? "border-t-danger/70"
+                  : "border-t-border/45 focus-within:border-[var(--accent)]"
               }`}
             >
               {dir && (
@@ -451,8 +451,8 @@ export default function NewArticleView({
                     onClick={() => setTemplate(t.id)}
                     className={`px-3 py-1.5 rounded-md text-xs transition-colors cursor-pointer border flex items-center gap-2 ${
                       active
-                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--accent)]/45 font-medium"
-                        : "bg-[var(--bg-secondary)]/70 text-[var(--text-secondary)] border-transparent hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] border-t-accent/45 font-medium"
+                        : "bg-t-panel/70 text-[var(--text-secondary)] border-transparent hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     <span>{t.label}</span>

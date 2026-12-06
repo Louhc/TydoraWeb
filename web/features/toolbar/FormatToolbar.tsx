@@ -130,7 +130,7 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
     void uploadAndInsertImage(cmdCtx, file);
   };
 
-  const sep = <div className="h-3.5 w-px bg-[var(--border)]/50 mx-1 shrink-0" />;
+  const sep = <div className="h-3.5 w-px bg-t-border/50 mx-1 shrink-0" />;
 
   return (
     <div
@@ -138,7 +138,7 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
       onScroll={() => {
         if (popover) setPopover(null);
       }}
-      className={`format-toolbar px-2 sm:px-4 py-1 bg-[var(--bg-secondary)]/55 flex items-center gap-0.5 flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap md:overflow-visible shrink-0 z-10 ${
+      className={`format-toolbar px-2 sm:px-4 py-1 bg-t-panel/55 flex items-center gap-0.5 flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap md:overflow-visible shrink-0 z-10 ${
         disabled ? "pointer-events-none opacity-40" : ""
       }`}
     >
@@ -219,7 +219,7 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
             onMouseDown={(e) => e.preventDefault()}
           >
             {popover.kind === "heading" && (
-              <div className="w-32 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-xl py-1">
+              <div className="w-32 rounded-lg bg-[var(--bg-surface)] border border-t-border/60 shadow-xl py-1">
                 {[1, 2, 3].map((lvl) => (
                   <button
                     key={lvl}
@@ -237,7 +237,7 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
                     </span>
                   </button>
                 ))}
-                <div className="my-1 border-t border-[var(--border)]/40" />
+                <div className="my-1 border-t border-t-border/40" />
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
@@ -253,7 +253,7 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
             )}
 
             {popover.kind === "color" && (
-              <div className="p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-xl w-44">
+              <div className="p-2.5 rounded-lg bg-[var(--bg-surface)] border border-t-border/60 shadow-xl w-44">
                 <div className="text-[11px] text-[var(--text-secondary)] mb-2">文字颜色</div>
                 <div className="grid grid-cols-6 gap-1.5">
                   {TEXT_COLORS.map((c) => (
@@ -288,7 +288,7 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
             )}
 
             {popover.kind === "hl" && (
-              <div className="p-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-xl w-44">
+              <div className="p-2.5 rounded-lg bg-[var(--bg-surface)] border border-t-border/60 shadow-xl w-44">
                 <div className="text-[11px] text-[var(--text-secondary)] mb-2">高亮底色</div>
                 <div className="grid grid-cols-6 gap-1.5">
                   {HIGHLIGHT_COLORS.map((c) => (

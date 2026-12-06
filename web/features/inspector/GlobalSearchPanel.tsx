@@ -106,7 +106,7 @@ export default function GlobalSearchPanel({
           }}
           placeholder="搜索全库，支持 #标签 关键字"
           aria-label="全局搜索"
-          className="w-full bg-[var(--bg-primary)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] pl-8 pr-7 py-2 rounded-lg border border-transparent focus:border-[var(--accent)]/65 focus:outline-none transition-colors"
+          className="w-full bg-[var(--bg-primary)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] pl-8 pr-7 py-2 rounded-lg border border-transparent focus:border-t-accent/65 focus:outline-none transition-colors"
         />
         {query && (
           <button
@@ -138,7 +138,7 @@ export default function GlobalSearchPanel({
             </span>
           )}
           {parsedTag && (
-            <span className="px-1.5 py-0.5 rounded bg-[var(--accent)]/15 text-[var(--accent)] font-mono text-[10px]">
+            <span className="px-1.5 py-0.5 rounded bg-t-accent/15 text-[var(--accent)] font-mono text-[10px]">
               #{parsedTag.tag}
             </span>
           )}
@@ -149,7 +149,7 @@ export default function GlobalSearchPanel({
       <div className="flex-1 overflow-y-auto min-h-0 space-y-2 pr-0.5">
         {!trimmedQuery ? (
           <div className="space-y-4 pt-2">
-            <div className="rounded-lg bg-[var(--bg-primary)]/55 p-3 text-[11px] text-[var(--text-secondary)] leading-relaxed space-y-1.5">
+            <div className="rounded-lg bg-t-bg/55 p-3 text-[11px] text-[var(--text-secondary)] leading-relaxed space-y-1.5">
               <div className="font-medium text-[var(--text-primary)]">全库即时搜索</div>
               <p className="text-[var(--text-tertiary)]">
                 支持繁简 / 异体字等价（如 <span className="font-mono text-[var(--text-secondary)]">凍＝冻</span>）、注音本体与读音匹配。
@@ -171,7 +171,7 @@ export default function GlobalSearchPanel({
                       key={tag}
                       type="button"
                       onClick={() => onQueryChange(`#${tag} `)}
-                      className="px-2 py-0.5 rounded-full text-[11px] bg-[var(--bg-primary)]/70 text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                      className="px-2 py-0.5 rounded-full text-[11px] bg-t-bg/70 text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                     >
                       #{tag}
                     </button>
@@ -188,7 +188,7 @@ export default function GlobalSearchPanel({
           results.map((r) => (
             <div
               key={r.slug}
-              className="rounded-lg bg-[var(--bg-primary)]/55 border border-[var(--border)]/35 overflow-hidden"
+              className="rounded-lg bg-t-bg/55 border border-t-border/35 overflow-hidden"
             >
               <button
                 type="button"
@@ -218,7 +218,7 @@ export default function GlobalSearchPanel({
               </button>
 
               {r.matches.length > 0 && (
-                <div className="border-t border-[var(--border)]/25 divide-y divide-[var(--border)]/15">
+                <div className="border-t border-t-border/25 divide-y divide-t-border/15">
                   {r.matches.map((m, idx) => (
                     <button
                       key={`${r.slug}:${m.line}:${idx}`}

@@ -45,13 +45,21 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
           body: doc.body || "",
           updated,
           date: formatDate(updated),
+          pinned: Boolean(m.pinned),
+          pinnedAt: Number(m.pinnedAt || 0),
         });
       } catch {
         // 源文件缺失时跳过，不阻塞全站构建
       }
     }
 
-    rawEntries.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    rawEntries.sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      if (a.pinned && b.pinned && a.pinnedAt !== b.pinnedAt) {
+        return (b.pinnedAt || 0) - (a.pinnedAt || 0);
+      }
+      return (b.updated || 0) - (a.updated || 0);
+    });
 
     // 构造已发布文章映射，供 [[WikiLink]] 解析为可点击链接
     const wikiMap = new Map();
@@ -75,6 +83,8 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
         title: entry.title,
         date: entry.date,
         updated: entry.updated,
+        pinned: entry.pinned,
+        pinnedAt: entry.pinnedAt,
         excerpt: rendered.excerpt,
         words: rendered.words,
         readingMinutes: rendered.readingMinutes,
@@ -91,6 +101,7 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
       slug: p.slug,
       title: p.title,
       date: p.date,
+      pinned: Boolean(p.pinned),
       excerpt: p.excerpt,
       tags: p.tags,
       url: postHref(basePath, p.slug),

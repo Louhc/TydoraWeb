@@ -25,6 +25,7 @@ const PORT = Number(process.env.BLOG_PORT || 3082);
 const HOST = process.env.BLOG_HOST || "127.0.0.1";
 const NO_AUTH = process.env.BLOG_NO_AUTH === "1";
 const BASE = (process.env.BLOG_BASE || "").replace(/\/+$/, "");
+const ADMIN_TOKEN_FILE = (process.env.BLOG_ADMIN_TOKEN_FILE || "").trim();
 
 let SERVER_BUILD_ID = "dev";
 try {
@@ -186,6 +187,7 @@ export async function startBlogServer() {
   const auth = await createAuthService({
     rootDir: ROOT,
     noAuth: NO_AUTH,
+    adminTokenFile: ADMIN_TOKEN_FILE,
   });
   const ssg = createSsgBuilder({
     vault,
@@ -347,7 +349,9 @@ export async function startBlogServer() {
           if (!isValidSlug(slug)) return sendJson(res, 400, { error: "bad slug" });
           const exists = await vault.docExists(slug);
           const denied = auth.checkMutationPermission(req, slug, vault.getMetaEntry(slug), exists);
-          if (denied) return sendJson(res, denied.status, { error: denied.error });
+          if (denied) {
+            return sendJson(res, denied.status, { error: denied.error, message: denied.message });
+          }
 
           const body = JSON.parse(await readUtf8Body(req));
           const expectedUpdated =
@@ -380,6 +384,82 @@ export async function startBlogServer() {
           return sendJson(res, 200, { ok: true, updated: writeRes.doc.updated });
         }
 
+        // 置顶/取消置顶文章 POST /api/notes/pin
+        if (req.method === "POST" && seg[0] === "notes" && seg[1] === "pin" && seg.length === 2) {
+          const stale = checkClientBuildVersion(req);
+          if (stale) return sendJson(res, stale.status, stale.payload);
+
+          const body = JSON.parse(await readUtf8Body(req));
+          const slug = String(body.slug || "").trim();
+          const pinned = Boolean(body.pinned);
+          if (!isValidSlug(slug)) {
+            return sendJson(res, 400, { error: "bad slug", message: "文章路径不合法" });
+          }
+          if (!(await vault.docExists(slug))) {
+            return sendJson(res, 404, { error: "not found", message: "文章不存在" });
+          }
+          const denied = auth.checkMutationPermission(req, slug, vault.getMetaEntry(slug), true);
+          if (denied) {
+            return sendJson(res, denied.status, { error: denied.error, message: denied.message });
+          }
+
+          const pinnedAt = pinned ? Date.now() : 0;
+          await vault.setMetaEntry(slug, { pinned, pinnedAt });
+          if (vault.getMetaEntry(slug)?.published) {
+            await ssg.rebuildAll();
+          }
+          console.log(`[pin] ${slug} pinned=${pinned}`);
+          return sendJson(res, 200, { ok: true, slug, pinned, pinnedAt });
+        }
+
+        // 开启/解除只读保护 POST /api/notes/protect（解除保护必须显式校验管理 Token）
+        if (req.method === "POST" && seg[0] === "notes" && seg[1] === "protect" && seg.length === 2) {
+          const stale = checkClientBuildVersion(req);
+          if (stale) return sendJson(res, stale.status, stale.payload);
+
+          const body = JSON.parse(await readUtf8Body(req));
+          const slug = String(body.slug || "").trim();
+          const wantProtected = Boolean(body.protected);
+          if (!isValidSlug(slug)) {
+            return sendJson(res, 400, { error: "bad slug", message: "文章路径不合法" });
+          }
+          if (!(await vault.docExists(slug))) {
+            return sendJson(res, 404, { error: "not found", message: "文章不存在" });
+          }
+
+          if (wantProtected) {
+            // 开启只读保护：未受保护时允许作者本人或持有效管理密钥者锁定
+            const denied = auth.checkMutationPermission(req, slug, vault.getMetaEntry(slug), true);
+            if (denied && !(await auth.verifyAdminToken(body.token))) {
+              return sendJson(res, denied.status, {
+                error: denied.error,
+                message: denied.message,
+              });
+            }
+            await auth.setProtected(slug, true);
+            if (vault.getMetaEntry(slug)?.owner) {
+              await vault.setMetaEntry(slug, { owner: "" });
+            }
+            console.log(`[protect] ${slug} protected=true`);
+            return sendJson(res, 200, { ok: true, slug, protected: true });
+          }
+
+          // 解除只读保护：强制校验请求体中显式输入的管理密钥
+          const tokenValid = await auth.verifyAdminToken(body.token);
+          if (!tokenValid) {
+            return sendJson(res, 403, {
+              error: "invalid_token",
+              message: "管理密钥不正确，无法解除只读保护",
+            });
+          }
+          await auth.setProtected(slug, false);
+          if (vault.getMetaEntry(slug)?.owner) {
+            await vault.setMetaEntry(slug, { owner: "" });
+          }
+          console.log(`[protect] ${slug} protected=false`);
+          return sendJson(res, 200, { ok: true, slug, protected: false });
+        }
+
         // 重命名/移动单篇笔记 POST /api/notes/rename
         if (req.method === "POST" && seg[0] === "notes" && seg[1] === "rename" && seg.length === 2) {
           const stale = checkClientBuildVersion(req);
@@ -403,9 +483,9 @@ export async function startBlogServer() {
           }
 
           const deniedFrom = auth.checkMutationPermission(req, from, vault.getMetaEntry(from), true);
-          if (deniedFrom) return sendJson(res, deniedFrom.status, { error: deniedFrom.error });
+          if (deniedFrom) return sendJson(res, deniedFrom.status, { error: deniedFrom.error, message: deniedFrom.message });
           const deniedTo = auth.checkMutationPermission(req, to, vault.getMetaEntry(to), false);
-          if (deniedTo) return sendJson(res, deniedTo.status, { error: deniedTo.error });
+          if (deniedTo) return sendJson(res, deniedTo.status, { error: deniedTo.error, message: deniedTo.message });
 
           const wasPublished = Boolean(vault.getMetaEntry(from)?.published);
           const { doc } = await vault.renameDoc(from, to, { title: nextTitle });
@@ -557,7 +637,7 @@ export async function startBlogServer() {
           const slug = slugOf(1);
           if (!isValidSlug(slug)) return sendJson(res, 400, { error: "bad slug" });
           const denied = auth.checkMutationPermission(req, slug, vault.getMetaEntry(slug), true);
-          if (denied) return sendJson(res, denied.status, { error: denied.error });
+          if (denied) return sendJson(res, denied.status, { error: denied.error, message: denied.message });
 
           await vault.removeDoc(slug);
           await vault.deleteMetaEntry(slug);
@@ -577,7 +657,7 @@ export async function startBlogServer() {
           if (!exists) return sendJson(res, 404, { error: "note not found" });
 
           const denied = auth.checkMutationPermission(req, slug, vault.getMetaEntry(slug), true);
-          if (denied) return sendJson(res, denied.status, { error: denied.error });
+          if (denied) return sendJson(res, denied.status, { error: denied.error, message: denied.message });
 
           await vault.setMetaEntry(slug, { published: true, publishedAt: Date.now() });
           const out = await ssg.publishPost(slug);
@@ -593,7 +673,7 @@ export async function startBlogServer() {
           const slug = slugOf(1);
           if (!isValidSlug(slug)) return sendJson(res, 400, { error: "bad slug" });
           const denied = auth.checkMutationPermission(req, slug, vault.getMetaEntry(slug), true);
-          if (denied) return sendJson(res, denied.status, { error: denied.error });
+          if (denied) return sendJson(res, denied.status, { error: denied.error, message: denied.message });
 
           if (vault.getMetaEntry(slug)) {
             await vault.setMetaEntry(slug, { published: false });

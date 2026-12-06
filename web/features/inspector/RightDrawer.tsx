@@ -8,6 +8,7 @@ import {
   Link2,
   ListTree,
   Lock,
+  Pin,
   Search,
   X,
 } from "lucide-react";
@@ -56,6 +57,8 @@ interface RightDrawerProps {
   onStartPull: (e: React.MouseEvent) => void;
   onJumpHeading: (heading: TocHeading) => void;
   onOpenNote: (slug: string) => void;
+  onTogglePin?: (slug: string, pinned: boolean) => void;
+  onOpenProtectionSettings?: () => void;
   onHydrateIndexes: () => void;
 }
 
@@ -89,6 +92,8 @@ export default function RightDrawer({
   onStartPull,
   onJumpHeading,
   onOpenNote,
+  onTogglePin,
+  onOpenProtectionSettings,
   onHydrateIndexes,
 }: RightDrawerProps) {
   const linkVersion = useSyncExternalStore(subscribeLinks, getLinksVersion);
@@ -145,7 +150,7 @@ export default function RightDrawer({
       aria-hidden={isMobile && !open ? true : undefined}
       className={
         isMobile
-          ? `side-right side-mobile fixed inset-y-0 right-0 z-40 w-[min(88vw,340px)] bg-[var(--bg-secondary)] border-l border-[var(--border)]/60 shadow-2xl flex flex-col transition-transform duration-200 ease-out overflow-hidden ${
+          ? `side-right side-mobile fixed inset-y-0 right-0 z-40 w-[min(88vw,340px)] bg-[var(--bg-secondary)] border-l border-t-border/60 shadow-2xl flex flex-col transition-transform duration-200 ease-out overflow-hidden ${
               open ? "translate-x-0" : "translate-x-full pointer-events-none"
             }`
           : `side-right relative shrink-0 bg-[var(--bg-secondary)] flex flex-col transition-all duration-200 ease-out overflow-hidden ${
@@ -166,7 +171,7 @@ export default function RightDrawer({
         <div
           role="tablist"
           aria-label="右侧工具栏"
-          className="flex-1 min-w-0 grid grid-cols-3 gap-0.5 p-0.5 rounded-lg bg-[var(--bg-primary)]/75"
+          className="flex-1 min-w-0 grid grid-cols-3 gap-0.5 p-0.5 rounded-lg bg-t-bg/75"
         >
           {(
             [
@@ -251,7 +256,7 @@ export default function RightDrawer({
               <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
                 文章属性
               </div>
-              <div className="rounded-lg bg-[var(--bg-primary)]/60 p-3 space-y-2">
+              <div className="rounded-lg bg-t-bg/60 p-3 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-[var(--text-secondary)] shrink-0">Slug</span>
                   <span className="font-mono text-[11px] text-[var(--text-primary)] break-all text-right">
@@ -296,10 +301,46 @@ export default function RightDrawer({
                     {wordCount} 字
                   </span>
                 </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--text-secondary)] flex items-center gap-1">
+                    <Pin className="w-3 h-3" />
+                    博客置顶
+                  </span>
+                  {activeSlug && !readOnly && onTogglePin ? (
+                    <button
+                      type="button"
+                      onClick={() => onTogglePin(activeSlug, !currentNote?.pinned)}
+                      className={`px-2 py-0.5 rounded text-[10.5px] font-medium transition-colors cursor-pointer ${
+                        currentNote?.pinned
+                          ? "bg-t-accent/15 text-[var(--accent)] hover:bg-t-accent/25"
+                          : "bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {currentNote?.pinned ? "已置顶 · 取消" : "未置顶 · 置顶"}
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-[var(--text-tertiary)]">
+                      {currentNote?.pinned ? "已置顶" : "否"}
+                    </span>
+                  )}
+                </div>
                 {readOnly && (
-                  <div className="pt-1.5 mt-1 border-t border-[var(--border)]/40 flex items-center gap-1.5 text-[11px] text-[var(--accent)]">
-                    <Lock className="w-3 h-3 shrink-0" />
-                    <span>只读保护文档</span>
+                  <div className="pt-1.5 mt-1 border-t border-t-border/40 flex items-center justify-between gap-1.5 text-[11px] text-[var(--accent)]">
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Lock className="w-3 h-3 shrink-0" />
+                      <span className="truncate">
+                        {currentNote?.protected ? "只读保护文档" : "他人只读草稿"}
+                      </span>
+                    </span>
+                    {currentNote?.protected && onOpenProtectionSettings && (
+                      <button
+                        type="button"
+                        onClick={onOpenProtectionSettings}
+                        className="text-[10.5px] underline underline-offset-2 hover:opacity-80 shrink-0 cursor-pointer"
+                      >
+                        去设置解除
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -443,7 +484,7 @@ export default function RightDrawer({
                       key={tag}
                       type="button"
                       onClick={() => onSelectTag(tag)}
-                      className="px-2 py-0.5 rounded-full text-[11px] bg-[var(--bg-primary)]/70 text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                      className="px-2 py-0.5 rounded-full text-[11px] bg-t-bg/70 text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                     >
                       #{tag}
                       {showAllTags && (
@@ -459,7 +500,7 @@ export default function RightDrawer({
       </div>
 
       {/* 底部快捷提示条 */}
-      <div className="px-3 py-2 pb-safe bg-[var(--bg-tertiary)]/35 border-t border-[var(--border)]/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
+      <div className="px-3 py-2 pb-safe bg-t-tertiary/35 border-t border-t-border/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
         <span className="tabular-nums truncate">{wordCount} 字 · {toc.length} 标题</span>
         <kbd
           className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-hover)] cursor-pointer hover:text-[var(--text-primary)] shrink-0"

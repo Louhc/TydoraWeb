@@ -181,13 +181,13 @@ export default function MathDialog({
       aria-label={titleText}
     >
       <div
-        className="math-dialog w-full max-w-[560px] max-h-[90dvh] flex flex-col rounded-2xl bg-[var(--bg-surface)] border border-[var(--border)]/75 shadow-2xl overflow-hidden"
+        className="math-dialog w-full max-w-[560px] max-h-[90dvh] flex flex-col rounded-2xl bg-[var(--bg-surface)] border border-t-border/75 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 顶栏：标题 + 行内/块级切换 + 关闭 */}
-        <div className="px-4 sm:px-5 py-3.5 border-b border-[var(--border)]/50 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-t-border/50 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="w-7 h-7 rounded-lg bg-[var(--accent)]/12 text-[var(--accent)] flex items-center justify-center shrink-0">
+            <span className="w-7 h-7 rounded-lg bg-t-accent/12 text-[var(--accent)] flex items-center justify-center shrink-0">
               <Sigma className="w-4 h-4" />
             </span>
             <h2 className="text-sm font-semibold text-[var(--text-primary)] truncate">
@@ -197,12 +197,12 @@ export default function MathDialog({
 
           <div className="flex items-center gap-2 shrink-0">
             {lockBlock || readOnly ? (
-              <span className="px-2 py-0.5 rounded-md bg-[var(--bg-secondary)] border border-[var(--border)]/60 text-[11px] font-mono text-[var(--text-secondary)]">
+              <span className="px-2 py-0.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/60 text-[11px] font-mono text-[var(--text-secondary)]">
                 {block ? "块级 $$" : "行内 $"}
               </span>
             ) : (
               <div
-                className="flex items-center p-0.5 rounded-lg bg-[var(--bg-primary)] border border-[var(--border)]/50"
+                className="flex items-center p-0.5 rounded-lg bg-[var(--bg-primary)] border border-t-border/50"
                 role="group"
                 aria-label="公式形态"
               >
@@ -245,8 +245,8 @@ export default function MathDialog({
         {/* 主体区域 */}
         <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto min-h-0">
           {/* 实时 KaTeX 渲染预览 */}
-          <div className="relative rounded-xl border border-[var(--border)]/60 bg-[var(--bg-primary)] overflow-hidden">
-            <div className="flex items-center justify-between px-3 py-1.5 border-b border-[var(--border)]/35 bg-[var(--bg-secondary)]/45">
+          <div className="relative rounded-xl border border-t-border/60 bg-[var(--bg-primary)] overflow-hidden">
+            <div className="flex items-center justify-between px-3 py-1.5 border-b border-t-border/35 bg-t-panel/45">
               <span className="text-[10px] font-medium tracking-wide uppercase text-[var(--text-tertiary)]">
                 实时预览
               </span>
@@ -277,7 +277,7 @@ export default function MathDialog({
               }`}
             >
               {preview.error ? (
-                <div className="math-dialog-preview-error w-full rounded-lg bg-[var(--danger)]/10 border border-[var(--danger)]/30 px-3 py-2 flex items-start gap-2 text-xs text-[var(--danger)]">
+                <div className="math-dialog-preview-error w-full rounded-lg bg-t-danger/10 border border-t-danger/30 px-3 py-2 flex items-start gap-2 text-xs text-[var(--danger)]">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                   <span className="break-words font-mono leading-relaxed">{preview.error}</span>
                 </div>
@@ -294,24 +294,22 @@ export default function MathDialog({
             </div>
           </div>
 
-          {/* 快捷模板符号条（仅编辑模式显示） */}
+          {/* 快捷模板符号区（自动换行，避免横向裁切溢出） */}
           {!readOnly && (
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-                {MATH_SNIPPETS.map((s) => (
-                  <button
-                    key={s.label}
-                    type="button"
-                    title={`${s.label}：${s.insert.replace(/\n/g, " ")}`}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => handleInsertSnippet(s)}
-                    className="shrink-0 px-2 py-1 rounded-md border border-[var(--border)]/60 bg-[var(--bg-secondary)] hover:bg-[var(--bg-hover)] hover:border-[var(--accent)]/60 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 transition-colors cursor-pointer"
-                  >
-                    <span className="font-mono text-[var(--accent)]">{s.preview}</span>
-                    {s.label !== s.preview && <span>{s.label}</span>}
-                  </button>
-                ))}
-              </div>
+            <div className="flex flex-wrap items-center gap-1.5" data-math-snippets="1">
+              {MATH_SNIPPETS.map((s) => (
+                <button
+                  key={s.label}
+                  type="button"
+                  title={`${s.label}：${s.insert.replace(/\n/g, " ")}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => handleInsertSnippet(s)}
+                  className="px-2 py-1 rounded-md border border-t-border/60 bg-[var(--bg-secondary)] hover:bg-[var(--bg-hover)] hover:border-t-accent/60 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <span className="font-mono text-[var(--accent)]">{s.preview}</span>
+                  {s.label !== s.preview && <span>{s.label}</span>}
+                </button>
+              ))}
             </div>
           )}
 
@@ -319,7 +317,7 @@ export default function MathDialog({
           <div className="space-y-1">
             <textarea
               ref={textareaRef}
-              className="math-dialog-input w-full min-h-[96px] sm:min-h-[108px] px-3.5 py-2.5 rounded-xl border border-[var(--border)]/70 bg-[var(--bg-primary)] text-[15px] sm:text-[13px] font-mono leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/15 resize-y transition-colors"
+              className="math-dialog-input w-full min-h-[96px] sm:min-h-[108px] px-3.5 py-2.5 rounded-xl border border-t-border/70 bg-[var(--bg-primary)] text-[15px] sm:text-[13px] font-mono leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-t-accent/15 resize-y transition-colors"
               value={latex}
               readOnly={readOnly}
               onChange={(e) => setLatex(e.target.value)}
@@ -334,13 +332,13 @@ export default function MathDialog({
         </div>
 
         {/* 底部操作栏 */}
-        <div className="px-4 sm:px-5 py-3 border-t border-[var(--border)]/50 bg-[var(--bg-secondary)]/35 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 sm:px-5 py-3 border-t border-t-border/50 bg-t-panel/35 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             {canDelete && !readOnly && onDelete && (
               <button
                 type="button"
                 onClick={onDelete}
-                className="px-2.5 py-1.5 rounded-lg text-xs text-[var(--danger)] hover:bg-[var(--danger)]/10 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg text-xs text-[var(--danger)] hover:bg-t-danger/10 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>删除</span>

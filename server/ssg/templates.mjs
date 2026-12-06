@@ -60,6 +60,9 @@ const ICON_BOOK = ic(
   '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
 );
 const ICON_TERM = ic('<path d="M4 17l6-6-6-6M12 19h8"/>');
+const ICON_PIN = ic(
+  '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+);
 
 function renderShell({
   title,
@@ -186,7 +189,9 @@ function collectTagStats(posts) {
 
 export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
   const tagStats = collectTagStats(posts);
-  const yearGroups = groupPostsByYear(posts);
+  const pinnedPosts = posts.filter((p) => p.pinned);
+  const normalPosts = posts.filter((p) => !p.pinned);
+  const yearGroups = groupPostsByYear(normalPosts);
 
   const tagPillsHtml = [
     `<button type="button" class="tag-pill active" data-tag="">全部文章</button>`,
@@ -197,22 +202,20 @@ export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
     `<span id="post-count-badge" class="post-count-badge">${posts.length} 篇</span>`,
   ].join("");
 
-  const groupsHtml = yearGroups
-    .map(([year, items]) => {
-      const cards = items
-        .map((p) => {
-          const href = postHref(basePath, p.slug);
-          const tagsAttr = (p.tags || []).join("\u001f");
-          const tagsChips = (p.tags || [])
-            .map(
-              (t) =>
-                `<button type="button" class="post-tag-chip" data-filter-tag="${escHtml(t)}">#${escHtml(t)}</button>`,
-            )
-            .join("");
+  const renderPostCard = (p) => {
+    const href = postHref(basePath, p.slug);
+    const tagsAttr = (p.tags || []).join("\u001f");
+    const tagsChips = (p.tags || [])
+      .map(
+        (t) =>
+          `<button type="button" class="post-tag-chip" data-filter-tag="${escHtml(t)}">#${escHtml(t)}</button>`,
+      )
+      .join("");
+    const pinBadge = p.pinned ? `<span class="pin-badge">${ICON_PIN}<span>置顶</span></span>` : "";
 
-          return `<article class="post-item" data-tags="${escHtml(tagsAttr)}">
+    return `<article class="post-item${p.pinned ? " post-item-pinned" : ""}" data-tags="${escHtml(tagsAttr)}">
         <div class="post-item-head">
-          <h2 class="post-item-title"><a class="post-item-link" href="${escHtml(href)}">${escHtml(p.title)}</a></h2>
+          <h2 class="post-item-title">${pinBadge}<a class="post-item-link" href="${escHtml(href)}">${escHtml(p.title)}</a></h2>
           <time class="post-item-date" datetime="${escHtml(p.date)}">${escHtml(p.date)}</time>
         </div>
         ${p.excerpt ? `<p class="post-item-excerpt">${escHtml(p.excerpt)}</p>` : ""}
@@ -222,20 +225,36 @@ export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
           ${tagsChips ? `<div class="post-tags">${tagsChips}</div>` : ""}
         </div>
       </article>`;
-        })
-        .join("\n");
+  };
 
-      return `<section class="year-group">
+  const pinnedSectionHtml =
+    pinnedPosts.length > 0
+      ? `<section class="year-group pinned-group">
+      <div class="year-header">
+        <span class="year-label pinned-label">${ICON_PIN}<span>置顶</span></span>
+        <div class="year-rule" aria-hidden="true"></div>
+      </div>
+      <div class="post-list">
+        ${pinnedPosts.map(renderPostCard).join("\n")}
+      </div>
+    </section>`
+      : "";
+
+  const yearSectionsHtml = yearGroups
+    .map(
+      ([year, items]) => `<section class="year-group">
       <div class="year-header">
         <span class="year-label">${escHtml(year)}</span>
         <div class="year-rule" aria-hidden="true"></div>
       </div>
       <div class="post-list">
-        ${cards}
+        ${items.map(renderPostCard).join("\n")}
       </div>
-    </section>`;
-    })
+    </section>`,
+    )
     .join("\n");
+
+  const groupsHtml = [pinnedSectionHtml, yearSectionsHtml].filter(Boolean).join("\n");
 
   const bodyHtml = `<main class="page-wrap">
     <section class="hero">
@@ -274,6 +293,7 @@ export function renderArchivePage({ posts, searchIndex, basePath, assetVersion }
           <span class="archive-dot" aria-hidden="true"></span>
           <time class="archive-date" datetime="${escHtml(p.date)}">${escHtml(p.date)}</time>
           <a class="archive-link" href="${escHtml(postHref(basePath, p.slug))}">${escHtml(p.title)}</a>
+          ${p.pinned ? `<span class="pin-badge pin-badge-sm">置顶</span>` : ""}
         </div>`,
         )
         .join("\n");
@@ -405,6 +425,7 @@ export function renderArticlePage({
         <header class="article-header">
           <h1 class="article-title">${escHtml(post.title)}</h1>
           <div class="article-meta">
+            ${post.pinned ? `<span class="pin-badge">${ICON_PIN}<span>置顶</span></span>` : ""}
             <span class="meta-stat article-meta-date">${ICON_CAL}<time datetime="${escHtml(post.date)}">${escHtml(post.date)}</time></span>
             <span class="meta-stat">${ICON_FILE}${post.words} 字</span>
             <span class="meta-stat">${ICON_CLOCK}${post.readingMinutes} min read</span>

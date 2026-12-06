@@ -446,6 +446,8 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
         title,
         updated,
         published: !!meta[slug]?.published,
+        pinned: !!meta[slug]?.pinned,
+        pinnedAt: meta[slug]?.pinnedAt || 0,
         protected: isProtectedFn ? isProtectedFn(slug) : false,
         owner: meta[slug]?.owner || "",
       });

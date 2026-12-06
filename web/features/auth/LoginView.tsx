@@ -104,7 +104,7 @@ export default function LoginView({
           {/* 品牌标识与副标题 */}
           <div className="space-y-3">
             <div className="inline-flex items-center gap-2 text-[var(--accent)]">
-              <span className="w-8 h-8 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)]/40 flex items-center justify-center">
+              <span className="w-8 h-8 rounded-lg bg-[var(--bg-secondary)] border border-t-border/40 flex items-center justify-center">
                 <PenLine className="w-4 h-4" />
               </span>
               <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-[var(--text-tertiary)]">
@@ -124,7 +124,7 @@ export default function LoginView({
           {notice && !error && (
             <div
               role="status"
-              className="text-xs text-[var(--text-secondary)] bg-[var(--bg-secondary)]/80 border-l-2 border-[var(--accent)] px-3 py-2 rounded-r-md leading-relaxed"
+              className="text-xs text-[var(--text-secondary)] bg-t-panel/80 border-l-2 border-[var(--accent)] px-3 py-2 rounded-r-md leading-relaxed"
             >
               {notice}
             </div>
@@ -145,8 +145,8 @@ export default function LoginView({
               <div
                 className={`flex items-center gap-2 h-11 px-3 rounded-lg bg-[var(--bg-secondary)] border transition-colors ${
                   error
-                    ? "border-[var(--danger)]/75"
-                    : "border-[var(--border)]/50 focus-within:border-[var(--accent)]"
+                    ? "border-t-danger/75"
+                    : "border-t-border/50 focus-within:border-[var(--accent)]"
                 }`}
               >
                 <KeyRound className="w-4 h-4 shrink-0 text-[var(--text-tertiary)]" />

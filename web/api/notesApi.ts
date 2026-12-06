@@ -46,6 +46,8 @@ export interface NoteSummary {
   title: string;
   updated: number;
   published: boolean;
+  pinned?: boolean;
+  pinnedAt?: number;
   protected?: boolean;
   owner?: string;
 }
@@ -101,6 +103,19 @@ export interface CreateFolderResponse {
   ok: boolean;
   dir: string;
   existed?: boolean;
+}
+
+export interface PinNoteResponse {
+  ok: boolean;
+  slug: string;
+  pinned: boolean;
+  pinnedAt?: number;
+}
+
+export interface ProtectNoteResponse {
+  ok: boolean;
+  slug: string;
+  protected: boolean;
 }
 
 export interface GlobalSearchMatch {
@@ -401,6 +416,24 @@ export const notesApi = {
       "POST",
       "/api/unpublish/" + slug.split("/").map(encodeURIComponent).join("/"),
       undefined,
+      { signal },
+    );
+  },
+
+  setPinned(slug: string, pinned: boolean, signal?: AbortSignal): Promise<PinNoteResponse> {
+    return requestJson<PinNoteResponse>("POST", "/api/notes/pin", { slug, pinned }, { signal });
+  },
+
+  setProtected(
+    slug: string,
+    isProtected: boolean,
+    token?: string,
+    signal?: AbortSignal,
+  ): Promise<ProtectNoteResponse> {
+    return requestJson<ProtectNoteResponse>(
+      "POST",
+      "/api/notes/protect",
+      { slug, protected: isProtected, token },
       { signal },
     );
   },

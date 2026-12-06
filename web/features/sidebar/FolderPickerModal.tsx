@@ -130,10 +130,10 @@ export default function FolderPickerModal({
         role="dialog"
         aria-modal="true"
         aria-label="移动到文件夹"
-        className="w-96 max-w-full rounded-xl bg-[var(--bg-surface)] border border-[var(--border)]/70 shadow-2xl overflow-hidden flex flex-col"
+        className="w-96 max-w-full rounded-xl bg-[var(--bg-surface)] border border-t-border/70 shadow-2xl overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-4 py-3 border-b border-[var(--border)]/45 flex items-center justify-between gap-2">
+        <div className="px-4 py-3 border-b border-t-border/45 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-sm font-semibold text-[var(--text-primary)]">
               {isBatch
@@ -162,7 +162,7 @@ export default function FolderPickerModal({
             }}
             className={`w-full text-left px-2.5 py-1.5 rounded-md text-xs flex items-center gap-2 transition-colors cursor-pointer ${
               !creatingCustom && selectedDir === ""
-                ? "bg-[var(--accent)]/18 text-[var(--text-primary)] font-medium"
+                ? "bg-t-accent/18 text-[var(--text-primary)] font-medium"
                 : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -190,7 +190,7 @@ export default function FolderPickerModal({
                 style={{ paddingLeft: `${10 + depth * 12}px` }}
                 className={`w-full text-left pr-2.5 py-1.5 rounded-md text-xs flex items-center gap-2 transition-colors cursor-pointer ${
                   active
-                    ? "bg-[var(--accent)]/18 text-[var(--text-primary)] font-medium"
+                    ? "bg-t-accent/18 text-[var(--text-primary)] font-medium"
                     : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -204,9 +204,9 @@ export default function FolderPickerModal({
             );
           })}
 
-          <div className="pt-2 mt-2 border-t border-[var(--border)]/35">
+          <div className="pt-2 mt-2 border-t border-t-border/35">
             {creatingCustom ? (
-              <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-[var(--bg-primary)] border border-[var(--accent)]/60">
+              <div className="flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-[var(--bg-primary)] border border-t-accent/60">
                 <FolderPlus className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
                 <input
                   ref={inputRef}
@@ -236,7 +236,7 @@ export default function FolderPickerModal({
           </div>
         </div>
 
-        <div className="px-4 py-3 border-t border-[var(--border)]/45 bg-[var(--bg-secondary)]/55 space-y-2.5">
+        <div className="px-4 py-3 border-t border-t-border/45 bg-t-panel/55 space-y-2.5">
           <div className="text-[11px] truncate">
             {isSelfOrChild ? (
               <span className="text-[var(--danger)]">不能移动到自身或其子目录下</span>

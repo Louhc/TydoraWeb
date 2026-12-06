@@ -43,7 +43,7 @@ export function FindReplaceBar({
 }: FindReplaceBarProps) {
   if (!open) return null;
   return (
-    <div className="absolute left-2 right-2 sm:left-auto sm:right-4 top-12 sm:top-14 z-40 w-auto sm:w-80 rounded-lg border border-[var(--border)]/60 bg-[var(--bg-surface)] shadow-xl p-2 flex flex-col gap-1.5">
+    <div className="absolute left-2 right-2 sm:left-auto sm:right-4 top-12 sm:top-14 z-40 w-auto sm:w-80 rounded-lg border border-t-border/60 bg-[var(--bg-surface)] shadow-xl p-2 flex flex-col gap-1.5">
       <div className="flex items-center gap-1">
         <input
           autoFocus
@@ -57,7 +57,7 @@ export function FindReplaceBar({
             }
           }}
           placeholder="查找（Markdown 原文）"
-          className="flex-1 min-w-0 px-2 py-1 rounded bg-[var(--bg-secondary)] border border-[var(--border)]/60 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+          className="flex-1 min-w-0 px-2 py-1 rounded bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
         />
         <span className="text-[10px] font-mono text-[var(--text-secondary)] shrink-0 tabular-nums px-1">
           {matchCount ? activeIndex + 1 : 0}/{matchCount}
@@ -91,7 +91,7 @@ export function FindReplaceBar({
             value={replace}
             onChange={(e) => onReplaceChange(e.target.value)}
             placeholder="替换为"
-            className="flex-1 min-w-0 px-2 py-1 rounded bg-[var(--bg-secondary)] border border-[var(--border)]/60 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+            className="flex-1 min-w-0 px-2 py-1 rounded bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
           />
           <button
             onClick={onReplaceOne}
@@ -142,7 +142,7 @@ export function DeleteModal({
       onClick={onCancel}
     >
       <div
-        className="w-full max-w-80 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)]/60 shadow-2xl p-4"
+        className="w-full max-w-80 rounded-xl bg-[var(--bg-surface)] border border-t-border/60 shadow-2xl p-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="text-sm font-semibold text-[var(--text-primary)] mb-2">{heading}</div>

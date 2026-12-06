@@ -54,7 +54,7 @@ export default function HeaderBar({
   const dirPath = slugParts.length > 1 ? slugParts.slice(0, -1).join("/") : "";
 
   return (
-    <header className="h-11 sm:h-12 px-2 sm:px-4 flex items-center justify-between gap-1 sm:gap-2 shrink-0 z-20 bg-[var(--bg-primary)] border-b border-[var(--border)]/35 sm:border-b-0">
+    <header className="h-11 sm:h-12 px-2 sm:px-4 flex items-center justify-between gap-1 sm:gap-2 shrink-0 z-20 bg-[var(--bg-primary)] border-b border-t-border/35 sm:border-b-0">
       {/* 左侧：侧栏折叠 + 保存状态 */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <button
@@ -125,7 +125,7 @@ export default function HeaderBar({
                   <Folder className="w-3 h-3 opacity-70 shrink-0" />
                   <span className="truncate">{dirPath}</span>
                 </span>
-                <ChevronRight className="hidden md:block w-3 h-3 text-[var(--text-tertiary)]/60 shrink-0" />
+                <ChevronRight className="hidden md:block w-3 h-3 text-t-muted/60 shrink-0" />
               </>
             )}
 
@@ -154,7 +154,7 @@ export default function HeaderBar({
                   placeholder="无标题文章"
                   aria-label="文档标题"
                   title={`点击修改文档标题 · ${activeSlug}.tydora`}
-                  className="col-start-1 row-start-1 min-w-0 w-full px-1.5 sm:px-2 py-1 rounded-md text-[13px] font-medium text-[var(--text-primary)] bg-transparent border border-transparent hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-secondary)] focus:border-[var(--accent)]/60 focus:outline-none transition-colors truncate"
+                  className="col-start-1 row-start-1 min-w-0 w-full px-1.5 sm:px-2 py-1 rounded-md text-[13px] font-medium text-[var(--text-primary)] bg-transparent border border-transparent hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-secondary)] focus:border-t-accent/60 focus:outline-none transition-colors truncate"
                 />
               </div>
             )}

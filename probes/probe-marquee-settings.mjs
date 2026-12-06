@@ -378,6 +378,25 @@ try {
   const settingsOpen = await evalJs(`!!document.querySelector('[role="dialog"][aria-label="工作台设置"]')`);
   assert.equal(settingsOpen, true, "Settings modal should open from left sidebar bottom button");
 
+  // 5.0) 暗色主题下校验全页（含设置弹窗）绝无 Tailwind 默认 #e5e7eb 白边框泄漏
+  const whiteBorders = await evalJs(`(() => {
+    const bad = [];
+    for (const el of document.querySelectorAll('*')) {
+      const cs = getComputedStyle(el);
+      for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+        const w = parseFloat(cs['border' + side + 'Width']);
+        if (!w || cs['border' + side + 'Style'] === 'none') continue;
+        const c = cs['border' + side + 'Color'];
+        if (c === 'rgb(229, 231, 235)' || c === 'rgb(255, 255, 255)') {
+          bad.push({ tag: el.tagName, cls: String(el.className || '').slice(0, 80), side, c });
+        }
+      }
+    }
+    return bad;
+  })()`);
+  assert.deepEqual(whiteBorders, [], `found leaked white borders in dark theme: ${JSON.stringify(whiteBorders.slice(0, 10))}`);
+  console.log("[PASS] 5.0 Dark theme border audit: 0 white/#e5e7eb borders across entire DOM + Settings modal");
+
   // 5a) 通用页：切换隐藏滚动条、显示文件图标、紧凑菜单密度
   await evalJs(`(() => {
     document.querySelector('[role="switch"][aria-label="隐藏滚动条"]').click();

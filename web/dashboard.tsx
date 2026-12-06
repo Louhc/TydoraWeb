@@ -11,7 +11,7 @@ import Sidebar from "./features/sidebar/Sidebar";
 import HeaderBar from "./features/toolbar/HeaderBar";
 import FormatToolbar from "./features/toolbar/FormatToolbar";
 import RightDrawer, { type RightDrawerTab } from "./features/inspector/RightDrawer";
-import SettingsModal from "./features/settings/SettingsModal";
+import SettingsModal, { type SettingsTabId } from "./features/settings/SettingsModal";
 import { DeleteModal, FindReplaceBar, ToastStack, type ToastItem } from "./features/overlays/Overlays";
 import MathDialog, { type MathDialogState } from "./features/overlays/MathDialog";
 import { useAuth } from "./state/useAuth";
@@ -100,6 +100,16 @@ function Workspace({
   const [mode, setMode] = useState<EditorMode>(() => settings.defaultMode);
   const [rightTab, setRightTab] = useState<RightDrawerTab>("toc");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>("general");
+
+  const openSettings = useCallback(
+    (tab: SettingsTabId = "general") => {
+      if (layout.isMobile) layout.closeAll();
+      setSettingsTab(tab);
+      setSettingsOpen(true);
+    },
+    [layout.isMobile, layout.closeAll],
+  );
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [globalSearchQuery, setGlobalSearchQuery] = useState("");
   const [searchFocusTrigger, setSearchFocusTrigger] = useState(0);
@@ -645,10 +655,9 @@ function Workspace({
         onDeleteSelection={requestDeleteSelection}
         onPublishNote={store.publishNoteBySlug}
         onUnpublishNote={store.unpublishNoteBySlug}
-        onOpenSettings={() => {
-          if (layout.isMobile) layout.closeAll();
-          setSettingsOpen(true);
-        }}
+        onTogglePinNote={store.setNotePinned}
+        onEnableProtection={store.enableNoteProtection}
+        onOpenSettings={openSettings}
         onToast={toast}
       />
 
@@ -672,7 +681,7 @@ function Workspace({
         )}
 
         {store.clientOutdated && (
-          <div className="px-4 py-2 text-xs text-[var(--danger)] bg-[var(--danger)]/10 border-b border-[var(--danger)]/30 flex items-center justify-center gap-3 shrink-0">
+          <div className="px-4 py-2 text-xs text-[var(--danger)] bg-t-danger/10 border-b border-t-danger/30 flex items-center justify-center gap-3 shrink-0">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
             <span>后台已部署新版本，已阻止旧页面写入以防数据覆写，请刷新页面后再编辑。</span>
             <button
@@ -700,8 +709,23 @@ function Workspace({
         )}
 
         {!creating && store.readOnly && (
-          <div className="px-4 py-1.5 text-[11px] text-[var(--accent)] bg-[var(--bg-secondary)]/70 flex items-center justify-center gap-1.5 shrink-0">
-            <Lock className="w-3 h-3" /><span>只读展示篇／他人草稿：可浏览，不可修改。</span>
+          <div className="px-4 py-1.5 text-[11px] text-[var(--accent)] bg-t-panel/70 border-b border-t-border/35 flex items-center justify-center gap-2 shrink-0">
+            <Lock className="w-3 h-3 shrink-0" />
+            <span>
+              {store.currentNote?.protected
+                ? "此文章已开启只读保护：可浏览，不可修改。"
+                : "他人草稿：可浏览，不可修改。"}
+            </span>
+            {store.currentNote?.protected && (
+              <button
+                type="button"
+                data-banner-unlock="1"
+                onClick={() => openSettings("actions")}
+                className="px-2 py-0.5 rounded bg-t-accent/15 hover:bg-t-accent/25 text-[var(--accent)] text-[10.5px] font-medium transition-colors cursor-pointer"
+              >
+                前往设置输入 Token 解除
+              </button>
+            )}
           </div>
         )}
 
@@ -823,13 +847,18 @@ function Workspace({
         onStartPull={layout.startPull("right")}
         onJumpHeading={handleJumpHeading}
         onOpenNote={handleSelectNote}
+        onTogglePin={(slug, pinned) => void store.setNotePinned(slug, pinned)}
+        onOpenProtectionSettings={() => openSettings("actions")}
         onHydrateIndexes={() => void store.hydrateUnindexedNotes()}
       />
       <SettingsModal
         open={settingsOpen}
+        initialTab={settingsTab}
         settings={settings}
         theme={theme}
         resolvedCodeTheme={resolvedCodeTheme}
+        notes={store.notes}
+        currentNote={store.currentNote}
         activeSlug={store.activeSlug}
         activeTitle={store.title}
         hasActiveNote={!creating && !!store.activeSlug}
@@ -841,6 +870,9 @@ function Workspace({
           toast("已恢复默认设置", "info");
         }}
         onThemeChange={onThemeChange}
+        onTogglePin={store.setNotePinned}
+        onEnableProtection={store.enableNoteProtection}
+        onUnlockProtection={store.unlockNoteProtection}
         onOpenXhs={() => {
           if (mode === "source") handleChangeMode("wysiwym");
           if (layout.isMobile) layout.closeAll();

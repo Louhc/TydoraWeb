@@ -601,6 +601,80 @@ export function useNoteStore({
     [markPublished],
   );
 
+  const setNotePinned = useCallback(async (slug: string, pinned: boolean): Promise<boolean> => {
+    if (!slug) return false;
+    try {
+      const res = await notesApi.setPinned(slug, pinned);
+      setNotes((prev) =>
+        prev.map((n) =>
+          n.slug === slug ? { ...n, pinned: res.pinned, pinnedAt: res.pinnedAt || 0 } : n,
+        ),
+      );
+      const target = notesRef.current.find((n) => n.slug === slug);
+      if (res.pinned) {
+        onToastRef.current(
+          target?.published
+            ? `《${target.title || slug}》已置顶到博客首页`
+            : `《${target?.title || slug}》已标记置顶（发布后生效）`,
+          "success",
+        );
+      } else {
+        onToastRef.current(`《${target?.title || slug}》已取消博客置顶`, "info");
+      }
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
+      onToastRef.current(`置顶操作失败：${(e as Error).message}`, "danger");
+      return false;
+    }
+  }, []);
+
+  const enableNoteProtection = useCallback(
+    async (slug: string, token?: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!slug) return { ok: false, error: "未指定文章" };
+      if (activeSlugRef.current === slug && !readOnlyRef.current) {
+        await flushSave();
+      }
+      try {
+        await notesApi.setProtected(slug, true, token);
+        setNotes((prev) =>
+          prev.map((n) => (n.slug === slug ? { ...n, protected: true, owner: "" } : n)),
+        );
+        const target = notesRef.current.find((n) => n.slug === slug);
+        onToastRef.current(`《${target?.title || slug}》已开启只读保护`, "info");
+        return { ok: true };
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
+        const msg = (e as Error).message || "开启只读保护失败";
+        onToastRef.current(`开启只读保护失败：${msg}`, "danger");
+        return { ok: false, error: msg };
+      }
+    },
+    [flushSave],
+  );
+
+  const unlockNoteProtection = useCallback(
+    async (slug: string, token: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!slug) return { ok: false, error: "未指定文章" };
+      const cleanToken = token.trim();
+      if (!cleanToken) return { ok: false, error: "请输入管理密钥" };
+      try {
+        await notesApi.setProtected(slug, false, cleanToken);
+        setNotes((prev) =>
+          prev.map((n) => (n.slug === slug ? { ...n, protected: false, owner: "" } : n)),
+        );
+        const target = notesRef.current.find((n) => n.slug === slug);
+        onToastRef.current(`《${target?.title || slug}》已解除只读保护`, "success");
+        return { ok: true };
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
+        const msg = (e as Error).message || "解除只读保护失败";
+        return { ok: false, error: msg };
+      }
+    },
+    [],
+  );
+
   const hydrateUnindexedNotes = useCallback(async () => {
     if (hydratingRef.current) return;
     const missing = notesRef.current.filter((n) => !LinkIndexService.isIndexed(n.slug));
@@ -659,6 +733,9 @@ export function useNoteStore({
     markPublished,
     publishNoteBySlug,
     unpublishNoteBySlug,
+    setNotePinned,
+    enableNoteProtection,
+    unlockNoteProtection,
     hydrateUnindexedNotes,
   };
 }

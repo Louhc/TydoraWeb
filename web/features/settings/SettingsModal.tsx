@@ -1,24 +1,32 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  AlertCircle,
   Check,
   Copy,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   Images,
   Info,
+  KeyRound,
   Keyboard,
+  Lock,
   LogOut,
   Palette,
   PenLine,
+  Pin,
   RotateCcw,
   Search,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
+  Unlock,
   X,
 } from "lucide-react";
-import { BLOG_FRONTEND_URL, CLIENT_BUILD_ID, IS_DEMO } from "../../api/notesApi";
+import { BLOG_FRONTEND_URL, CLIENT_BUILD_ID, IS_DEMO, type NoteSummary } from "../../api/notesApi";
 import { THEME_OPTIONS, type ThemeId } from "../../state/useTheme";
 import {
   CODE_FONT_PRESETS,
@@ -39,6 +47,8 @@ interface SettingsModalProps {
   settings: AppSettings;
   theme: ThemeId;
   resolvedCodeTheme: CodeTheme;
+  notes: NoteSummary[];
+  currentNote: NoteSummary | undefined;
   activeSlug: string;
   activeTitle: string;
   hasActiveNote: boolean;
@@ -47,6 +57,9 @@ interface SettingsModalProps {
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onResetSettings: () => void;
   onThemeChange: (next: ThemeId) => void;
+  onTogglePin: (slug: string, pinned: boolean) => Promise<boolean>;
+  onEnableProtection: (slug: string, token?: string) => Promise<{ ok: boolean; error?: string }>;
+  onUnlockProtection: (slug: string, token: string) => Promise<{ ok: boolean; error?: string }>;
   onOpenXhs: () => void;
   onExport: () => void;
   onCopySource: () => void;
@@ -85,7 +98,28 @@ const NAV_ITEMS: ReadonlyArray<NavDef> = [
     id: "actions",
     label: "文档与账号",
     icon: SlidersHorizontal,
-    keywords: ["更多", "文档", "操作", "导出", "卡片", "小红书", "tydora", "复制源码", "删除", "账号", "退出登录", "logout"],
+    keywords: [
+      "更多",
+      "文档",
+      "操作",
+      "置顶",
+      "pin",
+      "只读",
+      "保护",
+      "锁定",
+      "解除",
+      "token",
+      "密钥",
+      "导出",
+      "卡片",
+      "小红书",
+      "tydora",
+      "复制源码",
+      "删除",
+      "账号",
+      "退出登录",
+      "logout",
+    ],
   },
   {
     id: "shortcuts",
@@ -142,7 +176,7 @@ function SettingsCard({
           {title}
         </h3>
       )}
-      <div className="rounded-xl bg-[var(--bg-primary)]/60 border border-[var(--border)]/45 divide-y divide-[var(--border)]/35 overflow-hidden">
+      <div className="rounded-xl bg-t-bg/60 border border-t-border/45 divide-y divide-t-border/35 overflow-hidden">
         {children}
       </div>
     </section>
@@ -255,7 +289,7 @@ function SegmentControl<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="inline-flex items-center p-0.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)]/45"
+      className="inline-flex items-center p-0.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/45"
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -317,7 +351,7 @@ function FontSelectControl({
           setCustomMode(false);
           onChange(v);
         }}
-        className="h-8 px-2.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)]/60 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] cursor-pointer max-w-[200px]"
+        className="h-8 px-2.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] cursor-pointer max-w-[200px]"
       >
         {presets.map((p) => (
           <option key={p.id} value={p.id}>
@@ -343,7 +377,7 @@ function FontSelectControl({
             }
           }}
           placeholder={placeholder}
-          className="h-7 w-[200px] px-2.5 rounded-md bg-[var(--bg-secondary)] border border-[var(--border)]/60 text-[11px] font-mono text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)]"
+          className="h-7 w-[200px] px-2.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/60 text-[11px] font-mono text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)]"
         />
       )}
     </div>
@@ -356,6 +390,8 @@ export default function SettingsModal({
   settings,
   theme,
   resolvedCodeTheme,
+  notes,
+  currentNote,
   activeSlug,
   activeTitle,
   hasActiveNote,
@@ -364,6 +400,9 @@ export default function SettingsModal({
   onUpdateSettings,
   onResetSettings,
   onThemeChange,
+  onTogglePin,
+  onEnableProtection,
+  onUnlockProtection,
   onOpenXhs,
   onExport,
   onCopySource,
@@ -374,13 +413,52 @@ export default function SettingsModal({
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
   const [navSearch, setNavSearch] = useState("");
   const [shortcutFilter, setShortcutFilter] = useState("");
+  const [unlockSlug, setUnlockSlug] = useState("");
+  const [unlockToken, setUnlockToken] = useState("");
+  const [showUnlockToken, setShowUnlockToken] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlockBusy, setUnlockBusy] = useState(false);
+
+  const protectedNotes = useMemo(() => notes.filter((n) => n.protected), [notes]);
 
   useEffect(() => {
     if (!open) return;
     setActiveTab(initialTab);
     setNavSearch("");
     setShortcutFilter("");
+    setUnlockToken("");
+    setShowUnlockToken(false);
+    setUnlockError(null);
   }, [open, initialTab]);
+
+  // 自动选中当前打开的受保护文章，否则选中第一篇受保护文章
+  useEffect(() => {
+    if (protectedNotes.length === 0) {
+      setUnlockSlug("");
+      return;
+    }
+    if (protectedNotes.some((n) => n.slug === unlockSlug)) return;
+    if (activeSlug && protectedNotes.some((n) => n.slug === activeSlug)) {
+      setUnlockSlug(activeSlug);
+    } else {
+      setUnlockSlug(protectedNotes[0].slug);
+    }
+  }, [protectedNotes, activeSlug, unlockSlug]);
+
+  const handleUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unlockSlug || unlockBusy) return;
+    setUnlockBusy(true);
+    setUnlockError(null);
+    const res = await onUnlockProtection(unlockSlug, unlockToken);
+    setUnlockBusy(false);
+    if (res.ok) {
+      setUnlockToken("");
+      setUnlockError(null);
+    } else {
+      setUnlockError(res.error || "管理密钥不正确，无法解除只读保护");
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -445,12 +523,12 @@ export default function SettingsModal({
         role="dialog"
         aria-modal="true"
         aria-label="工作台设置"
-        className="settings-modal w-[820px] max-w-[96vw] h-[600px] max-h-[88vh] rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border)]/75 shadow-2xl flex flex-col sm:flex-row overflow-hidden text-[var(--text-primary)]"
+        className="settings-modal w-[820px] max-w-[96vw] h-[600px] max-h-[88vh] rounded-2xl bg-[var(--bg-secondary)] border border-t-border/75 shadow-2xl flex flex-col sm:flex-row overflow-hidden text-[var(--text-primary)]"
       >
         {/* 左侧导航栏（移动端转为顶部横向标签条） */}
         <nav
           aria-label="设置分类"
-          className="sm:w-[208px] shrink-0 bg-[var(--bg-primary)]/45 border-b sm:border-b-0 sm:border-r border-[var(--border)]/50 flex flex-col"
+          className="sm:w-[208px] shrink-0 bg-t-bg/45 border-b sm:border-b-0 sm:border-r border-t-border/50 flex flex-col"
         >
           <div className="px-3.5 pt-3.5 pb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
@@ -475,7 +553,7 @@ export default function SettingsModal({
                 value={navSearch}
                 onChange={(e) => setNavSearch(e.target.value)}
                 placeholder="筛选设置项..."
-                className="w-full h-8 pl-8 pr-7 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)]/50 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)]/70"
+                className="w-full h-8 pl-8 pr-7 rounded-lg bg-[var(--bg-secondary)] border border-t-border/50 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none focus:border-t-accent/70"
               />
               {navSearch && (
                 <button
@@ -526,7 +604,7 @@ export default function SettingsModal({
 
         {/* 右侧设置内容区 */}
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-          <header className="px-5 py-3.5 border-b border-[var(--border)]/45 flex items-center justify-between gap-2 shrink-0">
+          <header className="px-5 py-3.5 border-b border-t-border/45 flex items-center justify-between gap-2 shrink-0">
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">
               {activeNav.label}
             </h2>
@@ -622,7 +700,7 @@ export default function SettingsModal({
                       <button
                         type="button"
                         onClick={onResetSettings}
-                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)]/60 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent)]/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-t-accent/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         <span>恢复默认</span>
@@ -835,8 +913,8 @@ export default function SettingsModal({
                           onClick={() => onThemeChange(opt.id)}
                           className={`p-3 rounded-xl text-left flex items-center gap-3 border transition-colors cursor-pointer ${
                             active
-                              ? "bg-[var(--bg-surface)] border-[var(--accent)]/70 text-[var(--text-primary)]"
-                              : "bg-[var(--bg-primary)]/55 border-[var(--border)]/45 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                              ? "bg-[var(--bg-surface)] border-t-accent/70 text-[var(--text-primary)]"
+                              : "bg-t-bg/55 border-t-border/45 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                           }`}
                         >
                           <span
@@ -885,8 +963,8 @@ export default function SettingsModal({
                       onClick={() => onUpdateSettings({ codeTheme: "auto" })}
                       className={`px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                         settings.codeTheme === "auto"
-                          ? "bg-[var(--bg-surface)] border-[var(--accent)]/70 text-[var(--text-primary)]"
-                          : "bg-[var(--bg-primary)]/55 border-[var(--border)]/45 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                          ? "bg-[var(--bg-surface)] border-t-accent/70 text-[var(--text-primary)]"
+                          : "bg-t-bg/55 border-t-border/45 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       <div className="min-w-0">
@@ -919,8 +997,8 @@ export default function SettingsModal({
                           onClick={() => onUpdateSettings({ codeTheme: ct.id })}
                           className={`px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                             active
-                              ? "bg-[var(--bg-surface)] border-[var(--accent)]/70 text-[var(--text-primary)]"
-                              : "bg-[var(--bg-primary)]/55 border-[var(--border)]/45 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                              ? "bg-[var(--bg-surface)] border-t-accent/70 text-[var(--text-primary)]"
+                              : "bg-t-bg/55 border-t-border/45 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                           }`}
                         >
                           <div className="min-w-0">
@@ -955,8 +1033,22 @@ export default function SettingsModal({
                   <div className="px-4 py-3 flex items-center gap-2.5">
                     <FileText className="w-4 h-4 text-[var(--accent)] shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                        {hasActiveNote ? activeTitle || activeSlug : "当前未打开文章"}
+                      <div className="text-xs font-semibold text-[var(--text-primary)] truncate flex items-center gap-1.5">
+                        <span className="truncate">
+                          {hasActiveNote ? activeTitle || activeSlug : "当前未打开文章"}
+                        </span>
+                        {hasActiveNote && currentNote?.pinned && (
+                          <span className="px-1.5 py-0.5 rounded bg-t-accent/15 text-[var(--accent)] text-[10px] font-medium inline-flex items-center gap-0.5 shrink-0">
+                            <Pin className="w-2.5 h-2.5" />
+                            <span>置顶</span>
+                          </span>
+                        )}
+                        {hasActiveNote && currentNote?.protected && (
+                          <span className="px-1.5 py-0.5 rounded bg-t-panel text-[var(--text-secondary)] border border-t-border/60 text-[10px] font-medium inline-flex items-center gap-0.5 shrink-0">
+                            <Lock className="w-2.5 h-2.5" />
+                            <span>只读保护</span>
+                          </span>
+                        )}
                       </div>
                       {hasActiveNote && (
                         <div className="text-[11px] font-mono text-[var(--text-tertiary)] truncate mt-0.5">
@@ -965,6 +1057,176 @@ export default function SettingsModal({
                       )}
                     </div>
                   </div>
+                </SettingsCard>
+
+                <SettingsCard title="博客置顶与只读保护">
+                  <SettingsRow
+                    title="置顶到博客首页"
+                    desc={
+                      !hasActiveNote
+                        ? "请先打开一篇文章"
+                        : readOnly
+                          ? "当前文章为只读保护状态，无法修改置顶设置"
+                          : currentNote?.published
+                            ? "开启后将在博客首页顶部独立置顶展示"
+                            : "可提前标记置顶，发布到博客后立即生效"
+                    }
+                    control={
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={Boolean(currentNote?.pinned)}
+                        aria-label="置顶到博客首页"
+                        disabled={!hasActiveNote || readOnly}
+                        onClick={() =>
+                          hasActiveNote &&
+                          void onTogglePin(activeSlug, !currentNote?.pinned)
+                        }
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${
+                          currentNote?.pinned ? "bg-[var(--accent)]" : "bg-[var(--border)]"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-3.5 w-3.5 rounded-full bg-[var(--bg-primary)] shadow transition-transform ${
+                            currentNote?.pinned ? "translate-x-[18px]" : "translate-x-[3px]"
+                          }`}
+                        />
+                      </button>
+                    }
+                  />
+                  <SettingsRow
+                    title="只读保护当前文章"
+                    desc={
+                      currentNote?.protected
+                        ? "已开启只读保护：禁止编辑、移动、删除或修改发布状态；需在下方输入管理 Token 解除"
+                        : "开启后文章将被锁定为只读，防止误编辑或被访客篡改，仅可在此设置页输入 Token 解除"
+                    }
+                    control={
+                      currentNote?.protected ? (
+                        <span className="px-2.5 py-1 rounded-lg bg-t-accent/14 text-[var(--accent)] text-[11px] font-medium inline-flex items-center gap-1">
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>已保护</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          data-enable-protect="1"
+                          disabled={!hasActiveNote || readOnly}
+                          onClick={() => hasActiveNote && void onEnableProtection(activeSlug)}
+                          className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-accent/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                        >
+                          <Lock className="w-3.5 h-3.5 text-[var(--accent)]" />
+                          <span>开启保护</span>
+                        </button>
+                      )
+                    }
+                  />
+                </SettingsCard>
+
+                <SettingsCard title="解除只读保护（需输入管理 Token）">
+                  {protectedNotes.length === 0 ? (
+                    <div className="px-4 py-3.5 text-xs text-[var(--text-tertiary)] flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 opacity-60 shrink-0" />
+                      <span>当前没有开启只读保护的文章</span>
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={(e) => void handleUnlockSubmit(e)}
+                      className="p-4 space-y-3"
+                      noValidate
+                    >
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="tydora-unlock-select"
+                          className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                        >
+                          选择受保护文章（共 {protectedNotes.length} 篇）
+                        </label>
+                        <select
+                          id="tydora-unlock-select"
+                          data-unlock-select="1"
+                          value={unlockSlug}
+                          onChange={(e) => {
+                            setUnlockSlug(e.target.value);
+                            setUnlockError(null);
+                          }}
+                          className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] cursor-pointer"
+                        >
+                          {protectedNotes.map((n) => (
+                            <option key={n.slug} value={n.slug}>
+                              {n.title || n.slug}（{n.slug}）
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="tydora-unlock-token"
+                          className="block text-[11px] font-medium text-[var(--text-secondary)]"
+                        >
+                          管理密钥（Token）
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <div
+                            className={`flex-1 min-w-0 flex items-center gap-2 h-9 px-2.5 rounded-lg bg-[var(--bg-secondary)] border transition-colors ${
+                              unlockError
+                                ? "border-t-danger/70"
+                                : "border-t-border/60 focus-within:border-[var(--accent)]"
+                            }`}
+                          >
+                            <KeyRound className="w-3.5 h-3.5 text-[var(--text-tertiary)] shrink-0" />
+                            <input
+                              id="tydora-unlock-token"
+                              data-unlock-token-input="1"
+                              type={showUnlockToken ? "text" : "password"}
+                              value={unlockToken}
+                              onChange={(e) => {
+                                setUnlockToken(e.target.value);
+                                if (unlockError) setUnlockError(null);
+                              }}
+                              autoComplete="off"
+                              spellCheck={false}
+                              disabled={unlockBusy}
+                              placeholder="输入管理 Token 以解除只读保护"
+                              className="flex-1 min-w-0 bg-transparent border-0 outline-none text-xs font-mono text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-tertiary)]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowUnlockToken((v) => !v)}
+                              aria-label={showUnlockToken ? "隐藏密钥" : "显示密钥"}
+                              className="p-0.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer"
+                            >
+                              {showUnlockToken ? (
+                                <EyeOff className="w-3.5 h-3.5" />
+                              ) : (
+                                <Eye className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                          <button
+                            type="submit"
+                            data-unlock-submit="1"
+                            disabled={unlockBusy || !unlockSlug || !unlockToken.trim()}
+                            className="h-9 px-3.5 rounded-lg bg-[var(--accent)] text-[var(--bg-secondary)] text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-40 disabled:pointer-events-none shrink-0"
+                          >
+                            <Unlock className="w-3.5 h-3.5" />
+                            <span>{unlockBusy ? "验证中..." : "解除保护"}</span>
+                          </button>
+                        </div>
+                        {unlockError && (
+                          <div
+                            role="alert"
+                            data-unlock-error="1"
+                            className="flex items-center gap-1.5 text-[11px] text-[var(--danger)] pt-0.5"
+                          >
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{unlockError}</span>
+                          </div>
+                        )}
+                      </div>
+                    </form>
+                  )}
                 </SettingsCard>
 
                 <SettingsCard title="文档操作">
@@ -979,7 +1241,7 @@ export default function SettingsModal({
                           onClose();
                           onOpenXhs();
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)]/60 text-xs text-[var(--text-primary)] hover:border-[var(--accent)]/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-accent/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
                       >
                         <Images className="w-3.5 h-3.5 text-[var(--accent)]" />
                         <span>导出卡片</span>
@@ -994,7 +1256,7 @@ export default function SettingsModal({
                         type="button"
                         disabled={!hasActiveNote}
                         onClick={onExport}
-                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)]/60 text-xs text-[var(--text-primary)] hover:border-[var(--accent)]/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-accent/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
                       >
                         <Download className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
                         <span>下载文件</span>
@@ -1009,7 +1271,7 @@ export default function SettingsModal({
                         type="button"
                         disabled={!hasActiveNote}
                         onClick={onCopySource}
-                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)]/60 text-xs text-[var(--text-primary)] hover:border-[var(--accent)]/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-accent/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
                       >
                         <Copy className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
                         <span>复制源码</span>
@@ -1031,7 +1293,7 @@ export default function SettingsModal({
                           onClose();
                           onRequestDelete();
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-[var(--danger)]/12 border border-[var(--danger)]/40 text-xs text-[var(--danger)] hover:bg-[var(--danger)] hover:text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                        className="px-3 py-1.5 rounded-lg bg-t-danger/12 border border-t-danger/40 text-xs text-[var(--danger)] hover:bg-[var(--danger)] hover:text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>删除文章</span>
@@ -1052,7 +1314,7 @@ export default function SettingsModal({
                             onClose();
                             onLogout();
                           }}
-                          className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)]/60 text-xs text-[var(--text-primary)] hover:border-[var(--danger)]/60 hover:text-[var(--danger)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-danger/60 hover:text-[var(--danger)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <LogOut className="w-3.5 h-3.5" />
                           <span>退出登录</span>
@@ -1073,7 +1335,7 @@ export default function SettingsModal({
                     value={shortcutFilter}
                     onChange={(e) => setShortcutFilter(e.target.value)}
                     placeholder="搜索快捷键或功能名称..."
-                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-[var(--bg-primary)]/60 border border-[var(--border)]/50 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)]/70"
+                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-t-bg/60 border border-t-border/50 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none focus:border-t-accent/70"
                   />
                 </div>
 
@@ -1096,7 +1358,7 @@ export default function SettingsModal({
                                 {idx > 0 && (
                                   <span className="text-[10px] text-[var(--text-tertiary)]">+</span>
                                 )}
-                                <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-secondary)] border border-[var(--border)]/65 font-mono text-[10.5px] text-[var(--text-secondary)]">
+                                <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-secondary)] border border-t-border/65 font-mono text-[10.5px] text-[var(--text-secondary)]">
                                   {k}
                                 </kbd>
                               </React.Fragment>
@@ -1112,8 +1374,8 @@ export default function SettingsModal({
 
             {activeTab === "about" && (
               <div className="space-y-4">
-                <div className="rounded-xl bg-[var(--bg-primary)]/60 border border-[var(--border)]/45 p-5 flex items-center gap-4">
-                  <div className="w-12 h-12 rounded-xl bg-[var(--bg-surface)] border border-[var(--border)]/60 flex items-center justify-center shrink-0">
+                <div className="rounded-xl bg-t-bg/60 border border-t-border/45 p-5 flex items-center gap-4">
+                  <div className="w-12 h-12 rounded-xl bg-[var(--bg-surface)] border border-t-border/60 flex items-center justify-center shrink-0">
                     <PenLine className="w-6 h-6 text-[var(--accent)]" />
                   </div>
                   <div className="min-w-0">
@@ -1151,7 +1413,7 @@ export default function SettingsModal({
                         href={BLOG_FRONTEND_URL}
                         target="_blank"
                         rel="noreferrer"
-                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border)]/60 text-xs text-[var(--text-primary)] hover:border-[var(--accent)]/60 inline-flex items-center gap-1.5 transition-colors"
+                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-accent/60 inline-flex items-center gap-1.5 transition-colors"
                       >
                         <span>打开前台</span>
                         <ExternalLink className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
