@@ -3,6 +3,7 @@
  * - tokens.css（直接源出 src/themes.css，前后台单一真相源）
  * - prose.css / blog.css / blog.js
  * - KaTeX（仅保留 .woff2 声明的精简 katex.min.css + 独立 .woff2 字体文件）
+ * - 站点图标集（favicon.ico/png 各尺寸/apple-touch/android-chrome/site.webmanifest）
  *
  * 彻底消除每篇文章内联 1.5MB CSS 与 60 个 base64 字体的问题。
  */
@@ -64,7 +65,17 @@ export async function syncBlogStaticAssets(staticDir) {
     console.warn("[ssg/assets] failed to sync KaTeX assets:", err?.message || err);
   }
 
+  // 站点图标集（透明底 favicon.ico/png 各尺寸/apple-touch/android-chrome/manifest）同步到 static/，
+  // 另拷 favicon.ico 到站点根，兼容浏览器默认 /favicon.ico 请求。
+  const faviconSrcDir = path.join(SSG_DIR, "favicon");
+  const faviconFiles = await readdir(faviconSrcDir);
+  await Promise.all(
+    faviconFiles.map((name) => copyFile(path.join(faviconSrcDir, name), path.join(outRoot, name))),
+  );
+  const faviconIco = await readFile(path.join(faviconSrcDir, "favicon.ico"));
+  await copyFile(path.join(faviconSrcDir, "favicon.ico"), path.join(staticDir, "favicon.ico"));
+
   return {
-    version: shortHash([tokensCss, proseCss, blogCss, blogJs, katexCss]),
+    version: shortHash([tokensCss, proseCss, blogCss, blogJs, katexCss, faviconIco]),
   };
 }

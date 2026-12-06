@@ -103,6 +103,14 @@ function renderShell({
     .filter(Boolean)
     .join("\n  ");
 
+  const iconLinks = [
+    `<link rel="icon" href="${escHtml(staticBase)}/favicon.ico" sizes="any">`,
+    `<link rel="icon" type="image/png" sizes="32x32" href="${escHtml(staticBase)}/favicon-32x32.png">`,
+    `<link rel="icon" type="image/png" sizes="16x16" href="${escHtml(staticBase)}/favicon-16x16.png">`,
+    `<link rel="apple-touch-icon" href="${escHtml(staticBase)}/apple-touch-icon.png">`,
+    `<link rel="manifest" href="${escHtml(staticBase)}/site.webmanifest">`,
+  ].join("\n  ");
+
   const safeIndex = safeJsonForScript(searchIndex);
 
   return `<!doctype html>
@@ -113,6 +121,7 @@ function renderShell({
   <title>${escHtml(title)}</title>
   ${description ? `<meta name="description" content="${escHtml(description)}">` : ""}
   <script>(function(){try{var t=localStorage.getItem("blog-theme")||"black-yellow";document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t==="white"?"light":"dark";}catch(e){}})();</script>
+  ${iconLinks}
   ${cssLinks}
 </head>
 <body>
