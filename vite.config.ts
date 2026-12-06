@@ -27,6 +27,9 @@ function katexWoff2Only(): Plugin {
 export default defineConfig({
   root: path.resolve(here, "web"),
   base: "./",
+  define: {
+    __TYDORA_BUILD_ID__: JSON.stringify(process.env.TYDORA_BUILD_ID || "dev"),
+  },
   plugins: [katexWoff2Only()],
   esbuild: {
     jsx: "automatic",

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isReadOnlyNote, notesApi, type NoteSummary } from "../api/notesApi";
+import { ApiError, CLIENT_BUILD_ID, isReadOnlyNote, notesApi, type NoteSummary } from "../api/notesApi";
 import { useAutoSave } from "./useAutoSave";
 import { LinkIndexService } from "@/wikilink/LinkIndexService";
 import { TagIndexService } from "@/tags/TagIndexService";
@@ -12,6 +12,7 @@ interface UseNoteStoreOptions {
 /**
  * 文章列表与当前文档状态管理：
  * - `open(slug)` 先 flush 旧文章挂起保存，再通过单调请求序号 + AbortController 防止慢请求回滚覆盖；
+ * - 跟踪服务端 `updated` 乐观锁与 `CLIENT_BUILD_ID` 版本心跳，拦截过期标签页与多窗口覆写；
  * - 增量维护 LinkIndexService / TagIndexService，彻底消除自动保存触发的全库 N+1 拉取风暴。
  */
 export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
@@ -21,6 +22,8 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
   const [md, setMd] = useState("");
   const [created, setCreated] = useState<number | undefined>(undefined);
   const [loading, setLoading] = useState(true);
+  const [clientOutdated, setClientOutdated] = useState(false);
+  const [conflictSlug, setConflictSlug] = useState<string | null>(null);
 
   const activeSlugRef = useRef(activeSlug);
   activeSlugRef.current = activeSlug;
@@ -30,6 +33,10 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
   mdRef.current = md;
   const notesRef = useRef(notes);
   notesRef.current = notes;
+  const clientOutdatedRef = useRef(clientOutdated);
+  clientOutdatedRef.current = clientOutdated;
+  const conflictSlugRef = useRef(conflictSlug);
+  conflictSlugRef.current = conflictSlug;
 
   const openSeqRef = useRef(0);
   const openAbortRef = useRef<AbortController | null>(null);
@@ -45,14 +52,27 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
     );
   }, []);
 
+  const handleConflict = useCallback((slug: string, err: ApiError) => {
+    setConflictSlug(slug);
+    onToastRef.current(err.message || "文档已在其他位置更新，已阻止覆写", "danger");
+  }, []);
+
+  const handleOutdated = useCallback((err: ApiError) => {
+    setClientOutdated(true);
+    onToastRef.current(err.message || "后台已更新，请刷新页面后再编辑", "danger");
+  }, []);
+
   const {
     status: saveStatus,
     lastSaved,
     schedule: scheduleSave,
     flush: flushSave,
     cancel: cancelSave,
+    syncServerUpdated,
   } = useAutoSave({
     onSaved: handleSavedMeta,
+    onConflict: handleConflict,
+    onOutdated: handleOutdated,
     onError: (err) => onToastRef.current(`保存失败：${err.message}`, "danger"),
   });
 
@@ -64,15 +84,38 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
 
+  // 切回标签页时检测服务端是否已部署新版本，提前提醒刷新
+  useEffect(() => {
+    const checkVersion = () => {
+      if (document.visibilityState !== "visible") return;
+      if (CLIENT_BUILD_ID === "dev") return;
+      notesApi
+        .getVersion()
+        .then(({ buildId }) => {
+          if (buildId && buildId !== "dev" && buildId !== CLIENT_BUILD_ID) {
+            setClientOutdated(true);
+          }
+        })
+        .catch(() => {
+          // 网络抖动忽略
+        });
+    };
+    document.addEventListener("visibilitychange", checkVersion);
+    return () => document.removeEventListener("visibilitychange", checkVersion);
+  }, []);
+
   const open = useCallback(
-    async (slug: string) => {
+    async (slug: string, options?: { skipFlush?: boolean }) => {
       if (!slug) return;
       const prevSlug = activeSlugRef.current;
       if (prevSlug && prevSlug !== slug) {
         onBeforeSwitchRef.current?.(prevSlug);
       }
-      // 切文前先将旧文章挂起的自动保存刷盘到原 slug，彻底杜绝跨文章覆写
-      await flushSave();
+      if (!options?.skipFlush) {
+        await flushSave();
+      } else {
+        cancelSave(prevSlug);
+      }
 
       openAbortRef.current?.abort();
       const ac = new AbortController();
@@ -82,6 +125,8 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
       try {
         const detail = await notesApi.getNote(slug, ac.signal);
         if (seq !== openSeqRef.current) return;
+        syncServerUpdated(slug, detail.updated);
+        setConflictSlug(null);
         setActiveSlug(slug);
         setTitle(detail.title);
         setMd(detail.md);
@@ -94,8 +139,15 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
         onToastRef.current(`打开文章失败：${(e as Error).message}`, "danger");
       }
     },
-    [flushSave],
+    [cancelSave, flushSave, syncServerUpdated],
   );
+
+  const reloadActiveNote = useCallback(async () => {
+    const slug = activeSlugRef.current;
+    if (!slug) return;
+    await open(slug, { skipFlush: true });
+    onToastRef.current("已重新加载服务端最新版本", "info");
+  }, [open]);
 
   // 首次加载列表（仅注册文件名，不拉全库正文）
   useEffect(() => {
@@ -131,18 +183,26 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
 
   const editMd = useCallback(
     (nextMd: string) => {
+      if (nextMd === mdRef.current) return;
       setMd(nextMd);
-      if (readOnlyRef.current || !activeSlugRef.current) return;
-      scheduleSave(activeSlugRef.current, titleRef.current, nextMd);
+      const slug = activeSlugRef.current;
+      if (readOnlyRef.current || !slug || clientOutdatedRef.current || conflictSlugRef.current === slug) {
+        return;
+      }
+      scheduleSave(slug, titleRef.current, nextMd);
     },
     [scheduleSave],
   );
 
   const editTitle = useCallback(
     (nextTitle: string) => {
+      if (nextTitle === titleRef.current) return;
       setTitle(nextTitle);
-      if (readOnlyRef.current || !activeSlugRef.current) return;
-      scheduleSave(activeSlugRef.current, nextTitle, mdRef.current);
+      const slug = activeSlugRef.current;
+      if (readOnlyRef.current || !slug || clientOutdatedRef.current || conflictSlugRef.current === slug) {
+        return;
+      }
+      scheduleSave(slug, nextTitle, mdRef.current);
     },
     [scheduleSave],
   );
@@ -154,7 +214,8 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
       await flushSave();
       const initialMd = `# ${clean}\n\n`;
       try {
-        await notesApi.saveNote(clean, { title: clean, md: initialMd });
+        const res = await notesApi.saveNote(clean, { title: clean, md: initialMd });
+        syncServerUpdated(clean, res.updated);
         LinkIndexService.upsertNote(clean, clean, initialMd);
         TagIndexService.upsertNote(clean, clean, initialMd);
         const list = await notesApi.listNotes();
@@ -162,25 +223,26 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
         await open(clean);
         onToastRef.current("已创建新草稿", "info");
       } catch (e) {
+        if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
         onToastRef.current(`创建失败：${(e as Error).message}`, "danger");
       }
     },
-    [flushSave, open],
+    [flushSave, open, syncServerUpdated],
   );
 
   const deleteActiveNote = useCallback(async () => {
     const target = activeSlugRef.current;
     if (!target) return;
-    // 删除前取消该文章挂起的自动保存，避免删除后被定时器复活
     cancelSave(target);
     try {
       await notesApi.deleteNote(target);
+      syncServerUpdated(target, undefined);
       LinkIndexService.removeNote(target);
       TagIndexService.removeNote(target);
       const remaining = notesRef.current.filter((n) => n.slug !== target);
       setNotes(remaining);
       if (remaining[0]) {
-        await open(remaining[0].slug);
+        await open(remaining[0].slug, { skipFlush: true });
       } else {
         setActiveSlug("");
         setTitle("");
@@ -189,9 +251,10 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
       }
       onToastRef.current("已删除文章", "danger");
     } catch (e) {
+      if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
       onToastRef.current(`删除失败：${(e as Error).message}`, "danger");
     }
-  }, [cancelSave, open]);
+  }, [cancelSave, open, syncServerUpdated]);
 
   const markPublished = useCallback((slug: string) => {
     const now = Date.now();
@@ -200,10 +263,6 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
     );
   }, []);
 
-  /**
-   * 按需补齐尚未入索引的其他笔记（仅在用户展开右侧「属性/反链/标签」面板时触发一次，
-   * 仅拉取未索引过的 slug，并发上限 4，绝不在自动保存时运行）。
-   */
   const hydrateUnindexedNotes = useCallback(async () => {
     if (hydratingRef.current) return;
     const missing = notesRef.current.filter((n) => !LinkIndexService.isIndexed(n.slug));
@@ -243,7 +302,10 @@ export function useNoteStore({ onToast, onBeforeSwitch }: UseNoteStoreOptions) {
     readOnly,
     saveStatus,
     lastSaved,
+    clientOutdated,
+    conflictSlug,
     open,
+    reloadActiveNote,
     editMd,
     editTitle,
     flushSave,

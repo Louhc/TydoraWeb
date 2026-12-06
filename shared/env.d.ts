@@ -1,3 +1,5 @@
+declare const __TYDORA_BUILD_ID__: string;
+
 declare module "katex" {
   export interface KatexOptions {
     displayMode?: boolean;

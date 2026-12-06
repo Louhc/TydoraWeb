@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { notesApi } from "../api/notesApi";
+import { ApiError, notesApi } from "../api/notesApi";
 import { LinkIndexService } from "@/wikilink/LinkIndexService";
 import { TagIndexService } from "@/tags/TagIndexService";
 
@@ -15,29 +15,36 @@ interface UseAutoSaveOptions {
   debounceMs?: number;
   onSaved?: (slug: string, title: string, updated: number) => void;
   onError?: (err: Error, slug: string) => void;
+  onConflict?: (slug: string, err: ApiError) => void;
+  onOutdated?: (err: ApiError) => void;
 }
 
 const formatTime = (d: Date) => d.toTimeString().slice(0, 8);
 
 /**
- * 按 slug 绑定的防抖自动保存状态机。
+ * 按 slug 绑定的防抖自动保存状态机（内置乐观锁 `expectedUpdated` 跟踪与 409/426 防护）。
  *
- * - 每个挂起的保存都显式绑定目标 `slug`，绝不依赖定时器触发时的 `activeRef`；
- * - 切文、发布、删除、页面卸载（`beforeunload`）前可通过 `flush()` / `cancel()` 精确收敛；
- * - 保存成功后仅对单篇增量更新 LinkIndexService / TagIndexService，严禁拉取全库。
+ * - 每个挂起的保存显式绑定目标 `slug`，绝不依赖定时器触发时的 `activeRef`；
+ * - 每次写盘串行排队并携带该 `slug` 已知的最新服务端 `updated` 时间戳，防止多标签页静默覆盖；
+ * - 遇到 409（版本冲突）或 426（旧版前端）立即清空挂起保存并通知 UI 提示用户刷新/重载。
  */
 export function useAutoSave(options: UseAutoSaveOptions = {}) {
-  const { debounceMs = 700, onSaved, onError } = options;
+  const { debounceMs = 700, onSaved, onError, onConflict, onOutdated } = options;
   const [status, setStatus] = useState<SaveStatus>("saved");
   const [lastSaved, setLastSaved] = useState<string>("--:--:--");
 
   const pendingRef = useRef<PendingSave | null>(null);
   const timerRef = useRef<number | null>(null);
   const inflightRef = useRef<Promise<void> | null>(null);
+  const knownUpdatedRef = useRef<Map<string, number>>(new Map());
   const onSavedRef = useRef(onSaved);
   const onErrorRef = useRef(onError);
+  const onConflictRef = useRef(onConflict);
+  const onOutdatedRef = useRef(onOutdated);
   onSavedRef.current = onSaved;
   onErrorRef.current = onError;
+  onConflictRef.current = onConflict;
+  onOutdatedRef.current = onOutdated;
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -46,34 +53,66 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
     }
   }, []);
 
+  const syncServerUpdated = useCallback((slug: string, updated?: number) => {
+    if (!slug) return;
+    if (typeof updated === "number" && Number.isFinite(updated) && updated > 0) {
+      knownUpdatedRef.current.set(slug, updated);
+    } else {
+      knownUpdatedRef.current.delete(slug);
+    }
+  }, []);
+
   const persist = useCallback(async (payload: PendingSave): Promise<void> => {
     setStatus("saving");
-    const task = (async () => {
+    const run = async () => {
       try {
-        await notesApi.saveNote(payload.slug, { title: payload.title, md: payload.md });
-        const now = Date.now();
+        const expectedUpdated = knownUpdatedRef.current.get(payload.slug);
+        const res = await notesApi.saveNote(payload.slug, {
+          title: payload.title,
+          md: payload.md,
+          expectedUpdated,
+        });
+        const nextUpdated =
+          typeof res.updated === "number" && Number.isFinite(res.updated)
+            ? res.updated
+            : Date.now();
+        knownUpdatedRef.current.set(payload.slug, nextUpdated);
         LinkIndexService.upsertNote(payload.slug, payload.title, payload.md);
         TagIndexService.upsertNote(payload.slug, payload.title, payload.md);
-        onSavedRef.current?.(payload.slug, payload.title, now);
-        // 仅当期间没有新的挂起改动时才置为 saved
+        onSavedRef.current?.(payload.slug, payload.title, nextUpdated);
         if (!pendingRef.current) {
           setStatus("saved");
-          setLastSaved(formatTime(new Date(now)));
+          setLastSaved(formatTime(new Date(nextUpdated)));
         }
       } catch (e) {
         setStatus("error");
+        if (e instanceof ApiError && e.status === 426) {
+          clearTimer();
+          pendingRef.current = null;
+          onOutdatedRef.current?.(e);
+          return;
+        }
+        if (e instanceof ApiError && e.status === 409) {
+          if (pendingRef.current?.slug === payload.slug) {
+            clearTimer();
+            pendingRef.current = null;
+          }
+          onConflictRef.current?.(payload.slug, e);
+          return;
+        }
         onErrorRef.current?.(e instanceof Error ? e : new Error(String(e)), payload.slug);
       }
-    })();
+    };
 
     const prev = inflightRef.current;
-    const chained = prev ? prev.finally(() => task) : task;
+    // 严格串行：等待前一个 PUT 完成并更新 knownUpdatedRef 后再读取 expectedUpdated 发起下一次 PUT
+    const chained = prev ? prev.then(run, run) : run();
     inflightRef.current = chained;
     await chained;
     if (inflightRef.current === chained) {
       inflightRef.current = null;
     }
-  }, []);
+  }, [clearTimer]);
 
   const flush = useCallback(async (): Promise<void> => {
     clearTimer();
@@ -100,7 +139,6 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
   const schedule = useCallback(
     (slug: string, title: string, md: string) => {
       if (!slug) return;
-      // 若已有另一篇的挂起保存，立刻向原 slug 刷盘，绝不跨文章覆写
       if (pendingRef.current && pendingRef.current.slug !== slug) {
         const prev = pendingRef.current;
         pendingRef.current = null;
@@ -120,7 +158,7 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
     [clearTimer, debounceMs, persist],
   );
 
-  // 页面卸载前尽力刷盘（使用 keepalive 携带鉴权头）并清理定时器
+  // 页面卸载前尽力刷盘（携带 expectedUpdated 与 x-client-version）
   useEffect(() => {
     const onBeforeUnload = () => {
       clearTimer();
@@ -129,7 +167,11 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
       if (pending) {
         void notesApi.saveNote(
           pending.slug,
-          { title: pending.title, md: pending.md },
+          {
+            title: pending.title,
+            md: pending.md,
+            expectedUpdated: knownUpdatedRef.current.get(pending.slug),
+          },
           { keepalive: true },
         );
       }
@@ -141,5 +183,5 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
     };
   }, [clearTimer]);
 
-  return { status, lastSaved, schedule, flush, cancel };
+  return { status, lastSaved, schedule, flush, cancel, syncServerUpdated };
 }

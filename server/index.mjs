@@ -1,8 +1,9 @@
 /**
  * Tydora Blog HTTP 入口与路由分发：
  * - 鉴权：server/auth.mjs
- * - 存储：server/vault.mjs
- * - 静态构建：server/ssg/builder.mjs（直接从 .tydora 源文件渲染，无浏览器 HTML 正则手术）
+ * - 存储：server/vault.mjs（含乐观锁冲突拦截与 `.history` 写前快照）
+ * - 静态构建：server/ssg/builder.mjs（直接从 .tydora 源文件渲染）
+ * - 前端版本一致性校验：拦截未刷新的旧浏览器标签页写请求（426 Upgrade Required）
  */
 import http from "node:http";
 import path from "node:path";
@@ -15,6 +16,7 @@ import { createSsgBuilder } from "./ssg/builder.mjs";
 
 const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIST_DIR = path.resolve(SERVER_DIR, "..", "web", "dist");
+const BUILD_ID_FILE = path.join(SERVER_DIR, "dist", "build-id.json");
 
 const ROOT = process.env.BLOG_ROOT || "/root/blog";
 const STATIC = process.env.BLOG_STATIC || "/var/www/blog";
@@ -23,6 +25,16 @@ const PORT = Number(process.env.BLOG_PORT || 3082);
 const HOST = process.env.BLOG_HOST || "127.0.0.1";
 const NO_AUTH = process.env.BLOG_NO_AUTH === "1";
 const BASE = (process.env.BLOG_BASE || "").replace(/\/+$/, "");
+
+let SERVER_BUILD_ID = "dev";
+try {
+  const raw = JSON.parse(await readFile(BUILD_ID_FILE, "utf8"));
+  if (raw && typeof raw.buildId === "string" && raw.buildId.trim()) {
+    SERVER_BUILD_ID = raw.buildId.trim();
+  }
+} catch {
+  SERVER_BUILD_ID = "dev";
+}
 
 const STATIC_MIME = {
   ".html": "text/html; charset=utf-8",
@@ -44,8 +56,12 @@ const STATIC_MIME = {
   ".txt": "text/plain; charset=utf-8",
 };
 
-function sendJson(res, status, payload) {
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+function sendJson(res, status, payload, extraHeaders = {}) {
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "x-app-build": SERVER_BUILD_ID,
+    ...extraHeaders,
+  });
   res.end(JSON.stringify(payload));
 }
 
@@ -83,6 +99,47 @@ function readRawBody(req, limit = 16 * 1024 * 1024) {
   });
 }
 
+/**
+ * 校验浏览器写请求的前端构建版本：
+ * - 来自浏览器（带 origin / referer / sec-fetch-mode）但缺少 x-client-version（例如部署前遗留的旧 bundle.js）→ 426
+ * - 带了 x-client-version 但与当前 SERVER_BUILD_ID 不一致（vite dev 本地调试时允许 "dev"）→ 426
+ * - 纯后端脚本/curl（无浏览器头且未传 x-client-version）放行，不破坏自动化脚本。
+ */
+function checkClientBuildVersion(req) {
+  if (!SERVER_BUILD_ID || SERVER_BUILD_ID === "dev") return null;
+  const clientBuild = String(req.headers["x-client-version"] || "").trim();
+  const isBrowserReq = Boolean(
+    req.headers["origin"] || req.headers["referer"] || req.headers["sec-fetch-mode"],
+  );
+
+  if (clientBuild) {
+    if (clientBuild === SERVER_BUILD_ID) return null;
+    if (NO_AUTH && clientBuild === "dev") return null;
+    return {
+      status: 426,
+      payload: {
+        error: "client_outdated",
+        message: "后台已更新至新版本，已阻止旧页面写入，请刷新页面后再编辑。",
+        clientBuildId: clientBuild,
+        serverBuildId: SERVER_BUILD_ID,
+      },
+    };
+  }
+
+  if (isBrowserReq) {
+    return {
+      status: 426,
+      payload: {
+        error: "client_outdated",
+        message: "检测到旧版编辑器页面，已阻止写入，请强制刷新页面（Ctrl+Shift+R）。",
+        serverBuildId: SERVER_BUILD_ID,
+      },
+    };
+  }
+
+  return null;
+}
+
 async function tryServeStaticFile(res, baseDir, relPath) {
   let decoded;
   try {
@@ -111,7 +168,7 @@ async function tryServeStaticFile(res, baseDir, relPath) {
   const ext = path.extname(target).toLowerCase();
   const data = await readFile(target);
   const cacheControl =
-    ext === ".html" ? "no-cache" : "public, max-age=3600";
+    ext === ".html" ? "no-cache, no-store, must-revalidate" : "public, max-age=3600";
   res.writeHead(200, {
     "content-type": STATIC_MIME[ext] || "application/octet-stream",
     "cache-control": cacheControl,
@@ -137,7 +194,7 @@ export async function startBlogServer() {
     noAuth: NO_AUTH,
   });
 
-  // 启动时确保外链静态资源（tokens.css / prose.css / blog.css / blog.js / katex woff2）就绪
+  // 启动时确保外链静态资源就绪
   await ssg.ensureAssets(true);
 
   const server = http.createServer(async (req, res) => {
@@ -169,15 +226,28 @@ export async function startBlogServer() {
 
       // 2. REST API（/api/*）
       if (pathname.startsWith("/api/")) {
+        const seg = pathname.slice("/api/".length).split("/").filter(Boolean);
+
+        // 版本探针 GET /api/version（供前端检测服务端是否已部署新版本）
+        if (req.method === "GET" && seg[0] === "version" && seg.length === 1) {
+          return sendJson(
+            res,
+            200,
+            { buildId: SERVER_BUILD_ID },
+            { "cache-control": "no-store" },
+          );
+        }
+
         if (!auth.isAuthenticated(req)) {
           return sendJson(res, 401, { error: "unauthorized" });
         }
 
-        const seg = pathname.slice("/api/".length).split("/").filter(Boolean);
         const slugOf = (from) => seg.slice(from).map((s) => decodeURIComponent(s)).join("/");
 
         // 上传图片 POST /api/assets
         if (req.method === "POST" && seg[0] === "assets" && seg.length === 1) {
+          const stale = checkClientBuildVersion(req);
+          if (stale) return sendJson(res, stale.status, stale.payload);
           const buf = await readRawBody(req);
           const origName = decodeURIComponent(String(req.headers["x-filename"] || ""));
           const result = await vault.saveImageAsset(buf, req.headers["content-type"], origName);
@@ -206,8 +276,14 @@ export async function startBlogServer() {
           });
         }
 
-        // 写入/更新单篇笔记 PUT /api/notes/:slug
+        // 写入/更新单篇笔记 PUT /api/notes/:slug（带旧版拦截 + 乐观锁冲突检测 + 写前历史快照）
         if (req.method === "PUT" && seg[0] === "notes" && seg.length >= 2) {
+          const stale = checkClientBuildVersion(req);
+          if (stale) {
+            console.warn(`[save blocked 426] slug=${slugOf(1)} client=${req.headers["x-client-version"] || "none"} server=${SERVER_BUILD_ID}`);
+            return sendJson(res, stale.status, stale.payload);
+          }
+
           const slug = slugOf(1);
           if (!isValidSlug(slug)) return sendJson(res, 400, { error: "bad slug" });
           const exists = await vault.docExists(slug);
@@ -215,18 +291,41 @@ export async function startBlogServer() {
           if (denied) return sendJson(res, denied.status, { error: denied.error });
 
           const body = JSON.parse(await readUtf8Body(req));
+          const expectedUpdated =
+            typeof body.expectedUpdated === "number" && Number.isFinite(body.expectedUpdated)
+              ? body.expectedUpdated
+              : undefined;
+
+          const writeRes = await vault.writeDoc(slug, {
+            title: String(body.title || slug),
+            body: String(body.md ?? ""),
+            expectedUpdated,
+            force: Boolean(body.force),
+          });
+
+          if (writeRes.conflict) {
+            console.warn(
+              `[save conflict 409] slug=${slug} expected=${writeRes.expectedUpdated} server=${writeRes.serverUpdated}`,
+            );
+            return sendJson(res, 409, {
+              error: "conflict",
+              message: "该文章已在其他标签页或服务端更新，已阻止覆写。",
+              serverUpdated: writeRes.serverUpdated,
+              expectedUpdated: writeRes.expectedUpdated,
+            });
+          }
+
           if (!exists) {
             await vault.setMetaEntry(slug, { owner: auth.guestOf(req) });
           }
-          const saved = await vault.writeDoc(slug, {
-            title: String(body.title || slug),
-            body: String(body.md ?? ""),
-          });
-          return sendJson(res, 200, { ok: true, updated: saved.updated });
+          return sendJson(res, 200, { ok: true, updated: writeRes.doc.updated });
         }
 
         // 删除笔记 DELETE /api/notes/:slug
         if (req.method === "DELETE" && seg[0] === "notes" && seg.length >= 2) {
+          const stale = checkClientBuildVersion(req);
+          if (stale) return sendJson(res, stale.status, stale.payload);
+
           const slug = slugOf(1);
           if (!isValidSlug(slug)) return sendJson(res, 400, { error: "bad slug" });
           const denied = auth.checkMutationPermission(req, slug, vault.getMetaEntry(slug), true);
@@ -238,8 +337,11 @@ export async function startBlogServer() {
           return sendJson(res, 200, { ok: true });
         }
 
-        // 发布单篇文章 POST /api/publish（服务端直读 .tydora 源文件渲染，不再接收浏览器 HTML）
+        // 发布单篇文章 POST /api/publish
         if (req.method === "POST" && seg[0] === "publish" && seg.length === 1) {
+          const stale = checkClientBuildVersion(req);
+          if (stale) return sendJson(res, stale.status, stale.payload);
+
           const body = JSON.parse(await readUtf8Body(req));
           const slug = String(body.slug || "");
           if (!isValidSlug(slug)) return sendJson(res, 400, { error: "bad slug" });
@@ -257,6 +359,9 @@ export async function startBlogServer() {
 
         // 取消发布 POST /api/unpublish/:slug
         if (req.method === "POST" && seg[0] === "unpublish" && seg.length >= 2) {
+          const stale = checkClientBuildVersion(req);
+          if (stale) return sendJson(res, stale.status, stale.payload);
+
           const slug = slugOf(1);
           if (!isValidSlug(slug)) return sendJson(res, 400, { error: "bad slug" });
           const denied = auth.checkMutationPermission(req, slug, vault.getMetaEntry(slug), true);
@@ -269,7 +374,7 @@ export async function startBlogServer() {
           return sendJson(res, 200, { ok: true });
         }
 
-        // 全量重建 POST /api/rebuild（服务端直读 .tydora 重建全部文章与索引）
+        // 全量重建 POST /api/rebuild（支持运维 curl 直接调用）
         if (req.method === "POST" && seg[0] === "rebuild" && seg.length === 1) {
           const result = await ssg.rebuildAll();
           console.log(`[rebuild] rebuilt=${result.rebuilt} skipped=${result.skipped} assets=${result.assetVersion}`);
@@ -279,9 +384,8 @@ export async function startBlogServer() {
         return sendJson(res, 404, { error: "not found" });
       }
 
-      // 3. 本地/独立运行时的静态文件服务（生产环境由 nginx 直接托管，仅反代 /api/）
+      // 3. 本地/独立运行时的静态文件服务
       if (req.method === "GET" || req.method === "HEAD") {
-        // 后台编辑器 /edit/ -> web/dist/
         if (pathname === "/edit" || pathname === "/edit/") {
           if (await tryServeStaticFile(res, WEB_DIST_DIR, "index.html")) return;
         } else if (pathname.startsWith("/edit/")) {
@@ -290,7 +394,6 @@ export async function startBlogServer() {
           if (await tryServeStaticFile(res, WEB_DIST_DIR, "index.html")) return;
         }
 
-        // 公网静态博客（STATIC 目录）
         const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
         if (await tryServeStaticFile(res, STATIC, rel)) return;
         if (!rel.endsWith(".html") && (await tryServeStaticFile(res, STATIC, rel + ".html"))) return;
@@ -305,7 +408,9 @@ export async function startBlogServer() {
 
   await new Promise((resolve) => {
     server.listen(PORT, HOST, () => {
-      console.log(`Tydora blog server listening on http://${HOST}:${PORT} (root=${ROOT}, static=${STATIC})`);
+      console.log(
+        `Tydora blog server listening on http://${HOST}:${PORT} (build=${SERVER_BUILD_ID}, root=${ROOT}, static=${STATIC})`,
+      );
       resolve();
     });
   });

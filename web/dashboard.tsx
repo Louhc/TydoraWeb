@@ -1,6 +1,6 @@
 // Tydora Blog Dashboard —— 极简三栏写作工作台（单文件 < 200 行）
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Lock } from "lucide-react";
+import { AlertTriangle, Lock, RefreshCw } from "lucide-react";
 import WebEditor, { type WebEditorHandle } from "./web-editor";
 import WebSourceEditor, { type WebSourceHandle } from "./web-source-editor";
 import WebContextMenu from "./web-context-menu";
@@ -103,7 +103,7 @@ export default function Dashboard() {
     if (!store.activeSlug || publishing) return;
     setPublishing(true);
     try {
-      await publishNoteDocument({ slug: store.activeSlug, title: store.title, md: store.md, flushSave: store.flushSave });
+      await publishNoteDocument({ slug: store.activeSlug, flushSave: store.flushSave });
       store.markPublished(store.activeSlug);
       toast(`《${store.title || store.activeSlug}》已发布`, "success");
     } catch (e) { toast(`发布失败：${(e as Error).message}`, "danger"); }
@@ -148,6 +148,34 @@ export default function Dashboard() {
           onRequestDelete={() => setDelOpen(true)}
         />
         <FormatToolbar cmdCtx={cmdCtx} disabled={store.readOnly || !store.activeSlug} />
+
+        {store.clientOutdated && (
+          <div className="px-4 py-2 text-xs text-[var(--danger)] bg-[var(--danger)]/10 border-b border-[var(--danger)]/30 flex items-center justify-center gap-3 shrink-0">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>后台已部署新版本，已阻止旧页面写入以防数据覆写，请刷新页面后再编辑。</span>
+            <button
+              onClick={() => window.location.reload()}
+              className="px-2.5 py-0.5 rounded bg-[var(--danger)] text-white text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer hover:opacity-90"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>立即刷新</span>
+            </button>
+          </div>
+        )}
+
+        {!store.clientOutdated && store.conflictSlug === store.activeSlug && store.activeSlug && (
+          <div className="px-4 py-2 text-xs text-[var(--accent)] bg-[var(--bg-secondary)] border-b border-[var(--border)] flex items-center justify-center gap-3 shrink-0">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>该文章已在其他标签页或服务端更新，已阻止自动保存覆写。</span>
+            <button
+              onClick={() => void store.reloadActiveNote()}
+              className="px-2.5 py-0.5 rounded bg-[var(--accent)] text-[var(--bg-primary)] text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer hover:opacity-90"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>重新加载最新版</span>
+            </button>
+          </div>
+        )}
 
         {store.readOnly && (
           <div className="px-4 py-1.5 text-[11px] text-[var(--accent)] bg-[var(--bg-secondary)]/70 flex items-center justify-center gap-1.5 shrink-0">

@@ -1,5 +1,5 @@
 /**
- * Vault 磁盘存储模块（`.tydora` v1 读写、原子落盘、meta 管理、静态图片资产存取）。
+ * Vault 磁盘存储模块（`.tydora` v1 读写、原子落盘、乐观锁校验、写前/删前 `.history` 历史快照、meta 管理、静态图片资产存取）。
  */
 import crypto from "node:crypto";
 import path from "node:path";
@@ -11,6 +11,8 @@ import {
   parseTydoraDocument,
   serializeTydoraDocument,
 } from "./dist/shared.mjs";
+
+const HISTORY_KEEP_PER_NOTE = 30;
 
 export const MIME_TO_EXT = {
   "image/png": "png",
@@ -39,11 +41,21 @@ async function writeAtomic(targetPath, content) {
   await rename(tmp, targetPath);
 }
 
+function historyTimestamp() {
+  return new Date().toISOString().replace(/[:.]/g, "-").replace("T", "_").replace("Z", "");
+}
+
+function shortSha256(text) {
+  return crypto.createHash("sha256").update(text, "utf8").digest("hex").slice(0, 8);
+}
+
 export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
   const vaultDir = path.join(rootDir, "vault");
+  const historyDir = path.join(rootDir, ".history");
   const metaFile = path.join(rootDir, "meta.json");
 
   await mkdir(vaultDir, { recursive: true });
+  await mkdir(historyDir, { recursive: true });
   await mkdir(staticDir, { recursive: true });
   await mkdir(assetsDir, { recursive: true });
 
@@ -63,6 +75,35 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
     return path.join(vaultDir, slug + TYDORA_EXT);
   }
 
+  function historyDirOf(slug) {
+    return path.join(historyDir, slug);
+  }
+
+  /**
+   * 写前/删前自动留底快照至 `.history/<slug>/<timestamp>-<hash>.tydora`，
+   * 单篇保留最新 HISTORY_KEEP_PER_NOTE 份并轮转清理更旧快照。
+   */
+  async function saveHistorySnapshot(slug, rawContent, suffix = "") {
+    if (!rawContent || !isValidSlug(slug)) return;
+    const dir = historyDirOf(slug);
+    await mkdir(dir, { recursive: true });
+    const tag = suffix ? `-${suffix}` : "";
+    const fileName = `${historyTimestamp()}-${shortSha256(rawContent)}${tag}${TYDORA_EXT}`;
+    await writeAtomic(path.join(dir, fileName), rawContent);
+
+    try {
+      const files = (await readdir(dir))
+        .filter((f) => f.endsWith(TYDORA_EXT))
+        .sort();
+      if (files.length > HISTORY_KEEP_PER_NOTE) {
+        const toDelete = files.slice(0, files.length - HISTORY_KEEP_PER_NOTE);
+        await Promise.all(toDelete.map((f) => unlink(path.join(dir, f)).catch(() => {})));
+      }
+    } catch {
+      // 清理失败不影响主流程
+    }
+  }
+
   async function readDoc(slug) {
     if (!isValidSlug(slug)) throw new Error("bad slug");
     const raw = await readFile(docPathOf(slug), "utf8");
@@ -79,30 +120,78 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
     }
   }
 
-  async function writeDoc(slug, { title, body, created, updated }) {
+  /**
+   * 写入 `.tydora` 文档：
+   * - 支持乐观锁校验 `expectedUpdated`（不匹配时拒绝覆写并返回 `{ conflict: true, serverUpdated }`）；
+   * - 覆盖已有文件且正文/标题有实质变更时，先将旧版写入 `.history/<slug>/`。
+   */
+  async function writeDoc(slug, { title, body, created, updated, expectedUpdated, force = false }) {
     if (!isValidSlug(slug)) throw new Error("bad slug");
-    let resolvedCreated = created;
-    if (!resolvedCreated) {
-      try {
-        const existing = await readDoc(slug);
-        if (existing.created) resolvedCreated = existing.created;
-      } catch {
-        // new file
+
+    const targetPath = docPathOf(slug);
+    let existingRaw = null;
+    let existingDoc = null;
+    try {
+      existingRaw = await readFile(targetPath, "utf8");
+      existingDoc = parseTydoraDocument(existingRaw);
+    } catch {
+      existingRaw = null;
+      existingDoc = null;
+    }
+
+    // 乐观锁：已有文档且客户端传入了 expectedUpdated 时，必须与磁盘最新 updated 匹配
+    if (
+      existingDoc &&
+      !force &&
+      typeof expectedUpdated === "number" &&
+      Number.isFinite(expectedUpdated) &&
+      expectedUpdated > 0 &&
+      existingDoc.updated > 0 &&
+      existingDoc.updated !== expectedUpdated
+    ) {
+      return {
+        conflict: true,
+        serverUpdated: existingDoc.updated,
+        expectedUpdated,
+        doc: existingDoc,
+      };
+    }
+
+    const nextTitle = String(title || slug);
+    const nextBody = String(body ?? "");
+
+    // 写前历史快照（仅当原内容与新内容存在差异时落盘，避免重复快照）
+    if (existingRaw && existingDoc) {
+      const changed = existingDoc.body !== nextBody || existingDoc.title !== nextTitle;
+      if (changed) {
+        await saveHistorySnapshot(slug, existingRaw);
       }
     }
+
+    const resolvedCreated = created || existingDoc?.created || undefined;
+    const now = Date.now();
+    // 确保每次更新时间戳严格递增（防止同毫秒连续保存导致乐观锁相等或混淆）
+    const nextUpdated =
+      updated ?? (existingDoc && now <= existingDoc.updated ? existingDoc.updated + 1 : now);
+
     const doc = createTydoraDocument({
-      title: String(title || slug),
-      body: String(body ?? ""),
+      title: nextTitle,
+      body: nextBody,
       created: resolvedCreated,
-      updated: updated ?? Date.now(),
+      updated: nextUpdated,
     });
-    await writeAtomic(docPathOf(slug), serializeTydoraDocument(doc));
-    return doc;
+    await writeAtomic(targetPath, serializeTydoraDocument(doc));
+    return { conflict: false, doc };
   }
 
   async function removeDoc(slug) {
     if (!isValidSlug(slug)) throw new Error("bad slug");
-    await unlink(docPathOf(slug)).catch(() => {});
+    const targetPath = docPathOf(slug);
+    const existingRaw = await readFile(targetPath, "utf8").catch(() => null);
+    if (existingRaw) {
+      await saveHistorySnapshot(slug, existingRaw, "deleted");
+    }
+    await unlink(targetPath).catch(() => {});
   }
 
   async function walkSlugs(dir = vaultDir, base = "", out = []) {
@@ -175,6 +264,7 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
 
   return {
     vaultDir,
+    historyDir,
     staticDir,
     assetsDir,
     getMeta: () => meta,

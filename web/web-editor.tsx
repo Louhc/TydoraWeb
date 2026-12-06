@@ -338,8 +338,15 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
         return true;
       },
     },
+    onCreate: ({ editor: ed }) => {
+      const initial = (ed.storage as any).markdown?.getMarkdown?.() as string | undefined;
+      if (typeof initial === "string") {
+        lastEmittedRef.current = initial;
+      }
+    },
     onUpdate: ({ editor: ed }) => {
       const next = (ed.storage as any).markdown.getMarkdown() as string;
+      if (next === lastEmittedRef.current) return;
       lastEmittedRef.current = next;
       onChangeRef.current(next);
     },

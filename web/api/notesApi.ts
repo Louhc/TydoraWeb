@@ -1,9 +1,14 @@
 /**
- * 强类型笔记 API 客户端（支持 AbortSignal、keepalive 与现有 prod/dev 鉴权约定）。
+ * 强类型笔记 API 客户端（支持 AbortSignal、keepalive、前端构建版本校验与乐观锁冲突解析）。
  */
 
 const TOKEN_KEY = "tydora-blog-token";
 const GUEST_KEY = "tydora-dev-guest";
+
+export const CLIENT_BUILD_ID: string =
+  typeof __TYDORA_BUILD_ID__ === "string" && __TYDORA_BUILD_ID__
+    ? __TYDORA_BUILD_ID__
+    : "dev";
 
 export const IS_DEV =
   typeof location !== "undefined" && location.pathname.startsWith("/dev/");
@@ -14,6 +19,26 @@ export const BLOG_FRONTEND_URL = IS_DEV ? "/dev/" : "/";
 // 图片 /assets/ 前缀显示层映射（与 WebEditor renderHTML 约定保持一致）
 if (typeof window !== "undefined") {
   (window as unknown as { __blogAssetsBase?: string }).__blogAssetsBase = ASSETS_BASE;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly serverUpdated?: number;
+  readonly serverBuildId?: string;
+
+  constructor(
+    status: number,
+    message: string,
+    extra?: { code?: string; serverUpdated?: number; serverBuildId?: string },
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = extra?.code || "";
+    this.serverUpdated = extra?.serverUpdated;
+    this.serverBuildId = extra?.serverBuildId;
+  }
 }
 
 export interface NoteSummary {
@@ -36,6 +61,13 @@ export interface NoteDetail {
 export interface SaveNotePayload {
   title: string;
   md: string;
+  expectedUpdated?: number;
+  force?: boolean;
+}
+
+export interface SaveNoteResponse {
+  ok: boolean;
+  updated?: number;
 }
 
 export interface PublishPayload {
@@ -88,6 +120,7 @@ export function isReadOnlyNote(note: NoteSummary | undefined): boolean {
 function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
   const headers: Record<string, string> = {
     authorization: `Bearer ${getAuthToken()}`,
+    "x-client-version": CLIENT_BUILD_ID,
     ...extra,
   };
   if (IS_DEV) headers["x-guest-id"] = getGuestId();
@@ -102,27 +135,56 @@ function encodeNotePath(slug: string): string {
   return "/api/notes/" + slug.split("/").map(encodeURIComponent).join("/");
 }
 
+async function parseApiError(res: Response): Promise<ApiError> {
+  const text = await res.text().catch(() => "");
+  try {
+    const parsed = JSON.parse(text) as {
+      error?: string;
+      message?: string;
+      serverUpdated?: number;
+      serverBuildId?: string;
+    };
+    const msg = parsed.message || parsed.error || `${res.status}`;
+    return new ApiError(res.status, msg, {
+      code: parsed.error || "",
+      serverUpdated: parsed.serverUpdated,
+      serverBuildId: parsed.serverBuildId,
+    });
+  } catch {
+    return new ApiError(res.status, `${res.status} ${text}`.trim());
+  }
+}
+
 async function requestJson<T>(
   method: string,
   path: string,
   body?: unknown,
-  options?: { signal?: AbortSignal; keepalive?: boolean },
+  options?: { signal?: AbortSignal; keepalive?: boolean; skipAuth?: boolean },
 ): Promise<T> {
+  const headers = options?.skipAuth
+    ? { "x-client-version": CLIENT_BUILD_ID }
+    : buildAuthHeaders({ "content-type": "application/json" });
   const res = await fetch(resolveApiUrl(path), {
     method,
-    headers: buildAuthHeaders({ "content-type": "application/json" }),
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: options?.signal,
     keepalive: options?.keepalive,
   });
   if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`${res.status} ${text}`.trim());
+    throw await parseApiError(res);
   }
   return (await res.json()) as T;
 }
 
 export const notesApi = {
+  getVersion(signal?: AbortSignal): Promise<{ buildId: string }> {
+    return requestJson<{ buildId: string }>("GET", "/api/version", undefined, {
+      signal,
+      skipAuth: true,
+    });
+  },
+
   listNotes(signal?: AbortSignal): Promise<NoteSummary[]> {
     return requestJson<NoteSummary[]>("GET", "/api/notes", undefined, { signal });
   },
@@ -135,8 +197,8 @@ export const notesApi = {
     slug: string,
     payload: SaveNotePayload,
     options?: { signal?: AbortSignal; keepalive?: boolean },
-  ): Promise<{ ok: boolean }> {
-    return requestJson<{ ok: boolean }>("PUT", encodeNotePath(slug), payload, options);
+  ): Promise<SaveNoteResponse> {
+    return requestJson<SaveNoteResponse>("PUT", encodeNotePath(slug), payload, options);
   },
 
   deleteNote(slug: string, signal?: AbortSignal): Promise<{ ok: boolean }> {
@@ -158,8 +220,7 @@ export const notesApi = {
       signal,
     });
     if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      throw new Error(`${res.status} ${text}`.trim());
+      throw await parseApiError(res);
     }
     return (await res.json()) as UploadAssetResponse;
   },

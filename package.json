@@ -6,7 +6,7 @@
   "description": "Tydora Web 版：浏览器编辑器 + 静态博客壳，独立于桌面 Tydora 仓库（源码复制断耦）",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/build-server-shared.mjs",
+    "build": "node scripts/build-all.mjs",
     "build:server": "node scripts/build-server-shared.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
