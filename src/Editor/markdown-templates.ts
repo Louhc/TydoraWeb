@@ -24,6 +24,7 @@ export {
   templateErrorEndAt,
   encodeColorParam,
   decodeColorParam,
+  stripCssImportant,
   normalizePaletteColor,
   toTranslucentColor,
   colorTemplateHtml,
@@ -53,11 +54,12 @@ export function collectMarkRunText(
   let i = dir === 1 ? index : index - 1;
   while (i >= 0 && i < parent.childCount) {
     const child = parent.child(i);
-    if (!child.isText) break;
     const has = (child.marks ?? []).some((m: any) => m.eq(mark));
     if (!has) break;
-    if (dir === 1) parts.push(child.text ?? "");
-    else parts.unshift(child.text ?? "");
+    if (child.isText) {
+      if (dir === 1) parts.push(child.text ?? "");
+      else parts.unshift(child.text ?? "");
+    }
     i += dir;
   }
   return parts.join("");

@@ -24,6 +24,7 @@ import {
   normalizePaletteColor,
   registerTemplateRenderer,
   splitParams,
+  stripCssImportant,
   templateUnsafeReason,
   underlineHtmlTags,
   underlineTemplateHtml,
@@ -195,18 +196,28 @@ export const Underline = Mark.create({
         serialize: {
           open(_state: any, mark: any, parent: any, index: number) {
             const style = normalizeStyle(mark.attrs.style);
-            const color = mark.attrs.color ? encodeColorParam(mark.attrs.color, TEXT_COLORS) : "";
-            const width = String(mark.attrs.width ?? "");
+            const cleanedColor = stripCssImportant(mark.attrs.color ?? "");
+            const color = cleanedColor ? encodeColorParam(cleanedColor, TEXT_COLORS) : "";
+            const width = String(mark.attrs.width ?? "").trim();
+            const colorOk =
+              !color || (Boolean(decodeColorParam(color, TEXT_COLORS)) && !templateUnsafeReason(color));
+            const widthOk = !width || WIDTH_RE.test(width);
             const run = collectMarkRunText(parent, index, mark, 1);
-            if (templateUnsafeReason(run)) {
+            if (!colorOk || !widthOk || templateUnsafeReason(run)) {
               return underlineHtmlTags(style, mark.attrs.color, mark.attrs.width)[0];
             }
             return `{{${NAME_BY_STYLE[style]}|${color}|${width}|`;
           },
           close(_state: any, mark: any, parent: any, index: number) {
             const style = normalizeStyle(mark.attrs.style);
+            const cleanedColor = stripCssImportant(mark.attrs.color ?? "");
+            const color = cleanedColor ? encodeColorParam(cleanedColor, TEXT_COLORS) : "";
+            const width = String(mark.attrs.width ?? "").trim();
+            const colorOk =
+              !color || (Boolean(decodeColorParam(color, TEXT_COLORS)) && !templateUnsafeReason(color));
+            const widthOk = !width || WIDTH_RE.test(width);
             const run = collectMarkRunText(parent, index, mark, -1);
-            if (templateUnsafeReason(run)) {
+            if (!colorOk || !widthOk || templateUnsafeReason(run)) {
               return underlineHtmlTags(style, mark.attrs.color, mark.attrs.width)[1];
             }
             return "}}";

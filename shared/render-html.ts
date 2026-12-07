@@ -291,7 +291,11 @@ function hydrateFallbackHtmlTags(text: string): string {
     }
     const fm = attrs.match(/\bdata-font\s*=\s*"([^"]+)"/i);
     if (fm) {
-      const family = decodeFontParam(fm[1]);
+      const rawFont = fm[1]
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&amp;/g, "&");
+      const family = decodeFontParam(rawFont);
       if (family) {
         return `<span${attrs} style="font-family: ${escAttr(family)}">`;
       }

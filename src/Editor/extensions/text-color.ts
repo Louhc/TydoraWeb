@@ -8,8 +8,19 @@ import {
   colorHtmlTags,
   registerTemplateRenderer,
   splitFirstParam,
+  stripCssImportant,
   templateUnsafeReason,
 } from "../markdown-templates";
+import { TEXT_COLORS, type PaletteColor } from "@shared/palette";
+
+function parseTextColorFromElement(element: HTMLElement): string | null {
+  const raw =
+    element.getAttribute("data-color") ||
+    getStyleProperty(element, "color") ||
+    element.style?.color ||
+    "";
+  return decodeColorParam(stripCssImportant(raw), TEXT_COLORS);
+}
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -41,11 +52,7 @@ export const TextColor = Mark.create({
     return {
       color: {
         default: null,
-        parseHTML: (element) =>
-          element.getAttribute("data-color")
-          || getStyleProperty(element, "color")
-          || element.style?.color
-          || null,
+        parseHTML: (element) => parseTextColorFromElement(element),
         renderHTML: (attributes) => {
           if (!attributes.color) return {};
           return {
@@ -71,11 +78,7 @@ export const TextColor = Mark.create({
           // 本规则 tag 是裸 span、排在 span.md-underline 之前，会先匹配并把
           // 下划线吃成文字颜色 mark（丢线型/粗细）——这里显式让位。
           if (el.classList.contains("md-underline")) return false;
-          const color =
-            el.getAttribute("data-color")
-            || getStyleProperty(el, "color")
-            || el.style?.color;
-          return color ? null : false;
+          return parseTextColorFromElement(el) ? null : false;
         },
       },
     ];
@@ -117,14 +120,22 @@ export const TextColor = Mark.create({
         serialize: {
           open(_state: any, mark: any, parent: any, index: number) {
             const run = collectMarkRunText(parent, index, mark, 1);
-            const color = mark.attrs.color ? encodeColorParam(mark.attrs.color, TEXT_COLORS) : "";
-            if (!color || templateUnsafeReason(run)) return colorHtmlTags(color || null, TEXT_COLORS)[0];
+            const cleaned = stripCssImportant(mark.attrs.color ?? "");
+            const color = cleaned ? encodeColorParam(cleaned, TEXT_COLORS) : "";
+            if (!color || !decodeColorParam(color, TEXT_COLORS)) return "";
+            if (templateUnsafeReason(run) || templateUnsafeReason(color)) {
+              return colorHtmlTags(color, TEXT_COLORS)[0];
+            }
             return `{{Color|${color}|`;
           },
           close(_state: any, mark: any, parent: any, index: number) {
             const run = collectMarkRunText(parent, index, mark, -1);
-            const color = mark.attrs.color ? encodeColorParam(mark.attrs.color, TEXT_COLORS) : "";
-            if (!color || templateUnsafeReason(run)) return colorHtmlTags(color || null, TEXT_COLORS)[1];
+            const cleaned = stripCssImportant(mark.attrs.color ?? "");
+            const color = cleaned ? encodeColorParam(cleaned, TEXT_COLORS) : "";
+            if (!color || !decodeColorParam(color, TEXT_COLORS)) return "";
+            if (templateUnsafeReason(run) || templateUnsafeReason(color)) {
+              return colorHtmlTags(color, TEXT_COLORS)[1];
+            }
             return "}}";
           },
         },
@@ -146,8 +157,6 @@ export const TextColor = Mark.create({
 });
 
 export default TextColor;
-
-import { TEXT_COLORS, type PaletteColor } from "@shared/palette";
 
 export type TextColorOption = PaletteColor;
 export { TEXT_COLORS };

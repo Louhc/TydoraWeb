@@ -49,6 +49,7 @@ import { StripStyle } from "@/Editor/extensions/strip-style";
 import { HardBreakCleanup } from "@/Editor/extensions/hardbreak-cleanup";
 import { LinkSource } from "@/Editor/extensions/link-source";
 import { RubyMeasure } from "@/Editor/ruby-measure";
+import { sanitizePastedHtml } from "@/Editor/paste-sanitize";
 import { installEmptyParagraphRule, installMarkdownRuleOnce } from "@/Editor/extensions/markdown-setup";
 import { useSmoothCaret } from "@/Editor/useSmoothCaret";
 import {
@@ -382,6 +383,7 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     }),
     content: value,
     editorProps: {
+      transformPastedHTML: sanitizePastedHtml,
       handlePaste: (_view, event) => {
         if (!editableRef.current || !onUploadRef.current) return false;
         const files = Array.from(event.clipboardData?.files ?? []).filter((f) =>

@@ -522,12 +522,27 @@ export function encodeColorParam(color: string, palette: PaletteEntry[]): string
 }
 
 const COLOR_PARAM_RE = /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]+|rgba?\([\d\s.,%]+\)|hsla?\([\d\s.,%deg]+\))$/;
+const NON_COLOR_KEYWORDS = new Set([
+  "inherit",
+  "initial",
+  "unset",
+  "revert",
+  "revert-layer",
+  "currentcolor",
+  "transparent",
+]);
+
+/** 剥离 CSS 声明值末尾的 `!important` 并去首尾空白 */
+export function stripCssImportant(value: string): string {
+  return String(value ?? "").replace(/\s*!important\s*$/i, "").trim();
+}
 
 export function decodeColorParam(param: string, palette: PaletteEntry[]): string | null {
   const p = String(param ?? "").trim();
   if (!p) return null;
   const hit = palette.find((c) => c.id === p);
   if (hit) return hit.color;
+  if (NON_COLOR_KEYWORDS.has(p.toLowerCase())) return null;
   return COLOR_PARAM_RE.test(p) ? p : null;
 }
 

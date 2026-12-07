@@ -6,7 +6,7 @@
  *      内联的话 harness 拿不到这份实现，只能复制一份假的来测 —— 那就等于没测；
  *   2. TipTapEditor 已经很大，扩展定义放各自文件更清楚。
  */
-import { markInputRule } from "@tiptap/core";
+import { getStyleProperty, markInputRule } from "@tiptap/core";
 import Highlight from "@tiptap/extension-highlight";
 import { HIGHLIGHT_COLORS } from "../highlighter";
 import {
@@ -19,6 +19,7 @@ import {
   registerTemplateRenderer,
   rewriteMarkShorthand,
   splitFirstParam,
+  stripCssImportant,
   templateUnsafeReason,
   withProtectedCodeAndMath,
 } from "../markdown-templates";
@@ -153,6 +154,14 @@ export const TydoraHighlight = Highlight.extend({
       shorthand: shorthandAttr,
       color: {
         ...parent.color,
+        parseHTML: (element: HTMLElement) => {
+          const raw =
+            element.getAttribute("data-color") ||
+            getStyleProperty(element, "background-color") ||
+            element.style?.backgroundColor ||
+            "";
+          return decodeColorParam(stripCssImportant(raw), HIGHLIGHT_COLORS);
+        },
         renderHTML: (attributes: Record<string, any>) =>
           attributes.color
             ? {
@@ -182,26 +191,34 @@ export const TydoraHighlight = Highlight.extend({
         serialize: {
           open(_state: any, mark: any, parent: any, index: number) {
             const run = collectMarkRunText(parent, index, mark, 1);
-            const color = mark.attrs.color ? encodeColorParam(mark.attrs.color, HIGHLIGHT_COLORS) : "";
+            const cleaned = stripCssImportant(mark.attrs.color ?? "");
+            const encoded = cleaned ? encodeColorParam(cleaned, HIGHLIGHT_COLORS) : "";
+            const color = encoded && decodeColorParam(encoded, HIGHLIGHT_COLORS) ? encoded : "";
             if (!color) {
               if (mark.attrs.shorthand === "==" && canSerializeEqShorthand(parent, index, mark, 1)) {
                 return "==";
               }
               return hiliteHtmlTags(null, HIGHLIGHT_COLORS)[0];
             }
-            if (templateUnsafeReason(run)) return hiliteHtmlTags(color, HIGHLIGHT_COLORS)[0];
+            if (templateUnsafeReason(run) || templateUnsafeReason(color)) {
+              return hiliteHtmlTags(color, HIGHLIGHT_COLORS)[0];
+            }
             return `{{Hilite|${color}|`;
           },
           close(_state: any, mark: any, parent: any, index: number) {
             const run = collectMarkRunText(parent, index, mark, -1);
-            const color = mark.attrs.color ? encodeColorParam(mark.attrs.color, HIGHLIGHT_COLORS) : "";
+            const cleaned = stripCssImportant(mark.attrs.color ?? "");
+            const encoded = cleaned ? encodeColorParam(cleaned, HIGHLIGHT_COLORS) : "";
+            const color = encoded && decodeColorParam(encoded, HIGHLIGHT_COLORS) ? encoded : "";
             if (!color) {
               if (mark.attrs.shorthand === "==" && canSerializeEqShorthand(parent, index, mark, -1)) {
                 return "==";
               }
               return hiliteHtmlTags(null, HIGHLIGHT_COLORS)[1];
             }
-            if (templateUnsafeReason(run)) return hiliteHtmlTags(color, HIGHLIGHT_COLORS)[1];
+            if (templateUnsafeReason(run) || templateUnsafeReason(color)) {
+              return hiliteHtmlTags(color, HIGHLIGHT_COLORS)[1];
+            }
             return "}}";
           },
         },

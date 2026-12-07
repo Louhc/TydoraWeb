@@ -7,8 +7,18 @@ import {
   installTemplateRuleOnce,
   registerTemplateRenderer,
   splitFirstParam,
+  stripCssImportant,
   templateUnsafeReason,
 } from "../markdown-templates";
+
+function parseFontFamilyFromElement(element: HTMLElement): string | null {
+  const raw =
+    element.getAttribute("data-font") ||
+    getStyleProperty(element, "font-family") ||
+    element.style?.fontFamily ||
+    "";
+  return decodeFontParam(stripCssImportant(raw));
+}
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -32,11 +42,7 @@ export const FontFamily = Mark.create({
     return {
       family: {
         default: null,
-        parseHTML: (element) =>
-          element.getAttribute("data-font") ||
-          getStyleProperty(element, "font-family") ||
-          element.style?.fontFamily ||
-          null,
+        parseHTML: (element) => parseFontFamilyFromElement(element),
         renderHTML: (attributes) => {
           if (!attributes.family) return {};
           return {
@@ -53,11 +59,7 @@ export const FontFamily = Mark.create({
       {
         tag: "span",
         getAttrs: (element) => {
-          const el = element as HTMLElement;
-          const family =
-            el.getAttribute("data-font") ||
-            getStyleProperty(el, "font-family") ||
-            el.style?.fontFamily;
+          const family = parseFontFamilyFromElement(element as HTMLElement);
           return family ? null : false;
         },
       },
@@ -87,17 +89,19 @@ export const FontFamily = Mark.create({
         serialize: {
           open(_state: any, mark: any, parent: any, index: number) {
             const run = collectMarkRunText(parent, index, mark, 1);
-            const family = mark.attrs.family ? String(mark.attrs.family) : "";
-            if (!family || templateUnsafeReason(run) || templateUnsafeReason(family)) {
-              return fontHtmlTags(family || null)[0];
+            const family = decodeFontParam(stripCssImportant(mark.attrs.family ?? ""));
+            if (!family) return "";
+            if (templateUnsafeReason(run) || templateUnsafeReason(family)) {
+              return fontHtmlTags(family)[0];
             }
             return `{{Font|${family}|`;
           },
           close(_state: any, mark: any, parent: any, index: number) {
             const run = collectMarkRunText(parent, index, mark, -1);
-            const family = mark.attrs.family ? String(mark.attrs.family) : "";
-            if (!family || templateUnsafeReason(run) || templateUnsafeReason(family)) {
-              return fontHtmlTags(family || null)[1];
+            const family = decodeFontParam(stripCssImportant(mark.attrs.family ?? ""));
+            if (!family) return "";
+            if (templateUnsafeReason(run) || templateUnsafeReason(family)) {
+              return fontHtmlTags(family)[1];
             }
             return "}}";
           },
