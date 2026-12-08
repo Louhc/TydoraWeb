@@ -96,8 +96,8 @@ function renderShell({
 
   const cssLinks = [
     `<link rel="stylesheet" href="${escHtml(staticBase)}/tokens.css?v=${v}">`,
-    includeProse ? `<link rel="stylesheet" href="${escHtml(staticBase)}/prose.css?v=${v}">` : "",
     includeKatex ? `<link rel="stylesheet" href="${escHtml(staticBase)}/katex/katex.min.css?v=${v}">` : "",
+    includeProse ? `<link rel="stylesheet" href="${escHtml(staticBase)}/prose.css?v=${v}">` : "",
     `<link rel="stylesheet" href="${escHtml(staticBase)}/blog.css?v=${v}">`,
   ]
     .filter(Boolean)

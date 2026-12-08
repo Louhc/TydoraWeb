@@ -516,7 +516,8 @@ html[data-theme="white"] {
 
 /* ── 数学公式（KaTeX） ── */
 .prose .tydora-math-inline {
-  display: inline-block;
+  display: inline;
+  vertical-align: baseline;
   margin: 0 0.1em;
 }
 

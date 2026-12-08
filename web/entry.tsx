@@ -2,13 +2,13 @@ import { createRoot } from "react-dom/client";
 import Dashboard from "./dashboard";
 import { applyThemeToDocument, loadStoredTheme } from "./state/useTheme";
 import "./tw-input.css";
+import "katex/dist/katex.min.css";
 import "@/themes.css";
 import "@/Editor/theme.css";
 import "@/wikilink/WikiLink.css";
 import "@/wikilink/WikiLinkAutocomplete.css";
 import "@/tags/Tag.css";
 import "@/tags/TagAutocomplete.css";
-import "katex/dist/katex.min.css";
 import "./web.css";
 
 // 首帧同步套用持久化的主题（默认黑黄）

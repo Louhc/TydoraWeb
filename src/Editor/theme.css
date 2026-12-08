@@ -3439,14 +3439,14 @@ html:not([data-code-block-toolbar="classic"]) .code-block-content {
 /* 行内公式 */
 .tiptap-editor span.tiptap-mathematics-render {
   display: inline-block;
-  vertical-align: middle;
+  vertical-align: baseline;
   padding: 1px 4px;
   margin: 0 1px;
   border-radius: 4px;
   /* 常态无底色，仅 hover 主题色淡底（与块级公式同理） */
   background: none;
   transition: background 0.15s ease;
-  line-height: 1.4;
+  line-height: normal;
 }
 
 .tiptap-editor span.tiptap-mathematics-render:hover {
@@ -3461,9 +3461,8 @@ html:not([data-code-block-toolbar="classic"]) .code-block-content {
 .tiptap-editor span.tiptap-mathematics-render .inline-math-inner {
   display: inline-block;
   max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  vertical-align: middle;
+  overflow: visible;
+  vertical-align: baseline;
 }
 
 /* 块级公式：常态无底色，仅 hover 时淡底提示可点（用户要求），选中时描边 */
