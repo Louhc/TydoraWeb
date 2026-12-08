@@ -8,10 +8,13 @@ import { notesApi, type PublishResponse } from "../api/notesApi";
 
 export async function publishNoteDocument(params: {
   slug: string;
-  flushSave: () => Promise<void>;
+  flushSave: () => Promise<boolean | void>;
 }): Promise<PublishResponse> {
   const { slug, flushSave } = params;
-  await flushSave();
+  const saved = await flushSave();
+  if (saved === false) {
+    throw new Error("当前修改尚未保存成功，请先解决保存错误后再发布");
+  }
   return notesApi.publishNote({ slug });
 }
 

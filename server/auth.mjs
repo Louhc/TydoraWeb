@@ -89,13 +89,136 @@ function isValidHeaderIp(candidate) {
   return /^[0-9a-f:.]+$/i.test(candidate);
 }
 
+export const RATE_LIMIT_DEFAULTS = Object.freeze({
+  windowMs: 60_000,
+  ipMaxWrites: 180,
+  guestMaxWrites: 90,
+  globalMaxWrites: 1200,
+  maxBuckets: 2000,
+});
+
+const EXPLICIT_DISABLE_STRINGS = new Set(["off", "disabled", "false", "0"]);
+
+function parseStrictRateField(raw, { name, defaultValue, min, max, allowDisable = false }) {
+  if (raw === undefined) {
+    return defaultValue;
+  }
+
+  if (allowDisable) {
+    if (raw === false || raw === 0) {
+      return null;
+    }
+    if (typeof raw === "string" && EXPLICIT_DISABLE_STRINGS.has(raw.trim().toLowerCase())) {
+      return null;
+    }
+  }
+
+  let parsed = NaN;
+  if (typeof raw === "number") {
+    if (Number.isFinite(raw) && Number.isInteger(raw)) {
+      parsed = raw;
+    }
+  } else if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const n = Number(trimmed);
+      if (Number.isSafeInteger(n)) {
+        parsed = n;
+      }
+    }
+  }
+
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+    console.warn(
+      `[rate-limit config] invalid ${name}=${JSON.stringify(String(raw))}; falling back to safe default ${defaultValue}`,
+    );
+    return defaultValue;
+  }
+  return parsed;
+}
+
+/**
+ * 统一解析并校验 Demo 限流配置（绝不因 NaN / Infinity / 负数 / 非法字符串导致 fail-open 或内存上限失效）：
+ * - windowMs 与 maxBuckets 不可关闭，非法值强制回退安全默认值；
+ * - ipMaxWrites / guestMaxWrites / globalMaxWrites 仅接受显式 `0` / `false` / `"off"` / `"disabled"` 关闭，
+ *   其余任何非法配置（NaN、Infinity、负数、非数字字符串等）一律回退安全默认值。
+ */
+export function parseRateLimitConfig(overrides = {}, env = process.env) {
+  const cfg = overrides && typeof overrides === "object" ? overrides : {};
+  const legacyEnv = env?.BLOG_RATE_LIMIT;
+
+  const windowMs = parseStrictRateField(cfg.windowMs ?? env?.BLOG_RATE_WINDOW_MS, {
+    name: "windowMs",
+    defaultValue: RATE_LIMIT_DEFAULTS.windowMs,
+    min: 1_000,
+    max: 86_400_000,
+    allowDisable: false,
+  });
+
+  const maxBuckets = parseStrictRateField(cfg.maxBuckets ?? env?.BLOG_RATE_MAX_BUCKETS, {
+    name: "maxBuckets",
+    defaultValue: RATE_LIMIT_DEFAULTS.maxBuckets,
+    min: 1,
+    max: 1_000_000,
+    allowDisable: false,
+  });
+
+  const ipMaxWrites = parseStrictRateField(
+    cfg.ipMaxWrites ?? env?.BLOG_RATE_LIMIT_IP ?? legacyEnv,
+    {
+      name: "ipMaxWrites",
+      defaultValue: RATE_LIMIT_DEFAULTS.ipMaxWrites,
+      min: 1,
+      max: 1_000_000,
+      allowDisable: true,
+    },
+  );
+
+  const guestMaxWrites = parseStrictRateField(
+    cfg.guestMaxWrites ?? env?.BLOG_RATE_LIMIT_GUEST ?? legacyEnv,
+    {
+      name: "guestMaxWrites",
+      defaultValue: RATE_LIMIT_DEFAULTS.guestMaxWrites,
+      min: 1,
+      max: 1_000_000,
+      allowDisable: true,
+    },
+  );
+
+  const globalMaxWrites = parseStrictRateField(
+    cfg.globalMaxWrites ?? env?.BLOG_RATE_LIMIT_GLOBAL,
+    {
+      name: "globalMaxWrites",
+      defaultValue: RATE_LIMIT_DEFAULTS.globalMaxWrites,
+      min: 1,
+      max: 10_000_000,
+      allowDisable: true,
+    },
+  );
+
+  return {
+    windowMs,
+    maxBuckets,
+    ipMaxWrites,
+    guestMaxWrites,
+    globalMaxWrites,
+  };
+}
+
 /**
  * 固定窗口有界内存限流桶：
  * - 每 key O(1) 内存（仅存 windowStart 与 count）；
  * - 插入前仅按预算扫描最多 64 条最旧桶进行惰性回收，杜绝 O(N) 全表扫描；
- * - 触达 maxBuckets 硬上限时采用安全降级（拒绝新桶而非无界增长或放行）。
+ * - 触达 maxBuckets 硬上限时采用安全降级（拒绝新桶而非无界增长或放行）；
+ * - 仅当 limit === null（显式关闭）时放行；异常非有限 limit 防御性 fail-closed。
  */
 function createBoundedBucketStore({ windowMs, maxBuckets }) {
+  const safeWindowMs =
+    Number.isSafeInteger(windowMs) && windowMs >= 1_000 ? windowMs : RATE_LIMIT_DEFAULTS.windowMs;
+  const safeMaxBuckets =
+    Number.isSafeInteger(maxBuckets) && maxBuckets >= 1
+      ? maxBuckets
+      : RATE_LIMIT_DEFAULTS.maxBuckets;
   const buckets = new Map();
   const SWEEP_BUDGET = 64;
 
@@ -103,41 +226,48 @@ function createBoundedBucketStore({ windowMs, maxBuckets }) {
     let checked = 0;
     for (const [key, entry] of buckets) {
       if (checked++ >= budget) break;
-      if (now - entry.windowStart >= windowMs) {
+      if (now - entry.windowStart >= safeWindowMs) {
         buckets.delete(key);
       }
     }
   }
 
   function inspect(key, cost, limit, now) {
-    if (!Number.isFinite(limit) || limit <= 0) {
+    if (limit === null) {
       return { allowed: true, retryAfter: 0 };
+    }
+    if (typeof limit !== "number" || !Number.isFinite(limit) || limit <= 0) {
+      return {
+        allowed: false,
+        retryAfter: Math.max(1, Math.ceil(safeWindowMs / 1000)),
+        degraded: true,
+      };
     }
     const existing = buckets.get(key);
     if (existing) {
-      const expired = now - existing.windowStart >= windowMs;
+      const expired = now - existing.windowStart >= safeWindowMs;
       const currentCount = expired ? 0 : existing.count;
       const windowStart = expired ? now : existing.windowStart;
       if (currentCount + cost > limit) {
-        const retryAfter = Math.max(1, Math.ceil((windowStart + windowMs - now) / 1000));
+        const retryAfter = Math.max(1, Math.ceil((windowStart + safeWindowMs - now) / 1000));
         return { allowed: false, retryAfter };
       }
       return { allowed: true, retryAfter: 0 };
     }
 
-    if (buckets.size >= maxBuckets) {
+    if (buckets.size >= safeMaxBuckets) {
       sweepExpired(now, SWEEP_BUDGET);
-      if (buckets.size >= maxBuckets) {
+      if (buckets.size >= safeMaxBuckets) {
         return {
           allowed: false,
-          retryAfter: Math.max(1, Math.ceil(windowMs / 1000)),
+          retryAfter: Math.max(1, Math.ceil(safeWindowMs / 1000)),
           degraded: true,
         };
       }
     }
 
     if (cost > limit) {
-      return { allowed: false, retryAfter: Math.max(1, Math.ceil(windowMs / 1000)) };
+      return { allowed: false, retryAfter: Math.max(1, Math.ceil(safeWindowMs / 1000)) };
     }
     return { allowed: true, retryAfter: 0 };
   }
@@ -145,7 +275,7 @@ function createBoundedBucketStore({ windowMs, maxBuckets }) {
   function commit(key, cost, now) {
     const existing = buckets.get(key);
     if (existing) {
-      const expired = now - existing.windowStart >= windowMs;
+      const expired = now - existing.windowStart >= safeWindowMs;
       const next = expired
         ? { windowStart: now, count: cost }
         : { windowStart: existing.windowStart, count: existing.count + cost };
@@ -154,9 +284,9 @@ function createBoundedBucketStore({ windowMs, maxBuckets }) {
       buckets.set(key, next);
       return;
     }
-    if (buckets.size >= maxBuckets) {
+    if (buckets.size >= safeMaxBuckets) {
       sweepExpired(now, SWEEP_BUDGET);
-      if (buckets.size >= maxBuckets) return;
+      if (buckets.size >= safeMaxBuckets) return;
     }
     buckets.set(key, { windowStart: now, count: cost });
   }
@@ -453,33 +583,23 @@ export async function createAuthService({
   }
 
   // Demo 三层有界限流（全局保护 + IP 级独立桶 + 已签名访客级独立桶）
-  const RATE_WINDOW_MS = Math.max(
-    1000,
-    Number(rateLimit.windowMs ?? process.env.BLOG_RATE_WINDOW_MS ?? 60_000),
-  );
-  const LEGACY_RATE_ENV =
-    process.env.BLOG_RATE_LIMIT !== undefined ? Number(process.env.BLOG_RATE_LIMIT) : undefined;
-  const IP_MAX_WRITES = Number(
-    rateLimit.ipMaxWrites ?? process.env.BLOG_RATE_LIMIT_IP ?? LEGACY_RATE_ENV ?? 180,
-  );
-  const GUEST_MAX_WRITES = Number(
-    rateLimit.guestMaxWrites ?? process.env.BLOG_RATE_LIMIT_GUEST ?? LEGACY_RATE_ENV ?? 90,
-  );
-  const GLOBAL_MAX_WRITES = Number(
-    rateLimit.globalMaxWrites ?? process.env.BLOG_RATE_LIMIT_GLOBAL ?? 1200,
-  );
-  const MAX_BUCKETS = Math.max(
-    1,
-    Math.floor(Number(rateLimit.maxBuckets ?? process.env.BLOG_RATE_MAX_BUCKETS ?? 2000)),
-  );
+  const parsedRate = parseRateLimitConfig(rateLimit, process.env);
+  const RATE_WINDOW_MS = parsedRate.windowMs;
+  const IP_MAX_WRITES = parsedRate.ipMaxWrites;
+  const GUEST_MAX_WRITES = parsedRate.guestMaxWrites;
+  const GLOBAL_MAX_WRITES = parsedRate.globalMaxWrites;
+  const MAX_BUCKETS = parsedRate.maxBuckets;
 
   const ipBuckets = createBoundedBucketStore({ windowMs: RATE_WINDOW_MS, maxBuckets: MAX_BUCKETS });
   const guestBuckets = createBoundedBucketStore({ windowMs: RATE_WINDOW_MS, maxBuckets: MAX_BUCKETS });
   const globalBucket = { windowStart: 0, count: 0 };
 
   function inspectGlobal(cost, now) {
-    if (!Number.isFinite(GLOBAL_MAX_WRITES) || GLOBAL_MAX_WRITES <= 0) {
+    if (GLOBAL_MAX_WRITES === null) {
       return { allowed: true, retryAfter: 0 };
+    }
+    if (typeof GLOBAL_MAX_WRITES !== "number" || !Number.isFinite(GLOBAL_MAX_WRITES) || GLOBAL_MAX_WRITES <= 0) {
+      return { allowed: false, retryAfter: Math.max(1, Math.ceil(RATE_WINDOW_MS / 1000)) };
     }
     const expired = globalBucket.windowStart === 0 || now - globalBucket.windowStart >= RATE_WINDOW_MS;
     const count = expired ? 0 : globalBucket.count;
@@ -492,7 +612,7 @@ export async function createAuthService({
   }
 
   function commitGlobal(cost, now) {
-    if (!Number.isFinite(GLOBAL_MAX_WRITES) || GLOBAL_MAX_WRITES <= 0) return;
+    if (GLOBAL_MAX_WRITES === null) return;
     if (globalBucket.windowStart === 0 || now - globalBucket.windowStart >= RATE_WINDOW_MS) {
       globalBucket.windowStart = now;
       globalBucket.count = cost;

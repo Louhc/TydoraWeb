@@ -64,14 +64,21 @@ test("Optimistic lock (Demo mode): rejects missing/invalid revision, enforces 40
     assert.equal(winner.revision, 1);
     assert.ok(winner.docId);
 
-    // 2. 更新已有文章但缺少 revision 或非法值（0 / 负数 / 小数 / 字符串 / null）全部返回 428
+    // 2. 更新已有文章但缺少 revision/docId 或非法值（0 / 负数 / 小数 / 字符串 / null / 仅传 revision 不传 docId）全部返回 428
     const invalidBodies = [
       { title: "无版本号", md: "bad" },
-      { title: "零", md: "bad", expectedRevision: 0 },
-      { title: "负数", md: "bad", expectedRevision: -1 },
-      { title: "小数", md: "bad", expectedRevision: 1.5 },
-      { title: "字符串", md: "bad", expectedRevision: "1" },
-      { title: "null", md: "bad", expectedRevision: null },
+      { title: "仅传 revision 缺 docId", md: "bad", expectedRevision: 1 },
+      { title: "仅传 docId 缺 revision", md: "bad", expectedDocId: winner.docId },
+      { title: "docId 为数字", md: "bad", expectedRevision: 1, expectedDocId: 12345 },
+      { title: "docId 为空串", md: "bad", expectedRevision: 1, expectedDocId: "" },
+      { title: "docId 为空白", md: "bad", expectedRevision: 1, expectedDocId: "   " },
+      { title: "docId 为 null", md: "bad", expectedRevision: 1, expectedDocId: null },
+      { title: "docId 为对象", md: "bad", expectedRevision: 1, expectedDocId: { id: winner.docId } },
+      { title: "零", md: "bad", expectedRevision: 0, expectedDocId: winner.docId },
+      { title: "负数", md: "bad", expectedRevision: -1, expectedDocId: winner.docId },
+      { title: "小数", md: "bad", expectedRevision: 1.5, expectedDocId: winner.docId },
+      { title: "字符串", md: "bad", expectedRevision: "1", expectedDocId: winner.docId },
+      { title: "null", md: "bad", expectedRevision: null, expectedDocId: winner.docId },
     ];
     for (const payload of invalidBodies) {
       const r = await fetch(`${base}/api/notes/strict-doc`, {
@@ -93,7 +100,7 @@ test("Optimistic lock (Demo mode): rejects missing/invalid revision, enforces 40
     });
     assert.equal(guestForce.status, 403, "Demo guest must never be allowed to use force: true");
 
-    // 4. 正确 expectedRevision 更新成功，revision 严格递增为 2
+    // 4. 正确 expectedRevision + expectedDocId 更新成功，revision 严格递增为 2
     const okUpdate = await fetch(`${base}/api/notes/strict-doc`, {
       method: "PUT",
       headers: { "content-type": "application/json", cookie: cookieA },
@@ -114,13 +121,18 @@ test("Optimistic lock (Demo mode): rejects missing/invalid revision, enforces 40
     const staleUpdate = await fetch(`${base}/api/notes/strict-doc`, {
       method: "PUT",
       headers: { "content-type": "application/json", cookie: cookieA },
-      body: JSON.stringify({ title: "旧覆写", md: "stale", expectedRevision: 1 }),
+      body: JSON.stringify({
+        title: "旧覆写",
+        md: "stale",
+        expectedRevision: 1,
+        expectedDocId: winner.docId,
+      }),
     });
     assert.equal(staleUpdate.status, 409);
     const staleBody = await staleUpdate.json();
     assert.equal(staleBody.serverRevision, 2);
 
-    // 6. 使用 HTTP If-Match ETag 更新成功 -> revision 递增为 3
+    // 6. 使用完整强 ETag If-Match 更新成功 -> revision 递增为 3
     const ifMatchUpdate = await fetch(`${base}/api/notes/strict-doc`, {
       method: "PUT",
       headers: {
@@ -133,17 +145,27 @@ test("Optimistic lock (Demo mode): rejects missing/invalid revision, enforces 40
     assert.equal(ifMatchUpdate.status, 200);
     assert.equal((await ifMatchUpdate.json()).revision, 3);
 
-    // 7. 两个并发更新携带相同 revision=3 -> 严格 1 成功 1 冲突
+    // 7. 两个并发更新携带相同 revision=3 + docId -> 严格 1 成功 1 冲突
     const [p1, p2] = await Promise.all([
       fetch(`${base}/api/notes/strict-doc`, {
         method: "PUT",
         headers: { "content-type": "application/json", cookie: cookieA },
-        body: JSON.stringify({ title: "并发 1", md: "m1", expectedRevision: 3 }),
+        body: JSON.stringify({
+          title: "并发 1",
+          md: "m1",
+          expectedRevision: 3,
+          expectedDocId: winner.docId,
+        }),
       }),
       fetch(`${base}/api/notes/strict-doc`, {
         method: "PUT",
         headers: { "content-type": "application/json", cookie: cookieA },
-        body: JSON.stringify({ title: "并发 2", md: "m2", expectedRevision: 3 }),
+        body: JSON.stringify({
+          title: "并发 2",
+          md: "m2",
+          expectedRevision: 3,
+          expectedDocId: winner.docId,
+        }),
       }),
     ]);
     assert.deepEqual([p1.status, p2.status].sort((a, b) => a - b), [200, 409]);
@@ -255,6 +277,136 @@ test("Optimistic lock (Prod mode): admin force overwrite requires explicit force
       historyFiles.some((f) => f.includes("-force.tydora")),
       "admin force overwrite must save a dedicated -force history snapshot",
     );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(env.tmp, { recursive: true, force: true });
+  }
+});
+
+test("A4: mandatory docId lifecycle enforcement prevents revision-only bypass on recreated slug and validates strong If-Match ETag conflicts", async () => {
+  const env = await createTempEnv();
+  const server = await startBlogServer({
+    rootDir: env.rootDir,
+    staticDir: env.staticDir,
+    assetsDir: env.assetsDir,
+    port: 0,
+    noAuth: true,
+    basePath: "/demo",
+    buildId: "dev",
+  });
+
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/demo`;
+
+    // 1. 创建文章 A，revision=1，记录 docId=A
+    const createA = await fetch(`${base}/api/notes`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ slug: "lifecycle-slug", title: "文章 A", md: "A 的正文" }),
+    });
+    assert.equal(createA.status, 201);
+    const docA = await createA.json();
+    const cookie = extractCookieHeader(createA);
+    assert.equal(docA.revision, 1);
+
+    // 2. 删除文章 A
+    const delA = await fetch(`${base}/api/notes/lifecycle-slug`, {
+      method: "DELETE",
+      headers: { cookie },
+    });
+    assert.equal(delA.status, 200);
+
+    // 3. 创建同名文章 B，revision=1，记录 docId=B（与 A 不同）
+    const createB = await fetch(`${base}/api/notes`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ slug: "lifecycle-slug", title: "文章 B", md: "B 的神圣正文" }),
+    });
+    assert.equal(createB.status, 201);
+    const docB = await createB.json();
+    const etagB = createB.headers.get("etag");
+    assert.equal(docB.revision, 1);
+    assert.notEqual(docB.docId, docA.docId);
+
+    // 4. 发送旧请求，仅携带 expectedRevision=1，不带 docId -> 必须返回 428，绝不能覆盖 B！
+    const revOnlyPut = await fetch(`${base}/api/notes/lifecycle-slug`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ title: "试图绕过", md: "旧请求覆盖 B", expectedRevision: 1 }),
+    });
+    assert.equal(revOnlyPut.status, 428, "revision-only PUT without expectedDocId must be rejected with 428");
+
+    // 5. 发送旧请求携带 docId=A + expectedRevision=1 -> 必须返回 409 doc_replaced
+    const oldDocIdPut = await fetch(`${base}/api/notes/lifecycle-slug`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({
+        title: "旧代覆盖",
+        md: "旧代 A 覆写 B",
+        expectedRevision: 1,
+        expectedDocId: docA.docId,
+      }),
+    });
+    assert.equal(oldDocIdPut.status, 409);
+    const oldDocIdBody = await oldDocIdPut.json();
+    assert.equal(oldDocIdBody.reason, "doc_replaced");
+
+    // 6. 非法 ETag（弱 ETag、仅数字、通配符、缺引号、多值）全部被 428 拒绝
+    const badEtags = [
+      `W/"${docB.docId}:1"`,
+      `"1"`,
+      `*`,
+      `${docB.docId}:1`,
+      `"${docB.docId}:1", "${docA.docId}:1"`,
+      `""`,
+      `"bad-format"`,
+    ];
+    for (const bad of badEtags) {
+      const r = await fetch(`${base}/api/notes/lifecycle-slug`, {
+        method: "PUT",
+        headers: { "content-type": "application/json", cookie, "if-match": bad },
+        body: JSON.stringify({ title: "非法 ETag", md: "bad" }),
+      });
+      assert.equal(r.status, 428, `invalid If-Match ${bad} must be rejected with 428`);
+    }
+
+    // 7. If-Match 与请求体版本信息冲突 -> 必须返回 400，不得静默择一
+    const conflictRev = await fetch(`${base}/api/notes/lifecycle-slug`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie, "if-match": etagB },
+      body: JSON.stringify({ title: "头体冲突", md: "x", expectedRevision: 999 }),
+    });
+    assert.equal(conflictRev.status, 400);
+    assert.equal((await conflictRev.json()).error, "precondition_conflict");
+
+    const conflictDocId = await fetch(`${base}/api/notes/lifecycle-slug`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie, "if-match": etagB },
+      body: JSON.stringify({ title: "头体冲突", md: "x", expectedDocId: docA.docId }),
+    });
+    assert.equal(conflictDocId.status, 400);
+    assert.equal((await conflictDocId.json()).error, "precondition_conflict");
+
+    // 8. 确认经过上述所有非法/旧代尝试后，B 的正文完全未被改动
+    const checkB = await (
+      await fetch(`${base}/api/notes/lifecycle-slug`, { headers: { cookie } })
+    ).json();
+    assert.equal(checkB.md, "B 的神圣正文");
+    assert.equal(checkB.revision, 1);
+
+    // 9. 使用完整强 If-Match ETag（或与 body 一致）更新 B 成功 -> revision=2
+    const validIfMatch = await fetch(`${base}/api/notes/lifecycle-slug`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie, "if-match": etagB },
+      body: JSON.stringify({
+        title: "文章 B v2",
+        md: "B 的合法更新",
+        expectedRevision: 1,
+        expectedDocId: docB.docId,
+      }),
+    });
+    assert.equal(validIfMatch.status, 200);
+    assert.equal((await validIfMatch.json()).revision, 2);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await rm(env.tmp, { recursive: true, force: true });

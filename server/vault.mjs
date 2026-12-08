@@ -133,6 +133,7 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
   const vaultDir = path.join(rootDir, "vault");
   const historyDir = path.join(rootDir, ".history");
   const trashDir = path.join(rootDir, ".trash");
+  const journalDir = path.join(rootDir, ".journal");
   const metaFile = path.join(rootDir, "meta.json");
   const markersFile = path.join(rootDir, "tree-markers.json");
   const templatesFile = path.join(rootDir, "templates.json");
@@ -140,6 +141,7 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
   await mkdir(vaultDir, { recursive: true });
   await mkdir(historyDir, { recursive: true });
   await mkdir(trashDir, { recursive: true });
+  await mkdir(journalDir, { recursive: true });
   await mkdir(staticDir, { recursive: true });
   await mkdir(assetsDir, { recursive: true });
 
@@ -526,21 +528,22 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
       if (!force) {
         const validRev =
           typeof expectedRevision === "number" &&
-          Number.isInteger(expectedRevision) &&
+          Number.isSafeInteger(expectedRevision) &&
           expectedRevision >= 1;
-        if (!validRev) {
+        const validDocId =
+          typeof expectedDocId === "string" &&
+          expectedDocId.trim().length > 0 &&
+          expectedDocId.trim() === expectedDocId;
+        if (!validRev || !validDocId) {
           return {
             preconditionRequired: true,
+            reason: !validDocId ? "missing_or_invalid_doc_id" : "missing_or_invalid_revision",
             serverRevision,
             serverDocId,
             serverUpdated: existingDoc.updated,
           };
         }
-        if (
-          typeof expectedDocId === "string" &&
-          expectedDocId.trim() &&
-          expectedDocId.trim() !== serverDocId
-        ) {
+        if (expectedDocId !== serverDocId) {
           return {
             conflict: true,
             reason: "doc_replaced",
@@ -548,7 +551,7 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
             serverDocId,
             serverUpdated: existingDoc.updated,
             expectedRevision,
-            expectedDocId: expectedDocId.trim(),
+            expectedDocId,
             doc: { ...existingDoc, revision: serverRevision, docId: serverDocId },
           };
         }
@@ -814,18 +817,56 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
             plan.push({ from: oldSlug, to: newSlug });
           }
 
-          // 准备回滚快照与操作日志（journal）
+          // 准备回滚快照与持久化操作日志（journal），先写 journal 再落盘文件
           const metaBackup = new Map();
+          const metaBackupObj = {};
           for (const item of plan) {
-            metaBackup.set(item.from, meta[item.from] ? { ...meta[item.from] } : undefined);
-            metaBackup.set(item.to, meta[item.to] ? { ...meta[item.to] } : undefined);
+            const fromMeta = meta[item.from] ? { ...meta[item.from] } : undefined;
+            const toMeta = meta[item.to] ? { ...meta[item.to] } : undefined;
+            metaBackup.set(item.from, fromMeta);
+            metaBackup.set(item.to, toMeta);
+            metaBackupObj[item.from] = fromMeta ?? null;
+            metaBackupObj[item.to] = toMeta ?? null;
           }
 
           const createdTargetDirs = [];
           const movedJournal = [];
           const publishedOldSlugs = [];
+          const journalPath = path.join(
+            journalDir,
+            `rename-${historyTimestamp()}-${crypto.randomBytes(4).toString("hex")}.json`,
+          );
+
+          async function persistJournal(status, extra = {}) {
+            await writeAtomic(
+              journalPath,
+              JSON.stringify(
+                {
+                  type: "folder_rename",
+                  status,
+                  fromDir,
+                  toDir,
+                  startedAt: nowFn(),
+                  createdTargetDirs,
+                  entries: movedJournal.map(({ from, to, docId, targetWritten, sourceRemoved }) => ({
+                    from,
+                    to,
+                    docId,
+                    targetWritten,
+                    sourceRemoved,
+                  })),
+                  metaBackup: metaBackupObj,
+                  ...extra,
+                },
+                null,
+                2,
+              ),
+            );
+          }
 
           try {
+            await persistJournal("started");
+
             for (const dirToEnsure of [toDir, ...targetSubDirs]) {
               if (!(await folderExists(dirToEnsure))) {
                 await mkdir(folderPathOf(dirToEnsure), { recursive: true });
@@ -850,11 +891,26 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
                 docId,
               });
 
+              // 先将条目记入 journal，再执行目标写入与源删除，确保目标已写但源 unlink 失败时可完整回滚
+              const journalEntry = {
+                from: item.from,
+                to: item.to,
+                rawContent,
+                docId,
+                targetWritten: false,
+                sourceRemoved: false,
+              };
+              movedJournal.push(journalEntry);
+
               await saveHistorySnapshot(item.from, rawContent, "renamed");
               await writeAtomic(docPathOf(item.to), serializeTydoraDocument(nextDoc));
-              await unlink(docPathOf(item.from));
+              journalEntry.targetWritten = true;
+              await persistJournal("in_progress");
 
-              movedJournal.push({ from: item.from, to: item.to, rawContent, docId });
+              await invokeHook("folderRenameBeforeUnlink", { from: item.from, to: item.to, index: i });
+              await unlink(docPathOf(item.from));
+              journalEntry.sourceRemoved = true;
+
               if (meta[item.from]?.published) {
                 publishedOldSlugs.push(item.from);
               }
@@ -880,30 +936,101 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
               await removeFolderDir(fromDir);
             }
 
+            // 事务已提交，清理持久化 journal
+            await unlink(journalPath).catch(() => {});
+
             return {
               status: 200,
               payload: { ok: true, moved: plan },
               publishedOldSlugs,
             };
           } catch (err) {
-            // 事务回滚：逆序恢复已搬移文档、回滚 meta.json、清理新建空目录
+            // 事务回滚：逆序恢复源文档、清理已写目标文件、还原 meta.json，禁止静默吞掉回滚失败
+            const rollbackErrors = [];
+
             for (let i = movedJournal.length - 1; i >= 0; i--) {
               const entry = movedJournal[i];
-              await writeAtomic(docPathOf(entry.from), entry.rawContent).catch(() => {});
-              await unlink(docPathOf(entry.to)).catch(() => {});
-            }
-            await withMetaLock(async () => {
-              for (const [k, v] of metaBackup) {
-                if (v === undefined) delete meta[k];
-                else meta[k] = v;
+              if (entry.sourceRemoved) {
+                try {
+                  await invokeHook("folderRenameRollbackRestore", {
+                    from: entry.from,
+                    to: entry.to,
+                    index: i,
+                  });
+                  await writeAtomic(docPathOf(entry.from), entry.rawContent);
+                } catch (rbErr) {
+                  rollbackErrors.push({
+                    step: "restore_source",
+                    slug: entry.from,
+                    error: String(rbErr?.message || rbErr),
+                  });
+                }
               }
-              await writeAtomic(metaFile, JSON.stringify(meta, null, 2)).catch(() => {});
-            });
+              if (entry.targetWritten) {
+                try {
+                  await invokeHook("folderRenameRollbackCleanup", {
+                    from: entry.from,
+                    to: entry.to,
+                    index: i,
+                  });
+                  await unlink(docPathOf(entry.to));
+                } catch (rbErr) {
+                  if (rbErr?.code !== "ENOENT") {
+                    rollbackErrors.push({
+                      step: "remove_target",
+                      slug: entry.to,
+                      error: String(rbErr?.message || rbErr),
+                    });
+                  }
+                }
+              }
+            }
+
+            try {
+              await withMetaLock(async () => {
+                for (const [k, v] of metaBackup) {
+                  if (v === undefined) delete meta[k];
+                  else meta[k] = v;
+                }
+                await invokeHook("folderRenameRollbackMeta", { fromDir, toDir });
+                await writeAtomic(metaFile, JSON.stringify(meta, null, 2));
+              });
+            } catch (rbErr) {
+              rollbackErrors.push({
+                step: "restore_meta",
+                error: String(rbErr?.message || rbErr),
+              });
+            }
+
             // 按路径深度逆序仅清理空目录，绝不误删目标路径原有文件
             const sortedCreated = [...createdTargetDirs].sort((a, b) => b.length - a.length);
             for (const d of sortedCreated) {
               await rmdir(folderPathOf(d)).catch(() => {});
             }
+
+            if (rollbackErrors.length > 0) {
+              await persistJournal("rollback_failed", {
+                originalError: String(err?.message || err),
+                rollbackErrors,
+              }).catch((jErr) => {
+                console.error("[folder rename] failed to persist rollback_failed journal:", jErr);
+              });
+              console.error(
+                `[folder rename rollback FAILED] from=${fromDir} to=${toDir} journal=${journalPath}`,
+                rollbackErrors,
+              );
+              const combined = new Error(
+                `Folder rename failed (${err?.message || err}) and rollback had ${rollbackErrors.length} error(s); recovery journal kept at ${journalPath}`,
+              );
+              combined.cause = err;
+              combined.rollbackFailed = true;
+              combined.rollbackErrors = rollbackErrors;
+              combined.journalPath = journalPath;
+              throw combined;
+            }
+
+            // 回滚完全成功，清理临时 journal 并向上抛出原始错误
+            await unlink(journalPath).catch(() => {});
             throw err;
           }
         },
@@ -1184,6 +1311,7 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
   return {
     vaultDir,
     historyDir,
+    journalDir,
     staticDir,
     assetsDir,
     getMeta: () => meta,

@@ -105,10 +105,10 @@ export function useNoteStore({
     flush: flushSave,
     flushPrefix: flushSavePrefix,
     cancel: cancelSave,
-    cancelAndDrain,
     releaseDrain,
-    cancelAndDrainPrefix,
     releaseDrainPrefix,
+    flushAndDrainForDelete,
+    flushAndDrainPrefixForDelete,
     syncServerVersion,
   } = useAutoSave({
     autoSave,
@@ -351,14 +351,21 @@ export function useNoteStore({
       for (const s of targets) deletingSlugsRef.current.add(s);
       const deleted: string[] = [];
       let lastError: string | null = null;
+      let drained = false;
       try {
-        // 先排空目标文章的所有挂起定时器与在途 PUT 请求，再发出 DELETE
-        await Promise.all(targets.map((s) => cancelAndDrain(s)));
+        // 先刷盘并等待在途保存完成；保存失败则立即中止删除，绝不丢失未保存内容
+        const prep = await flushAndDrainForDelete(targets);
+        if (!prep.ok) {
+          onToastRef.current("保存未完成，已取消删除以防丢失内容", "danger");
+          return;
+        }
+        drained = true;
 
         for (const s of targets) {
           try {
             await notesApi.deleteNote(s);
             deleted.push(s);
+            // 仅在 DELETE 真正成功后清除版本号与本地索引
             syncServerVersion(s, undefined);
             LinkIndexService.removeNote(s);
             TagIndexService.removeNote(s);
@@ -370,7 +377,7 @@ export function useNoteStore({
       } finally {
         for (const s of targets) {
           deletingSlugsRef.current.delete(s);
-          releaseDrain(s);
+          if (drained) releaseDrain(s);
         }
       }
 
@@ -401,7 +408,7 @@ export function useNoteStore({
         onToastRef.current(`删除失败：${lastError}`, "danger");
       }
     },
-    [cancelAndDrain, open, releaseDrain, syncServerVersion],
+    [flushAndDrainForDelete, open, releaseDrain, syncServerVersion],
   );
 
   const deleteActiveNote = useCallback(async () => {
@@ -415,8 +422,17 @@ export function useNoteStore({
       if (!dirPath) return;
       deletingDirsRef.current.add(dirPath);
       let drainedSlugs: string[] = [];
+      let drained = false;
       try {
-        drainedSlugs = await cancelAndDrainPrefix(dirPath);
+        // 先刷盘目录内所有挂起/在途保存，任一失败立即中止删除
+        const prep = await flushAndDrainPrefixForDelete(dirPath);
+        if (!prep.ok) {
+          onToastRef.current("目录内存在未完成保存的文章，已取消删除以防丢失内容", "danger");
+          return;
+        }
+        drained = true;
+        drainedSlugs = prep.drainedSlugs;
+
         const res = await notesApi.deleteFolder(dirPath);
         const deletedSet = new Set(res.deleted);
         for (const s of res.deleted) {
@@ -453,10 +469,12 @@ export function useNoteStore({
         onToastRef.current(`删除文件夹失败：${(e as Error).message}`, "danger");
       } finally {
         deletingDirsRef.current.delete(dirPath);
-        releaseDrainPrefix(drainedSlugs);
+        if (drained) {
+          releaseDrainPrefix(drainedSlugs, dirPath);
+        }
       }
     },
-    [cancelAndDrainPrefix, open, releaseDrainPrefix, syncServerVersion],
+    [flushAndDrainPrefixForDelete, open, releaseDrainPrefix, syncServerVersion],
   );
 
   const renameNote = useCallback(

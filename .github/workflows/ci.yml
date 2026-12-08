@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "fix/**"]
   pull_request:
     branches: [main]
 
@@ -10,8 +10,11 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
+      # 本仓库使用 Git SHA-256 object format（64 位 commit hash）；
+      # actions/checkout@v4 仅支持 SHA-1 init 与 40 位 SHA 匹配，会触发 fatal: couldn't find remote ref <sha256>。
+      # actions/checkout@v6（>= v6.0.3，含 PR #2414 & #2439）原生支持 SHA-256 仓库初始化与拉取。
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

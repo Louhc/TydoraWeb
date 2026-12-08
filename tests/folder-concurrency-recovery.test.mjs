@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { startBlogServer } from "../server/index.mjs";
 
 function createDeferred() {
@@ -418,6 +418,110 @@ test("Folder protection 7: protected note inside folder rejects entire folder re
     assert.equal(delRes.status, 403);
     assert.equal((await fetch(`${base}/api/notes/guarded/open-doc`, { headers: { cookie } })).status, 200);
     assert.equal((await fetch(`${base}/api/notes/guarded/locked-doc`, { headers: { cookie } })).status, 200);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(env.tmp, { recursive: true, force: true });
+  }
+});
+
+test("A3: journal records entry before unlink so target-written + source-unlink-failed rolls back completely; rollback failure retains recovery journal and surfaces error", async () => {
+  const env = await createTempEnv();
+  let failUnlinkOnFirst = false;
+  let failRollbackCleanup = false;
+
+  const server = await startBlogServer({
+    rootDir: env.rootDir,
+    staticDir: env.staticDir,
+    assetsDir: env.assetsDir,
+    port: 0,
+    noAuth: true,
+    basePath: "/demo",
+    buildId: "dev",
+    vaultHooks: {
+      folderRenameBeforeUnlink: async ({ index }) => {
+        if (failUnlinkOnFirst && index === 0) {
+          throw new Error("EACCES: simulated source unlink failure after target write");
+        }
+      },
+      folderRenameRollbackCleanup: async ({ index }) => {
+        if (failRollbackCleanup && index === 0) {
+          throw new Error("EIO: simulated rollback target cleanup failure");
+        }
+      },
+    },
+  });
+
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/demo`;
+
+    const c1 = await fetch(`${base}/api/notes`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ slug: "j-src/first", title: "第一篇", md: "first-body" }),
+    });
+    assert.equal(c1.status, 201);
+    const cookieA = extractCookieHeader(c1);
+
+    const c2 = await fetch(`${base}/api/notes`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookieA },
+      body: JSON.stringify({ slug: "j-src/second", title: "第二篇", md: "second-body" }),
+    });
+    assert.equal(c2.status, 201);
+
+    const metaBefore = await readFile(path.join(env.rootDir, "meta.json"), "utf8");
+
+    // 场景 1: 第一个文档目标已写成功，随后源 unlink 失败 -> 必须回滚删除目标文件、保留源文档与一致的 meta.json
+    failUnlinkOnFirst = true;
+    const res1 = await fetch(`${base}/api/folders/rename`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookieA },
+      body: JSON.stringify({ from: "j-src", to: "j-dst" }),
+    });
+    assert.equal(res1.status, 500);
+    failUnlinkOnFirst = false;
+
+    // 目标文件与目标目录都不应残留
+    assert.equal((await fetch(`${base}/api/notes/j-dst/first`, { headers: { cookie: cookieA } })).status, 404);
+    assert.equal((await fetch(`${base}/api/notes/j-dst/second`, { headers: { cookie: cookieA } })).status, 404);
+
+    // 源文档完整无损
+    const orig1 = await fetch(`${base}/api/notes/j-src/first`, { headers: { cookie: cookieA } });
+    assert.equal(orig1.status, 200);
+    assert.equal((await orig1.json()).md, "first-body");
+    const orig2 = await fetch(`${base}/api/notes/j-src/second`, { headers: { cookie: cookieA } });
+    assert.equal(orig2.status, 200);
+    assert.equal((await orig2.json()).md, "second-body");
+
+    // meta.json 与操作前一致
+    const metaAfter = await readFile(path.join(env.rootDir, "meta.json"), "utf8");
+    assert.deepEqual(JSON.parse(metaAfter), JSON.parse(metaBefore));
+
+    // 回滚成功后 .journal 不留垃圾文件
+    const journalsAfterCleanRb = await readdir(server._services.vault.journalDir);
+    assert.equal(journalsAfterCleanRb.length, 0);
+
+    // 场景 2: 模拟回滚本身失败 -> 绝不能伪装成功，必须返回 500 并保留带 rollback_failed 的持久化恢复 journal
+    failUnlinkOnFirst = true;
+    failRollbackCleanup = true;
+    const res2 = await fetch(`${base}/api/folders/rename`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookieA },
+      body: JSON.stringify({ from: "j-src", to: "j-dst-2" }),
+    });
+    assert.equal(res2.status, 500);
+    const res2Body = await res2.json();
+    assert.match(String(res2Body.error || ""), /rollback/i, "error must surface rollback failure explicitly");
+    failUnlinkOnFirst = false;
+    failRollbackCleanup = false;
+
+    const retainedJournals = await readdir(server._services.vault.journalDir);
+    assert.equal(retainedJournals.length, 1, "failed rollback must retain recovery journal file on disk");
+    const journalContent = JSON.parse(
+      await readFile(path.join(server._services.vault.journalDir, retainedJournals[0]), "utf8"),
+    );
+    assert.equal(journalContent.status, "rollback_failed");
+    assert.ok(Array.isArray(journalContent.rollbackErrors) && journalContent.rollbackErrors.length >= 1);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await rm(env.tmp, { recursive: true, force: true });

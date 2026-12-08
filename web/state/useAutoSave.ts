@@ -82,11 +82,11 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
   }, []);
 
   const flush = useCallback((slug?: string) => {
-    return controllerRef.current ? controllerRef.current.flush(slug) : Promise.resolve();
+    return controllerRef.current ? controllerRef.current.flush(slug) : Promise.resolve(true);
   }, []);
 
   const flushPrefix = useCallback((dirPath: string) => {
-    return controllerRef.current ? controllerRef.current.flushPrefix(dirPath) : Promise.resolve();
+    return controllerRef.current ? controllerRef.current.flushPrefix(dirPath) : Promise.resolve(true);
   }, []);
 
   const cancel = useCallback((targetSlug?: string) => {
@@ -107,8 +107,20 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
       : Promise.resolve([] as string[]);
   }, []);
 
-  const releaseDrainPrefix = useCallback((slugs: string[]) => {
-    controllerRef.current?.releaseDrainPrefix(slugs);
+  const releaseDrainPrefix = useCallback((slugs: string[], dirPath?: string) => {
+    controllerRef.current?.releaseDrainPrefix(slugs, dirPath);
+  }, []);
+
+  const flushAndDrainForDelete = useCallback((slugs: string[]) => {
+    return controllerRef.current
+      ? controllerRef.current.flushAndDrainForDelete(slugs)
+      : Promise.resolve({ ok: true, failedSlugs: [] as string[] });
+  }, []);
+
+  const flushAndDrainPrefixForDelete = useCallback((dirPath: string) => {
+    return controllerRef.current
+      ? controllerRef.current.flushAndDrainPrefixForDelete(dirPath)
+      : Promise.resolve({ ok: true, drainedSlugs: [] as string[], failedSlugs: [] as string[] });
   }, []);
 
   useEffect(() => {
@@ -154,6 +166,8 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
     releaseDrain,
     cancelAndDrainPrefix,
     releaseDrainPrefix,
+    flushAndDrainForDelete,
+    flushAndDrainPrefixForDelete,
     syncServerVersion,
   };
 }

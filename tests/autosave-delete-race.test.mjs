@@ -307,3 +307,260 @@ test("Frontend AutoSaveController: cancelAndDrain handles pending-only, in-fligh
     ctrl.dispose();
   }
 });
+
+test("A2: flushAndDrainForDelete preserves unsaved edits when DELETE returns 403/network error, aborts DELETE on flush failure, and protects multi-note folder pending saves", async () => {
+  const { createAutoSaveController } = await loadAutoSaveController();
+
+  // 场景 A2-1a: 单篇文章有 pending save，flush 成功落盘，随后 DELETE 返回 403 -> 内容已安全保存至服务端，版本号不清空
+  {
+    const env = await createTempEnv();
+    const server = await startBlogServer({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+      port: 0,
+      noAuth: true,
+      basePath: "/demo",
+      buildId: "dev",
+    });
+
+    try {
+      const base = `http://127.0.0.1:${server.address().port}/demo`;
+      const createRes = await fetch(`${base}/api/notes`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ slug: "keep-on-403", title: "原文", md: "初始正文" }),
+      });
+      assert.equal(createRes.status, 201);
+      const created = await createRes.json();
+      const cookieA = extractCookieHeader(createRes);
+
+      const ctrl = createAutoSaveController({
+        debounceMs: 10_000,
+        saveNote: async (slug, payload) => {
+          const r = await fetch(`${base}/api/notes/${slug}`, {
+            method: "PUT",
+            headers: { "content-type": "application/json", cookie: cookieA },
+            body: JSON.stringify(payload),
+          });
+          if (!r.ok) {
+            const err = new Error(`HTTP ${r.status}`);
+            err.status = r.status;
+            throw err;
+          }
+          return r.json();
+        },
+      });
+      ctrl.syncServerVersion("keep-on-403", {
+        revision: created.revision,
+        docId: created.docId,
+        updated: created.updated,
+      });
+
+      // 用户编辑产生 pending save（尚未触发防抖）
+      ctrl.schedule("keep-on-403", "原文", "删除前刚写的重要内容");
+      assert.equal(ctrl.getUnsavedPayload("keep-on-403")?.md, "删除前刚写的重要内容");
+
+      // 删除流程：先 flushAndDrainForDelete，再发起 DELETE（这里用无权限访客模拟 DELETE 返回 403）
+      const prep = await ctrl.flushAndDrainForDelete(["keep-on-403"]);
+      assert.equal(prep.ok, true);
+
+      const del403 = await fetch(`${base}/api/notes/keep-on-403`, {
+        method: "DELETE",
+      });
+      assert.equal(del403.status, 403);
+      // DELETE 失败：不清除版本号，仅 releaseDrain
+      ctrl.releaseDrain("keep-on-403");
+
+      // 验证服务端内容已是最新未丢失，且本地版本号已同步至 revision=2
+      const after = await (await fetch(`${base}/api/notes/keep-on-403`, { headers: { cookie: cookieA } })).json();
+      assert.equal(after.md, "删除前刚写的重要内容", "pending edit must be persisted rather than lost on 403 DELETE");
+      assert.equal(ctrl.getKnownVersion("keep-on-403")?.revision, 2);
+      ctrl.dispose();
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      await rm(env.tmp, { recursive: true, force: true });
+    }
+  }
+
+  // 场景 A2-1b & A2-5: flush 阶段本身失败（如 403/500/断网）-> 立即中止 DELETE、保留 unsavedPayload、状态必须为 error 绝不为 saved
+  {
+    let deleteCalled = false;
+    const ctrl = createAutoSaveController({
+      debounceMs: 10_000,
+      saveNote: async () => {
+        const err = new Error("Forbidden");
+        err.status = 403;
+        throw err;
+      },
+    });
+    ctrl.syncServerVersion("locked-note", { revision: 1, docId: "d-locked" });
+    ctrl.schedule("locked-note", "锁定", "未能落盘的编辑");
+
+    const prep = await ctrl.flushAndDrainForDelete(["locked-note"]);
+    assert.equal(prep.ok, false);
+    assert.deepEqual(prep.failedSlugs, ["locked-note"]);
+    if (prep.ok) {
+      deleteCalled = true;
+    }
+
+    assert.equal(deleteCalled, false, "DELETE must NOT run when flush fails");
+    assert.equal(ctrl.getStatus(), "error", "status must be error and NEVER saved when flush failed");
+    assert.equal(ctrl.getUnsavedPayload("locked-note")?.md, "未能落盘的编辑", "unsaved payload must be preserved");
+    assert.equal(ctrl.getKnownVersion("locked-note")?.revision, 1, "version must not be cleared on aborted delete");
+    ctrl.dispose();
+  }
+
+  // 场景 A2-2: 单篇文章有 pending save，flush 成功后 DELETE 遇到网络错误 -> 编辑已保存不丢失，不清空版本号
+  {
+    const savedOnServer = new Map();
+    const ctrl = createAutoSaveController({
+      debounceMs: 10_000,
+      saveNote: async (slug, payload) => {
+        savedOnServer.set(slug, payload.md);
+        return { ok: true, revision: payload.expectedRevision + 1, docId: payload.expectedDocId, updated: Date.now() };
+      },
+    });
+    ctrl.syncServerVersion("net-err-note", { revision: 1, docId: "d-net" });
+    ctrl.schedule("net-err-note", "标题", "断网前编辑");
+
+    const prep = await ctrl.flushAndDrainForDelete(["net-err-note"]);
+    assert.equal(prep.ok, true);
+    let caughtNetErr = false;
+    try {
+      throw new TypeError("Failed to fetch");
+    } catch {
+      caughtNetErr = true;
+    } finally {
+      ctrl.releaseDrain("net-err-note");
+    }
+    assert.equal(caughtNetErr, true);
+    assert.equal(savedOnServer.get("net-err-note"), "断网前编辑");
+    assert.equal(ctrl.getKnownVersion("net-err-note")?.revision, 2);
+    ctrl.dispose();
+  }
+
+  // 场景 A2-3: 文件夹内多篇文章存在 pending save，其中一篇受只读保护导致文件夹删除返回 403 -> 所有可编辑文章的 pending save 均已落盘不丢失
+  {
+    const env = await createTempEnv();
+    const server = await startBlogServer({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+      port: 0,
+      noAuth: false,
+      basePath: "",
+      buildId: "dev",
+    });
+
+    try {
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const token = (await (await import("node:fs/promises")).readFile(path.join(env.rootDir, "token"), "utf8")).trim();
+      const loginRes = await fetch(`${base}/api/auth/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      const cookie = extractCookieHeader(loginRes);
+
+      const docs = {};
+      for (const name of ["a", "b", "protected-c"]) {
+        const r = await fetch(`${base}/api/notes`, {
+          method: "POST",
+          headers: { "content-type": "application/json", cookie },
+          body: JSON.stringify({ slug: `mix/${name}`, title: name, md: `init-${name}` }),
+        });
+        assert.equal(r.status, 201);
+        docs[name] = await r.json();
+      }
+
+      // 将 protected-c 设为只读保护
+      const protRes = await fetch(`${base}/api/notes/protect`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({ slug: "mix/protected-c", protected: true }),
+      });
+      assert.equal(protRes.status, 200);
+
+      const ctrl = createAutoSaveController({
+        debounceMs: 10_000,
+        saveNote: async (slug, payload) => {
+          const r = await fetch(`${base}/api/notes/${slug}`, {
+            method: "PUT",
+            headers: { "content-type": "application/json", cookie },
+            body: JSON.stringify(payload),
+          });
+          if (!r.ok) {
+            const err = new Error(`HTTP ${r.status}`);
+            err.status = r.status;
+            throw err;
+          }
+          return r.json();
+        },
+      });
+      for (const name of ["a", "b"]) {
+        ctrl.syncServerVersion(`mix/${name}`, {
+          revision: docs[name].revision,
+          docId: docs[name].docId,
+          updated: docs[name].updated,
+        });
+      }
+
+      ctrl.schedule("mix/a", "a", "a-重要待保存修改");
+      ctrl.schedule("mix/b", "b", "b-重要待保存修改");
+
+      const prep = await ctrl.flushAndDrainPrefixForDelete("mix");
+      assert.equal(prep.ok, true);
+
+      const delFolderRes = await fetch(`${base}/api/folders/delete`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({ dir: "mix" }),
+      });
+      assert.equal(delFolderRes.status, 403, "folder containing protected note must reject deletion with 403");
+      ctrl.releaseDrainPrefix(prep.drainedSlugs, "mix");
+
+      // 验证 a 与 b 的待保存修改均完整保留在服务端，未因删除失败而丢失！
+      const gotA = await (await fetch(`${base}/api/notes/mix/a`, { headers: { cookie } })).json();
+      const gotB = await (await fetch(`${base}/api/notes/mix/b`, { headers: { cookie } })).json();
+      assert.equal(gotA.md, "a-重要待保存修改");
+      assert.equal(gotB.md, "b-重要待保存修改");
+      ctrl.dispose();
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      await rm(env.tmp, { recursive: true, force: true });
+    }
+  }
+
+  // 场景 A2-4: 删除触发时已有 in-flight PUT，flushAndDrainForDelete 必须等待在途 PUT 完成；若该在途 PUT 失败，中止删除并保持 error
+  {
+    const started = createDeferred();
+    const gate = createDeferred();
+    let shouldFail = false;
+
+    const ctrl = createAutoSaveController({
+      debounceMs: 10,
+      saveNote: async (_slug, payload) => {
+        started.resolve();
+        await gate.promise;
+        if (shouldFail) {
+          throw new Error("network dropped mid-flight");
+        }
+        return { ok: true, revision: payload.expectedRevision + 1, docId: payload.expectedDocId, updated: Date.now() };
+      },
+    });
+    ctrl.syncServerVersion("inflight-doc", { revision: 1, docId: "d-inf" });
+    ctrl.schedule("inflight-doc", "T", "in-flight edit");
+    const flushP = ctrl.flush("inflight-doc");
+    await started.promise;
+
+    shouldFail = true;
+    const prepPromise = ctrl.flushAndDrainForDelete(["inflight-doc"]);
+    gate.resolve();
+    const [, prep] = await Promise.all([flushP, prepPromise]);
+    assert.equal(prep.ok, false, "in-flight save failure must abort delete");
+    assert.equal(ctrl.getStatus(), "error");
+    assert.equal(ctrl.getUnsavedPayload("inflight-doc")?.md, "in-flight edit");
+    ctrl.dispose();
+  }
+});

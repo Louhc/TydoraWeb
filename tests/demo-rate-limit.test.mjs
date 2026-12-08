@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createAuthService } from "../server/auth.mjs";
+import { createAuthService, parseRateLimitConfig, RATE_LIMIT_DEFAULTS } from "../server/auth.mjs";
 import { startBlogServer } from "../server/index.mjs";
 
 function extractCookieHeader(res) {
@@ -340,6 +340,162 @@ test("Demo rate limit: bucket Map obeys hard maxBuckets memory ceiling and degra
     });
     assert.equal(afterExpiry.status, 200);
     assert.ok(server._services.auth.getRateLimitStats().ipBucketCount <= MAX_BUCKETS);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(env.tmp, { recursive: true, force: true });
+  }
+});
+
+test("A1: invalid rate limit config (NaN, Infinity, negative, garbage strings) falls back to safe defaults instead of failing open", async () => {
+  // 1. maxBuckets 为 NaN / Infinity / 负数 / 非法字符串 -> 强制回退默认硬上限，绝不出现 NaN
+  assert.equal(parseRateLimitConfig({ maxBuckets: Number.NaN }, {}).maxBuckets, RATE_LIMIT_DEFAULTS.maxBuckets);
+  assert.equal(parseRateLimitConfig({ maxBuckets: Number.POSITIVE_INFINITY }, {}).maxBuckets, RATE_LIMIT_DEFAULTS.maxBuckets);
+  assert.equal(parseRateLimitConfig({ maxBuckets: -50 }, {}).maxBuckets, RATE_LIMIT_DEFAULTS.maxBuckets);
+  assert.equal(parseRateLimitConfig({ maxBuckets: 0 }, {}).maxBuckets, RATE_LIMIT_DEFAULTS.maxBuckets);
+  assert.equal(parseRateLimitConfig({}, { BLOG_RATE_MAX_BUCKETS: "not-a-number" }).maxBuckets, RATE_LIMIT_DEFAULTS.maxBuckets);
+
+  // 2. IP 限额 / Global 限额 / Window 为非法字符串或 NaN / Infinity / 负数 -> 绝不 fail-open
+  const badEnv = parseRateLimitConfig(
+    {},
+    {
+      BLOG_RATE_LIMIT_IP: "abc",
+      BLOG_RATE_LIMIT_GUEST: "NaN",
+      BLOG_RATE_LIMIT_GLOBAL: "Infinity",
+      BLOG_RATE_WINDOW_MS: "invalid-window",
+    },
+  );
+  assert.equal(badEnv.ipMaxWrites, RATE_LIMIT_DEFAULTS.ipMaxWrites);
+  assert.equal(badEnv.guestMaxWrites, RATE_LIMIT_DEFAULTS.guestMaxWrites);
+  assert.equal(badEnv.globalMaxWrites, RATE_LIMIT_DEFAULTS.globalMaxWrites);
+  assert.equal(badEnv.windowMs, RATE_LIMIT_DEFAULTS.windowMs);
+
+  const badNums = parseRateLimitConfig(
+    {
+      ipMaxWrites: Number.NaN,
+      guestMaxWrites: Number.POSITIVE_INFINITY,
+      globalMaxWrites: -10,
+      windowMs: Number.NaN,
+    },
+    {},
+  );
+  assert.equal(badNums.ipMaxWrites, RATE_LIMIT_DEFAULTS.ipMaxWrites);
+  assert.equal(badNums.guestMaxWrites, RATE_LIMIT_DEFAULTS.guestMaxWrites);
+  assert.equal(badNums.globalMaxWrites, RATE_LIMIT_DEFAULTS.globalMaxWrites);
+  assert.equal(badNums.windowMs, RATE_LIMIT_DEFAULTS.windowMs);
+
+  // 3. 明确语义的关闭（"off" / "disabled" / 0 / false）才允许关闭可选项，但不影响 maxBuckets / windowMs
+  const explicitDisable = parseRateLimitConfig(
+    {
+      ipMaxWrites: "off",
+      guestMaxWrites: false,
+      globalMaxWrites: 0,
+      maxBuckets: "off",
+      windowMs: "off",
+    },
+    {},
+  );
+  assert.equal(explicitDisable.ipMaxWrites, null);
+  assert.equal(explicitDisable.guestMaxWrites, null);
+  assert.equal(explicitDisable.globalMaxWrites, null);
+  assert.equal(explicitDisable.maxBuckets, RATE_LIMIT_DEFAULTS.maxBuckets);
+  assert.equal(explicitDisable.windowMs, RATE_LIMIT_DEFAULTS.windowMs);
+
+  // 4. 端到端验证：传入非法配置启动服务，限流依然生效且不放行
+  const env = await createTempEnv();
+  const fakeNow = 1_700_000_000_000;
+  const server = await startBlogServer({
+    rootDir: env.rootDir,
+    staticDir: env.staticDir,
+    assetsDir: env.assetsDir,
+    port: 0,
+    noAuth: true,
+    basePath: "/demo",
+    buildId: "dev",
+    nowFn: () => fakeNow,
+    rateLimit: {
+      windowMs: "bad",
+      ipMaxWrites: "invalid",
+      globalMaxWrites: "invalid",
+      maxBuckets: Number.NaN,
+    },
+  });
+
+  try {
+    const stats = server._services.auth.getRateLimitStats();
+    assert.equal(stats.windowMs, RATE_LIMIT_DEFAULTS.windowMs);
+    assert.equal(stats.ipMaxWrites, RATE_LIMIT_DEFAULTS.ipMaxWrites);
+    assert.equal(stats.globalMaxWrites, RATE_LIMIT_DEFAULTS.globalMaxWrites);
+    assert.equal(stats.maxBuckets, RATE_LIMIT_DEFAULTS.maxBuckets);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(env.tmp, { recursive: true, force: true });
+  }
+});
+
+test("A1: Guest bucket Map enforces hard maxBuckets cap under many distinct valid signed guests", async () => {
+  const env = await createTempEnv();
+  const fakeNow = 1_700_000_000_000;
+  const MAX_BUCKETS = 8;
+
+  const server = await startBlogServer({
+    rootDir: env.rootDir,
+    staticDir: env.staticDir,
+    assetsDir: env.assetsDir,
+    port: 0,
+    noAuth: true,
+    basePath: "/demo",
+    buildId: "dev",
+    nowFn: () => fakeNow,
+    rateLimit: {
+      windowMs: 60_000,
+      ipMaxWrites: 100,
+      guestMaxWrites: 5,
+      globalMaxWrites: 500,
+      maxBuckets: MAX_BUCKETS,
+    },
+  });
+
+  try {
+    const port = server.address().port;
+    const base = `http://127.0.0.1:${port}/demo`;
+
+    // 通过 GET 签发 20 个不同的合法签名访客 Cookie（来自同一共享 NAT IP，不撞 IP 桶上限）
+    const guestCookies = [];
+    for (let i = 0; i < 20; i++) {
+      const initRes = await fetch(`${base}/api/notes`, {
+        headers: { "x-real-ip": "198.51.100.77" },
+      });
+      assert.equal(initRes.status, 200);
+      guestCookies.push(extractCookieHeader(initRes));
+    }
+
+    let admitted = 0;
+    let rejected = 0;
+    for (let i = 0; i < guestCookies.length; i++) {
+      const r = await fetch(`${base}/api/folders`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-real-ip": "198.51.100.77",
+          cookie: guestCookies[i],
+        },
+        body: JSON.stringify({ dir: `guest-cap-${i}` }),
+      });
+      if (r.status === 200) admitted++;
+      else if (r.status === 429) {
+        const body = await r.json();
+        assert.equal(body.scope, "guest");
+        rejected++;
+      }
+    }
+
+    assert.equal(admitted, MAX_BUCKETS, "only up to maxBuckets distinct verified guests may allocate guest buckets");
+    assert.equal(rejected, 20 - MAX_BUCKETS, "overflow guests must be safely rejected with 429");
+    const stats = server._services.auth.getRateLimitStats();
+    assert.ok(
+      stats.guestBucketCount <= MAX_BUCKETS,
+      `guestBucketCount (${stats.guestBucketCount}) must never exceed maxBuckets (${MAX_BUCKETS})`,
+    );
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await rm(env.tmp, { recursive: true, force: true });

@@ -98,7 +98,7 @@ export interface SaveNotePayload {
   title: string;
   md: string;
   expectedRevision: number;
-  expectedDocId?: string;
+  expectedDocId: string;
 }
 
 export interface SaveNoteResponse {

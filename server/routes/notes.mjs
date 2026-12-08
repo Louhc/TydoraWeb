@@ -11,24 +11,39 @@ function formatEtag(doc) {
   return `"${doc.docId}:${doc.revision}"`;
 }
 
-function parseIfMatchHeader(rawHeader) {
-  const raw = String(rawHeader || "").trim();
-  if (!raw || raw === "*") return null;
-  const cleaned = raw.replace(/^W\//i, "").replace(/^"|"$/g, "").trim();
-  if (!cleaned) return null;
-  const colonIdx = cleaned.lastIndexOf(":");
-  if (colonIdx > 0) {
-    const docId = cleaned.slice(0, colonIdx).trim();
-    const revStr = cleaned.slice(colonIdx + 1).trim();
-    if (/^[1-9]\d*$/.test(revStr)) {
-      return { expectedDocId: docId || undefined, expectedRevision: Number(revStr) };
-    }
-    return null;
+/**
+ * 严格解析强 ETag If-Match 请求头（必须为完整 `"<docId>:<revision>"` 格式）：
+ * - 拒绝弱 ETag (`W/...`)、通配符 (`*`)、仅数字 (`"1"`)、多值列表或缺失双引号的非法格式。
+ */
+function parseStrongIfMatch(rawHeader) {
+  if (rawHeader === undefined) {
+    return { present: false, valid: false };
   }
-  if (/^[1-9]\d*$/.test(cleaned)) {
-    return { expectedDocId: undefined, expectedRevision: Number(cleaned) };
+  const raw = String(rawHeader).trim();
+  if (!raw || raw === "*" || /^W\//i.test(raw) || raw.includes(",")) {
+    return { present: true, valid: false };
   }
-  return null;
+  if (!raw.startsWith('"') || !raw.endsWith('"') || raw.length < 5) {
+    return { present: true, valid: false };
+  }
+  const inner = raw.slice(1, -1);
+  if (inner.includes('"')) {
+    return { present: true, valid: false };
+  }
+  const colonIdx = inner.lastIndexOf(":");
+  if (colonIdx <= 0) {
+    return { present: true, valid: false };
+  }
+  const docId = inner.slice(0, colonIdx);
+  const revStr = inner.slice(colonIdx + 1);
+  if (!/^[A-Za-z0-9:_-]{3,128}$/.test(docId) || !/^[1-9]\d*$/.test(revStr)) {
+    return { present: true, valid: false };
+  }
+  const expectedRevision = Number(revStr);
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) {
+    return { present: true, valid: false };
+  }
+  return { present: true, valid: true, expectedDocId: docId, expectedRevision };
 }
 
 export async function handleNoteRoutes(ctx) {
@@ -173,19 +188,50 @@ export async function handleNoteRoutes(ctx) {
       }
     }
 
-    let expectedRevision = body.expectedRevision;
-    let expectedDocId =
-      typeof body.expectedDocId === "string" && body.expectedDocId.trim()
-        ? body.expectedDocId.trim()
-        : undefined;
+    let expectedRevision;
+    let expectedDocId;
 
-    if (expectedRevision === undefined && req.headers["if-match"]) {
-      const parsedIfMatch = parseIfMatchHeader(req.headers["if-match"]);
-      if (parsedIfMatch) {
-        expectedRevision = parsedIfMatch.expectedRevision;
-        if (!expectedDocId && parsedIfMatch.expectedDocId) {
-          expectedDocId = parsedIfMatch.expectedDocId;
+    if (!wantForce) {
+      const ifMatch = parseStrongIfMatch(req.headers["if-match"]);
+      const hasBodyRev = body.expectedRevision !== undefined;
+      const hasBodyDocId = body.expectedDocId !== undefined;
+      const bodyRevValid =
+        typeof body.expectedRevision === "number" &&
+        Number.isSafeInteger(body.expectedRevision) &&
+        body.expectedRevision >= 1;
+      const bodyDocIdValid =
+        typeof body.expectedDocId === "string" &&
+        body.expectedDocId.trim().length > 0 &&
+        body.expectedDocId.trim() === body.expectedDocId;
+
+      if (ifMatch.present && !ifMatch.valid) {
+        reply(428, {
+          error: "invalid_if_match",
+          message: 'If-Match 必须为包含 docId 与 revision 的完整强 ETag（格式 "<docId>:<revision>"）。',
+        });
+        return true;
+      }
+
+      if (ifMatch.present && ifMatch.valid) {
+        if (hasBodyRev && (!bodyRevValid || body.expectedRevision !== ifMatch.expectedRevision)) {
+          reply(400, {
+            error: "precondition_conflict",
+            message: "If-Match 请求头与请求体 expectedRevision 冲突，已拒绝写入。",
+          });
+          return true;
         }
+        if (hasBodyDocId && (!bodyDocIdValid || body.expectedDocId !== ifMatch.expectedDocId)) {
+          reply(400, {
+            error: "precondition_conflict",
+            message: "If-Match 请求头与请求体 expectedDocId 冲突，已拒绝写入。",
+          });
+          return true;
+        }
+        expectedRevision = ifMatch.expectedRevision;
+        expectedDocId = ifMatch.expectedDocId;
+      } else {
+        expectedRevision = bodyRevValid ? body.expectedRevision : undefined;
+        expectedDocId = bodyDocIdValid ? body.expectedDocId : undefined;
       }
     }
 
@@ -216,7 +262,8 @@ export async function handleNoteRoutes(ctx) {
     if (writeRes.preconditionRequired) {
       reply(428, {
         error: "precondition_required",
-        message: "缺少有效的文档版本号（expectedRevision），已拒绝写入。",
+        reason: writeRes.reason,
+        message: "必须同时提供有效的文档版本号（expectedRevision）与生命周期标识（expectedDocId），或完整强 ETag If-Match。",
         serverRevision: writeRes.serverRevision,
         serverDocId: writeRes.serverDocId,
         serverUpdated: writeRes.serverUpdated,
