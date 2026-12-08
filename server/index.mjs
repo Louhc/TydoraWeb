@@ -200,6 +200,15 @@ export async function startBlogServer(overrides = {}) {
 
       return sendJson(res, 404, { error: "not found" }, { buildId });
     } catch (err) {
+      if (err?.code === "RECOVERY_QUARANTINED") {
+        console.error("[server quarantined 503]", err.message);
+        return sendJson(
+          res,
+          503,
+          { error: "recovery_quarantined", message: String(err.message) },
+          { buildId },
+        );
+      }
       console.error("[server error]", err);
       return sendJson(res, 500, { error: String(err?.message || err) }, { buildId });
     }
