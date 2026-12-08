@@ -522,11 +522,8 @@ html[data-theme="white"] {
 }
 
 .prose .tydora-math-block {
-  margin: 1.65em 0;
-  padding: 1.25em 1.25em;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--bg-secondary);
+  margin: 1.4em 0;
+  padding: 0.25em 0;
   text-align: center;
 }
 

@@ -193,6 +193,8 @@ try {
       pMaths: measureRow(pTest, '.tydora-math-inline'),
       block: {
         textAlign: blockCs.textAlign,
+        borderTopWidth: blockCs.borderTopWidth,
+        backgroundColor: blockCs.backgroundColor,
         displayMathTextAlign: blockDisplayCs.textAlign,
         displayMathDisplay: blockDisplayCs.display,
       },
@@ -208,6 +210,8 @@ try {
     assert.ok(Math.abs(m.baselineDiffPx) <= 0.25, `静态博客公式 ${m.tex} 基线偏移过大: ${m.baselineDiffPx}px`);
   }
   assert.equal(blogResult.block.textAlign, "center");
+  assert.equal(blogResult.block.borderTopWidth, "0px", "静态博客块级公式应无边框");
+  assert.equal(blogResult.block.backgroundColor, "rgba(0, 0, 0, 0)", "静态博客块级公式应无底色");
   assert.equal(blogResult.block.displayMathTextAlign, "center");
   assert.equal(blogResult.block.displayMathDisplay, "block");
 
