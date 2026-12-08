@@ -4,11 +4,12 @@
  * - 重命名使用操作 journal 事务回滚，删除使用同文件系统 `.trash` 原子暂存与失败恢复；
  * - 任一受保护/他人草稿位于目标目录内时整体拒绝，杜绝静默绕过权限保护。
  */
-import { isValidSlug } from "../dist/shared.mjs";
+import { validateSlug } from "../dist/shared.mjs";
 import { readUtf8Body } from "../http-utils.mjs";
 
 export async function handleFolderRoutes(ctx) {
-  const { req, seg, vault, auth, ssg, guestId, reply, ensureFreshClient, enforceDemoRate } = ctx;
+  const { req, seg, vault, auth, ssg, guestId, isAdmin = false, reply, ensureFreshClient, enforceDemoRate } = ctx;
+  const permOpts = { isAdmin };
 
   // 文件夹列表 GET /api/folders
   if (req.method === "GET" && seg[0] === "folders" && seg.length === 1) {
@@ -23,8 +24,17 @@ export async function handleFolderRoutes(ctx) {
 
     const body = JSON.parse(await readUtf8Body(req));
     const dir = String(body.dir || "").trim();
-    if (!isValidSlug(dir)) {
-      reply(400, { error: "bad folder", message: "目录路径不合法" });
+    const dirCheck = validateSlug(dir, { kind: "folder" });
+    if (!dirCheck.valid) {
+      const isTooLong =
+        dirCheck.code === "component_too_long" ||
+        dirCheck.code === "filename_too_long" ||
+        dirCheck.code === "path_too_long";
+      reply(400, {
+        error: isTooLong ? "filename_too_long" : "bad folder",
+        reason: dirCheck.code,
+        message: dirCheck.message || "目录路径不合法",
+      });
       return true;
     }
 
@@ -56,9 +66,10 @@ export async function handleFolderRoutes(ctx) {
           vault.getMetaEntry(oldSlug),
           true,
           guestId,
+          permOpts,
         );
         if (deniedFrom) return deniedFrom;
-        return auth.checkMutationPermission(newSlug, vault.getMetaEntry(newSlug), false, guestId);
+        return auth.checkMutationPermission(newSlug, vault.getMetaEntry(newSlug), false, guestId, permOpts);
       },
     });
 
@@ -80,7 +91,7 @@ export async function handleFolderRoutes(ctx) {
 
     const result = await vault.deleteFolderBatch(dir, {
       checkPermissions: (slug) =>
-        auth.checkMutationPermission(slug, vault.getMetaEntry(slug), true, guestId),
+        auth.checkMutationPermission(slug, vault.getMetaEntry(slug), true, guestId, permOpts),
     });
 
     if (result.status === 200 && result.publishedSlugs?.length > 0) {

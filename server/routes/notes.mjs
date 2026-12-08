@@ -4,8 +4,20 @@
  * - 强乐观锁（expectedRevision / If-Match）+ 文档生命周期 docId + 删除 tombstone 防复活；
  * - 全量接入统一目录/文档命名空间互斥锁与签名访客权限校验。
  */
-import { isValidSlug } from "../dist/shared.mjs";
+import { validateSlug } from "../dist/shared.mjs";
 import { readUtf8Body } from "../http-utils.mjs";
+
+function invalidSlugReply(check, fallbackMessage = "文章路径不合法") {
+  const isTooLong =
+    check.code === "filename_too_long" ||
+    check.code === "component_too_long" ||
+    check.code === "path_too_long";
+  return {
+    error: isTooLong ? "filename_too_long" : "bad slug",
+    reason: check.code,
+    message: check.message || fallbackMessage,
+  };
+}
 
 function formatEtag(doc) {
   return `"${doc.docId}:${doc.revision}"`;
@@ -47,13 +59,14 @@ function parseStrongIfMatch(rawHeader) {
 }
 
 export async function handleNoteRoutes(ctx) {
-  const { req, seg, slugOf, vault, auth, ssg, guestId, buildId, reply, ensureFreshClient, enforceDemoRate } = ctx;
+  const { req, seg, slugOf, vault, auth, ssg, guestId, isAdmin = false, buildId, reply, ensureFreshClient, enforceDemoRate } = ctx;
+  const permOpts = { isAdmin };
 
   // 笔记列表 GET /api/notes（不下发明文 owner，改为下发 canEdit / isMine）
   if (req.method === "GET" && seg[0] === "notes" && seg.length === 1) {
     const list = await vault.listNotes({
       isProtected: (s) => auth.isProtected(s),
-      canEdit: (s, entry) => auth.canEditNote(s, entry, true, guestId),
+      canEdit: (s, entry) => auth.canEditNote(s, entry, true, guestId, permOpts),
       isMine: (_s, entry) => Boolean(entry?.owner && guestId && entry.owner === guestId),
     });
     reply(200, list);
@@ -67,13 +80,14 @@ export async function handleNoteRoutes(ctx) {
     const bodyLimit = auth.noAuth ? 512 * 1024 : 16 * 1024 * 1024;
     const body = JSON.parse(await readUtf8Body(req, bodyLimit));
     const slug = String(body.slug || "").trim();
-    if (!isValidSlug(slug)) {
-      reply(400, { error: "bad slug", message: "文章路径不合法" });
+    const slugCheck = validateSlug(slug, { kind: "doc" });
+    if (!slugCheck.valid) {
+      reply(400, invalidSlugReply(slugCheck));
       return true;
     }
 
     const outcome = await vault.withNamespaceLock({ dirs: [slug], slugs: [slug] }, async () => {
-      const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), false, guestId);
+      const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), false, guestId, permOpts);
       if (denied) return { denied };
 
       const createRes = await vault.createDoc(slug, {
@@ -84,8 +98,11 @@ export async function handleNoteRoutes(ctx) {
         return { conflict: createRes };
       }
 
-      if (auth.noAuth && guestId) {
-        await vault.setMetaEntry(slug, { owner: guestId });
+      if (auth.noAuth) {
+        const ownerValue = isAdmin ? auth.ADMIN_OWNER : guestId;
+        if (ownerValue) {
+          await vault.setMetaEntry(slug, { owner: ownerValue });
+        }
       }
       return { ok: true, doc: createRes.doc };
     });
@@ -125,8 +142,9 @@ export async function handleNoteRoutes(ctx) {
   // 读取单篇笔记 GET /api/notes/:slug
   if (req.method === "GET" && seg[0] === "notes" && seg.length >= 2) {
     const slug = slugOf(1);
-    if (!isValidSlug(slug)) {
-      reply(400, { error: "bad slug" });
+    const slugCheck = validateSlug(slug, { kind: "doc" });
+    if (!slugCheck.valid) {
+      reply(400, invalidSlugReply(slugCheck));
       return true;
     }
     const doc = await vault.readDoc(slug).catch(() => null);
@@ -145,7 +163,7 @@ export async function handleNoteRoutes(ctx) {
         updated: doc.updated,
         revision: doc.revision,
         docId: doc.docId,
-        canEdit: auth.canEditNote(slug, entry, true, guestId),
+        canEdit: auth.canEditNote(slug, entry, true, guestId, permOpts),
       },
       { etag: formatEtag(doc) },
     );
@@ -160,8 +178,9 @@ export async function handleNoteRoutes(ctx) {
     if (!enforceDemoRate(1)) return true;
 
     const slug = slugOf(1);
-    if (!isValidSlug(slug)) {
-      reply(400, { error: "bad slug" });
+    const slugCheck = validateSlug(slug, { kind: "doc" });
+    if (!slugCheck.valid) {
+      reply(400, invalidSlugReply(slugCheck));
       return true;
     }
 
@@ -243,7 +262,7 @@ export async function handleNoteRoutes(ctx) {
       force: wantForce,
       forceReason,
       checkPermission: (exists) =>
-        auth.checkMutationPermission(slug, vault.getMetaEntry(slug), exists, guestId),
+        auth.checkMutationPermission(slug, vault.getMetaEntry(slug), exists, guestId, permOpts),
     });
 
     if (writeRes.denied) {
@@ -310,8 +329,9 @@ export async function handleNoteRoutes(ctx) {
     const body = JSON.parse(await readUtf8Body(req));
     const slug = String(body.slug || "").trim();
     const pinned = Boolean(body.pinned);
-    if (!isValidSlug(slug)) {
-      reply(400, { error: "bad slug", message: "文章路径不合法" });
+    const slugCheck = validateSlug(slug, { kind: "doc" });
+    if (!slugCheck.valid) {
+      reply(400, invalidSlugReply(slugCheck));
       return true;
     }
 
@@ -319,7 +339,7 @@ export async function handleNoteRoutes(ctx) {
       if (!(await vault.docExists(slug))) {
         return { status: 404, payload: { error: "not found", message: "文章不存在" } };
       }
-      const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), true, guestId);
+      const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), true, guestId, permOpts);
       if (denied) {
         return { status: denied.status, payload: { error: denied.error, message: denied.message } };
       }
@@ -338,14 +358,19 @@ export async function handleNoteRoutes(ctx) {
   }
 
   // 开启/解除只读保护 POST /api/notes/protect
+  // 权限模型：
+  // - Demo 模式：只读保护属于管理员管理功能，开启与解除均必须通过管理员权限（Bearer Admin Token 或 body.token），
+  //   禁止普通访客自锁草稿或绕过 UI 变更保护状态；
+  // - 正式自托管模式：已登录管理员可直接开启保护，解除保护仍需核对管理 Token 防误操作。
   if (req.method === "POST" && seg[0] === "notes" && seg[1] === "protect" && seg.length === 2) {
     if (!ensureFreshClient() || !enforceDemoRate()) return true;
 
     const body = JSON.parse(await readUtf8Body(req));
     const slug = String(body.slug || "").trim();
     const wantProtected = Boolean(body.protected);
-    if (!isValidSlug(slug)) {
-      reply(400, { error: "bad slug", message: "文章路径不合法" });
+    const slugCheck = validateSlug(slug, { kind: "doc" });
+    if (!slugCheck.valid) {
+      reply(400, invalidSlugReply(slugCheck));
       return true;
     }
 
@@ -354,31 +379,50 @@ export async function handleNoteRoutes(ctx) {
         return { status: 404, payload: { error: "not found", message: "文章不存在" } };
       }
 
+      const isAdminHeader = await auth.hasAdminAccess(req);
+      const tokenValid = await auth.verifyAdminToken(body.token);
+
       if (wantProtected) {
-        const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), true, guestId);
-        if (denied && !(await auth.verifyAdminToken(body.token))) {
+        if (auth.noAuth && !isAdminHeader && !tokenValid) {
           return {
-            status: denied.status,
-            payload: { error: denied.error, message: denied.message },
+            status: 403,
+            payload: {
+              error: "admin_required",
+              message: "Demo 环境下仅管理员可开启只读保护，请提供有效管理密钥",
+            },
+          };
+        }
+        if (!auth.noAuth && !isAdminHeader && !tokenValid) {
+          return {
+            status: 403,
+            payload: {
+              error: "admin_required",
+              message: "仅管理员可变更只读保护状态",
+            },
           };
         }
         await auth.setProtected(slug, true);
-        if (vault.getMetaEntry(slug)?.owner) {
+        if (auth.noAuth) {
+          await vault.setMetaEntry(slug, { owner: auth.ADMIN_OWNER });
+        } else if (vault.getMetaEntry(slug)?.owner) {
           await vault.setMetaEntry(slug, { owner: "" });
         }
         console.log(`[protect] ${slug} protected=true`);
         return { status: 200, payload: { ok: true, slug, protected: true } };
       }
 
-      const tokenValid = await auth.verifyAdminToken(body.token);
-      if (!tokenValid) {
+      // 解除只读保护：正式版要求输入管理 Token 防误触，Demo 版允许 Bearer 管理员或管理 Token
+      if (!tokenValid && !(auth.noAuth && isAdminHeader)) {
         return {
           status: 403,
           payload: { error: "invalid_token", message: "管理密钥不正确，无法解除只读保护" },
         };
       }
       await auth.setProtected(slug, false);
-      if (vault.getMetaEntry(slug)?.owner) {
+      if (auth.noAuth) {
+        // Demo 解除保护后归属为管理员所有，避免任意匿名访客立即篡改
+        await vault.setMetaEntry(slug, { owner: auth.ADMIN_OWNER });
+      } else if (vault.getMetaEntry(slug)?.owner) {
         await vault.setMetaEntry(slug, { owner: "" });
       }
       console.log(`[protect] ${slug} protected=false`);
@@ -397,8 +441,10 @@ export async function handleNoteRoutes(ctx) {
     const from = String(body.from || "").trim();
     const to = String(body.to || "").trim();
     const nextTitle = typeof body.title === "string" ? body.title : undefined;
-    if (!isValidSlug(from) || !isValidSlug(to)) {
-      reply(400, { error: "bad slug", message: "路径不合法" });
+    const fromCheck = validateSlug(from, { kind: "doc" });
+    const toCheck = validateSlug(to, { kind: "doc" });
+    if (!fromCheck.valid || !toCheck.valid) {
+      reply(400, invalidSlugReply(!toCheck.valid ? toCheck : fromCheck, "路径不合法"));
       return true;
     }
 
@@ -413,11 +459,11 @@ export async function handleNoteRoutes(ctx) {
         };
       }
 
-      const deniedFrom = auth.checkMutationPermission(from, vault.getMetaEntry(from), true, guestId);
+      const deniedFrom = auth.checkMutationPermission(from, vault.getMetaEntry(from), true, guestId, permOpts);
       if (deniedFrom) {
         return { status: deniedFrom.status, payload: { error: deniedFrom.error, message: deniedFrom.message } };
       }
-      const deniedTo = auth.checkMutationPermission(to, vault.getMetaEntry(to), false, guestId);
+      const deniedTo = auth.checkMutationPermission(to, vault.getMetaEntry(to), false, guestId, permOpts);
       if (deniedTo) {
         return { status: deniedTo.status, payload: { error: deniedTo.error, message: deniedTo.message } };
       }
@@ -454,13 +500,14 @@ export async function handleNoteRoutes(ctx) {
     if (!ensureFreshClient() || !enforceDemoRate()) return true;
 
     const slug = slugOf(1);
-    if (!isValidSlug(slug)) {
-      reply(400, { error: "bad slug" });
+    const slugCheck = validateSlug(slug, { kind: "doc" });
+    if (!slugCheck.valid) {
+      reply(400, invalidSlugReply(slugCheck));
       return true;
     }
 
     const result = await vault.withSlugLock(slug, async () => {
-      const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), true, guestId);
+      const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), true, guestId, permOpts);
       if (denied) {
         return { status: denied.status, payload: { error: denied.error, message: denied.message } };
       }
@@ -480,8 +527,9 @@ export async function handleNoteRoutes(ctx) {
 
     const body = JSON.parse(await readUtf8Body(req));
     const slug = String(body.slug || "");
-    if (!isValidSlug(slug)) {
-      reply(400, { error: "bad slug" });
+    const slugCheck = validateSlug(slug, { kind: "doc" });
+    if (!slugCheck.valid) {
+      reply(400, invalidSlugReply(slugCheck));
       return true;
     }
 
@@ -489,7 +537,7 @@ export async function handleNoteRoutes(ctx) {
       const exists = await vault.docExists(slug);
       if (!exists) return { status: 404, payload: { error: "note not found" } };
 
-      const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), true, guestId);
+      const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), true, guestId, permOpts);
       if (denied) {
         return { status: denied.status, payload: { error: denied.error, message: denied.message } };
       }
@@ -511,13 +559,14 @@ export async function handleNoteRoutes(ctx) {
     if (!ensureFreshClient() || !enforceDemoRate()) return true;
 
     const slug = slugOf(1);
-    if (!isValidSlug(slug)) {
-      reply(400, { error: "bad slug" });
+    const slugCheck = validateSlug(slug, { kind: "doc" });
+    if (!slugCheck.valid) {
+      reply(400, invalidSlugReply(slugCheck));
       return true;
     }
 
     const result = await vault.withSlugLock(slug, async () => {
-      const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), true, guestId);
+      const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), true, guestId, permOpts);
       if (denied) {
         return { status: denied.status, payload: { error: denied.error, message: denied.message } };
       }
