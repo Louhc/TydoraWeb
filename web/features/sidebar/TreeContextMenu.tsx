@@ -17,7 +17,7 @@ interface TreeContextMenuProps {
   x: number;
   y: number;
   items: TreeContextMenuItem[];
-  onClose: () => void;
+  onClose: (reason?: "dismiss" | "action") => void;
 }
 
 /**
@@ -50,22 +50,65 @@ export default function TreeContextMenu({ x, y, items, onClose }: TreeContextMen
   };
 
   useEffect(() => {
+    const firstItem = menuRef.current?.querySelector<HTMLElement>(
+      '[role="menuitem"]:not([aria-disabled="true"])',
+    );
+    firstItem?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (menuRef.current?.contains(target) || subRef.current?.contains(target)) return;
-      onClose();
+      onClose("dismiss");
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        onClose("dismiss");
+        return;
+      }
+      if (
+        e.key === "ArrowDown" ||
+        e.key === "ArrowUp" ||
+        e.key === "Home" ||
+        e.key === "End"
+      ) {
+        const enabled = Array.from(
+          menuRef.current?.querySelectorAll<HTMLElement>(
+            ':scope > div > [role="menuitem"]:not([aria-disabled="true"])',
+          ) ?? [],
+        );
+        if (enabled.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const currentIdx = enabled.indexOf(document.activeElement as HTMLElement);
+        let nextIdx = 0;
+        if (e.key === "ArrowDown") nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % enabled.length;
+        else if (e.key === "ArrowUp") nextIdx = currentIdx <= 0 ? enabled.length - 1 : currentIdx - 1;
+        else if (e.key === "End") nextIdx = enabled.length - 1;
+        enabled[nextIdx]?.focus({ preventScroll: true });
+        return;
+      }
+      if (e.key === "Enter" || e.key === " ") {
+        const active = document.activeElement as HTMLElement | null;
+        if (active && (menuRef.current?.contains(active) || subRef.current?.contains(active))) {
+          e.preventDefault();
+          e.stopPropagation();
+          active.click();
+          return;
+        }
+      }
+      if (e.key === "Tab") {
+        e.preventDefault();
+        onClose("dismiss");
         return;
       }
       const isModifier = ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"].includes(e.key);
-      if (!isModifier) onClose();
+      if (!isModifier) onClose("dismiss");
     };
-    const onBlur = () => onClose();
+    const onBlur = () => onClose("dismiss");
     document.addEventListener("mousedown", onMouseDown, true);
     document.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("blur", onBlur);
@@ -153,6 +196,7 @@ export default function TreeContextMenu({ x, y, items, onClose }: TreeContextMen
             {item.separator && <div className="tree-context-menu-divider" />}
             <div
               role="menuitem"
+              tabIndex={item.disabled ? -1 : 0}
               aria-disabled={item.disabled || undefined}
               className={`tree-context-menu-item${item.danger ? " danger" : ""}${
                 item.disabled ? " disabled" : ""
@@ -162,7 +206,7 @@ export default function TreeContextMenu({ x, y, items, onClose }: TreeContextMen
                 if (item.disabled) return;
                 if (item.onClick) {
                   item.onClick();
-                  onClose();
+                  onClose("action");
                 }
               }}
               onMouseEnter={(e) => handleItemMouseEnter(e, i, hasChildren)}
@@ -200,6 +244,7 @@ export default function TreeContextMenu({ x, y, items, onClose }: TreeContextMen
                       {child.separator && <div className="tree-context-menu-divider" />}
                       <div
                         role="menuitem"
+                        tabIndex={child.disabled ? -1 : 0}
                         aria-disabled={child.disabled || undefined}
                         className={`tree-context-menu-item${child.danger ? " danger" : ""}${
                           child.disabled ? " disabled" : ""
@@ -208,7 +253,7 @@ export default function TreeContextMenu({ x, y, items, onClose }: TreeContextMen
                           e.stopPropagation();
                           if (child.disabled) return;
                           child.onClick?.();
-                          onClose();
+                          onClose("action");
                         }}
                       >
                         {child.icon && <span className="tree-context-menu-icon">{child.icon}</span>}

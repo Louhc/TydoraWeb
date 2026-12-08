@@ -34,6 +34,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { validateSlug } from "@shared/tydora-format";
 import { BLOG_FRONTEND_URL, IS_DEMO, isReadOnlyNote, type NoteSummary } from "../../api/notesApi";
 import { SIDE_MIN_W, type PullState } from "../../state/useSidebarLayout";
 import { formatRelativeTime } from "../../utils/markdownMeta";
@@ -222,13 +223,12 @@ function ancestorDirsOf(path: string): string[] {
   return out;
 }
 
-function validateTreeSegment(name: string): string | null {
+function validateTreeSegment(name: string, kind: "doc" | "folder"): string | null {
   const trimmed = name.trim();
   if (!trimmed) return "名称不能为空";
   if (trimmed.includes("/") || trimmed.includes("\\")) return "名称不能包含斜杠 / 或 \\";
-  if (trimmed.includes("..")) return "名称不能包含 ..";
-  if (/[\x00-\x1f]/.test(trimmed)) return "名称包含非法控制字符";
-  if (trimmed.length > 120) return "名称过长（上限 120 个字符）";
+  const check = validateSlug(trimmed, { kind });
+  if (!check.valid) return check.message || "名称不合法";
   return null;
 }
 
@@ -361,6 +361,7 @@ export default function Sidebar({
   const treeRef = useRef<HTMLDivElement>(null);
   const sortMenuRef = useRef<HTMLDivElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
+  const ctxTriggerRef = useRef<HTMLElement | null>(null);
   const renameCommittedRef = useRef(false);
   const lastClickedPathRef = useRef<string | null>(null);
   const lastClickRef = useRef<{ path: string; at: number }>({ path: "", at: 0 });
@@ -694,7 +695,8 @@ export default function Sidebar({
         return;
       }
 
-      const issue = validateTreeSegment(trimmed);
+      const kind = current.isDirectory ? "folder" : "doc";
+      const issue = validateTreeSegment(trimmed, kind);
       if (issue) {
         onToast(issue, "danger");
         requestAnimationFrame(() => treeRef.current?.focus({ preventScroll: true }));
@@ -703,6 +705,12 @@ export default function Sidebar({
 
       const parent = parentDirOf(current.path);
       const nextPath = parent ? `${parent}/${trimmed}` : trimmed;
+      const fullCheck = validateSlug(nextPath, { kind });
+      if (!fullCheck.valid) {
+        onToast(fullCheck.message || "路径不合法", "danger");
+        requestAnimationFrame(() => treeRef.current?.focus({ preventScroll: true }));
+        return;
+      }
 
       if (current.isDirectory) {
         const ok = await onRenameFolder(current.path, nextPath);
@@ -1334,18 +1342,24 @@ export default function Sidebar({
         disabled: readOnly,
         onClick: () => void onTogglePinNote(note.slug, !note.pinned),
       },
-      note.protected
-        ? {
-            label: "已只读保护（去设置解除）",
-            icon: <ShieldCheck className={MENU_ICON_CLS} />,
-            onClick: () => onOpenSettings("actions"),
-          }
-        : {
-            label: "开启只读保护",
-            icon: <Lock className={MENU_ICON_CLS} />,
-            disabled: readOnly,
-            onClick: () => void onEnableProtection(note.slug),
-          },
+      ...(note.protected
+        ? [
+            {
+              label: "已只读保护（去设置解除）",
+              icon: <ShieldCheck className={MENU_ICON_CLS} />,
+              onClick: () => onOpenSettings("actions"),
+            },
+          ]
+        : !IS_DEMO
+          ? [
+              {
+                label: "开启只读保护",
+                icon: <Lock className={MENU_ICON_CLS} />,
+                disabled: readOnly,
+                onClick: () => void onEnableProtection(note.slug),
+              },
+            ]
+          : []),
       {
         label: "复制路径",
         icon: <Link2 className={MENU_ICON_CLS} />,
@@ -1403,6 +1417,49 @@ export default function Sidebar({
     onEnableProtection,
     onOpenSettings,
   ]);
+
+  const openMoreMenuForNote = useCallback(
+    (triggerEl: HTMLElement, note: NoteSummary, name: string) => {
+      ctxTriggerRef.current = triggerEl;
+      if (!selectedPathsRef.current.has(note.slug)) {
+        setSelectedPaths(new Set([note.slug]));
+        lastClickedPathRef.current = note.slug;
+      }
+      const rect = triggerEl.getBoundingClientRect();
+      setCtxMenu({
+        kind: "note",
+        x: rect.right,
+        y: rect.bottom + 4,
+        note,
+        name,
+      });
+    },
+    [],
+  );
+
+  const handleCloseCtxMenu = useCallback((reason?: "dismiss" | "action") => {
+    setCtxMenu(null);
+    const trigger = ctxTriggerRef.current;
+    ctxTriggerRef.current = null;
+    if (!trigger || !trigger.isConnected) return;
+    if (reason === "dismiss") {
+      requestAnimationFrame(() => {
+        if (trigger.isConnected) trigger.focus({ preventScroll: true });
+      });
+      return;
+    }
+    // 执行菜单动作后，若焦点未转移到弹窗或重命名输入框，则安全归还至触发按钮
+    requestAnimationFrame(() => {
+      const active = document.activeElement as HTMLElement | null;
+      const movedToInteractive =
+        active &&
+        active !== document.body &&
+        Boolean(active.closest("[role='dialog'], input, textarea"));
+      if (!movedToInteractive && trigger.isConnected) {
+        trigger.focus({ preventScroll: true });
+      }
+    });
+  }, []);
 
   const dragPathSet = useMemo(
     () => new Set(dragGhost?.items.map((i) => i.path) ?? []),
@@ -1560,16 +1617,12 @@ export default function Sidebar({
       }
 
       return (
-        <button
+        <div
           key={node.path}
-          type="button"
           data-tree-path={note.slug}
           data-is-dir="0"
-          onClick={handleNoteClick}
-          onMouseDown={(e) => handleTreeNodeMouseDown(e, note.slug, displayLabel, false, readOnly)}
           onContextMenu={handleNoteContextMenu}
-          title={note.slug}
-          className={`tree-row w-full text-left pr-2.5 py-1.5 rounded-md flex items-center gap-2 transition-colors cursor-pointer ${
+          className={`tree-row w-full rounded-md flex items-center transition-colors ${
             isSelected && selectedPaths.size > 1
               ? "tree-row-selected text-[var(--text-primary)]"
               : isActive
@@ -1578,65 +1631,65 @@ export default function Sidebar({
                   ? "tree-row-selected text-[var(--text-primary)]"
                   : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           }${starred ? " starred" : ""}${dragPathSet.has(note.slug) ? " opacity-45" : ""}`}
-          style={{ paddingLeft: depth * 14 + 10 }}
         >
-          <span
-            className="w-1.5 h-1.5 rounded-full shrink-0"
-            style={{
-              backgroundColor: note.published
-                ? "var(--status-published)"
-                : "var(--status-draft)",
-            }}
-            title={note.published ? "已发布" : "草稿"}
-          />
-          {showFileIcons && <FileText className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />}
-          <span className="tree-name text-[13px] truncate flex-1">{displayLabel}</span>
-          {note.pinned && (
-            <span title="博客置顶" className="inline-flex shrink-0">
-              <Pin className="w-3 h-3 text-[var(--accent)] opacity-85" aria-hidden="true" />
-            </span>
-          )}
-          {starred && (
-            <Star
-              className="tree-star w-3 h-3 shrink-0"
-              style={{ fill: "currentColor", stroke: "none" }}
-              aria-hidden="true"
-            />
-          )}
-          {note.protected && (
-            <span title="只读保护（可在设置中输入 Token 解除）" className="inline-flex shrink-0">
-              <Lock className="w-3 h-3 text-[var(--text-tertiary)]" aria-hidden="true" />
-            </span>
-          )}
-          <span className="text-[10px] shrink-0 text-[var(--text-tertiary)] tabular-nums">
-            {formatRelativeTime(note.updated)}
-          </span>
-          {isMobile && (
+          <button
+            type="button"
+            onClick={handleNoteClick}
+            onMouseDown={(e) => handleTreeNodeMouseDown(e, note.slug, displayLabel, false, readOnly)}
+            title={note.slug}
+            aria-label={`打开文章：${displayLabel}`}
+            className={`flex-1 min-w-0 text-left ${isMobile ? "pr-1" : "pr-2.5"} py-1.5 rounded-md flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset`}
+            style={{ paddingLeft: depth * 14 + 10 }}
+          >
             <span
-              role="button"
-              tabIndex={0}
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{
+                backgroundColor: note.published
+                  ? "var(--status-published)"
+                  : "var(--status-draft)",
+              }}
+              title={note.published ? "已发布" : "草稿"}
+            />
+            {showFileIcons && <FileText className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />}
+            <span className="tree-name text-[13px] truncate flex-1">{displayLabel}</span>
+            {note.pinned && (
+              <span title="博客置顶" className="inline-flex shrink-0">
+                <Pin className="w-3 h-3 text-[var(--accent)] opacity-85" aria-hidden="true" />
+              </span>
+            )}
+            {starred && (
+              <Star
+                className="tree-star w-3 h-3 shrink-0"
+                style={{ fill: "currentColor", stroke: "none" }}
+                aria-hidden="true"
+              />
+            )}
+            {note.protected && (
+              <span title="只读保护（可在设置中输入 Token 解除）" className="inline-flex shrink-0">
+                <Lock className="w-3 h-3 text-[var(--text-tertiary)]" aria-hidden="true" />
+              </span>
+            )}
+            <span className="text-[10px] shrink-0 text-[var(--text-tertiary)] tabular-nums">
+              {formatRelativeTime(note.updated)}
+            </span>
+          </button>
+          {isMobile && (
+            <button
+              type="button"
+              data-mobile-note-more={note.slug}
               aria-label={`更多操作：${displayLabel}`}
+              aria-haspopup="menu"
+              aria-expanded={ctxMenu?.kind === "note" && ctxMenu.note.slug === note.slug}
               onClick={(e) => {
                 e.stopPropagation();
-                if (!selectedPaths.has(note.slug)) {
-                  setSelectedPaths(new Set([note.slug]));
-                  lastClickedPathRef.current = note.slug;
-                }
-                const rect = e.currentTarget.getBoundingClientRect();
-                setCtxMenu({
-                  kind: "note",
-                  x: rect.right,
-                  y: rect.bottom + 4,
-                  note,
-                  name: node.name,
-                });
+                openMoreMenuForNote(e.currentTarget, note, node.name);
               }}
-              className="p-1 -mr-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0 inline-flex items-center justify-center"
+              className="min-w-[36px] min-h-[36px] mr-0.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0 inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset"
             >
-              <MoreHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-            </span>
+              <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+            </button>
           )}
-        </button>
+        </div>
       );
     }
 
@@ -2139,37 +2192,13 @@ export default function Sidebar({
             const isActive = !creating && n.slug === activeSlug;
             const isSelected = selectedPaths.has(n.slug);
             const starred = starredPaths.has(normalizeTreeKey(n.slug));
+            const displayLabel = n.title || "未命名文章";
+            const leafName = n.slug.split("/").pop() || n.slug;
             return (
-              <button
+              <div
                 key={n.slug}
-                type="button"
                 data-tree-path={n.slug}
                 data-is-dir="0"
-                onClick={(e) => {
-                  if (suppressNextClickRef.current) return;
-                  if (e.shiftKey) {
-                    e.preventDefault();
-                    handleRangeSelect(n.slug);
-                    lastClickedPathRef.current = n.slug;
-                    onSelectNote(n.slug);
-                    return;
-                  }
-                  if (e.ctrlKey || e.metaKey) {
-                    e.preventDefault();
-                    setSelectedPaths((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(n.slug)) next.delete(n.slug);
-                      else next.add(n.slug);
-                      return next;
-                    });
-                    lastClickedPathRef.current = n.slug;
-                    onSelectNote(n.slug);
-                    return;
-                  }
-                  setSelectedPaths(new Set([n.slug]));
-                  lastClickedPathRef.current = n.slug;
-                  onSelectNote(n.slug);
-                }}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -2182,11 +2211,10 @@ export default function Sidebar({
                     x: e.clientX,
                     y: e.clientY,
                     note: n,
-                    name: n.slug.split("/").pop() || n.slug,
+                    name: leafName,
                   });
                 }}
-                title={n.slug}
-                className={`w-full text-left px-2.5 py-2 rounded-md transition-colors cursor-pointer ${
+                className={`tree-row w-full rounded-md flex items-center transition-colors ${
                   isSelected && selectedPaths.size > 1
                     ? "tree-row-selected text-[var(--text-primary)]"
                     : isActive
@@ -2196,42 +2224,90 @@ export default function Sidebar({
                         : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 }${starred ? " starred" : ""}`}
               >
-                <div className="flex items-center gap-2">
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{
-                      backgroundColor: n.published
-                        ? "var(--status-published)"
-                        : "var(--status-draft)",
-                    }}
-                  />
-                  <FileText className="w-3.5 h-3.5 shrink-0 opacity-50" />
-                  <span className="tree-name text-[13px] font-medium truncate flex-1">
-                    {n.title || "未命名文章"}
-                  </span>
-                  {n.pinned && (
-                    <span title="博客置顶" className="inline-flex shrink-0">
-                      <Pin className="w-3 h-3 text-[var(--accent)] opacity-85" aria-hidden="true" />
-                    </span>
-                  )}
-                  {starred && (
-                    <Star
-                      className="tree-star w-3 h-3 shrink-0"
-                      style={{ fill: "currentColor", stroke: "none" }}
-                      aria-hidden="true"
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    if (suppressNextClickRef.current) return;
+                    if (e.shiftKey) {
+                      e.preventDefault();
+                      handleRangeSelect(n.slug);
+                      lastClickedPathRef.current = n.slug;
+                      onSelectNote(n.slug);
+                      return;
+                    }
+                    if (e.ctrlKey || e.metaKey) {
+                      e.preventDefault();
+                      setSelectedPaths((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(n.slug)) next.delete(n.slug);
+                        else next.add(n.slug);
+                        return next;
+                      });
+                      lastClickedPathRef.current = n.slug;
+                      onSelectNote(n.slug);
+                      return;
+                    }
+                    setSelectedPaths(new Set([n.slug]));
+                    lastClickedPathRef.current = n.slug;
+                    onSelectNote(n.slug);
+                  }}
+                  title={n.slug}
+                  aria-label={`打开文章：${displayLabel}`}
+                  className={`flex-1 min-w-0 text-left pl-2.5 ${isMobile ? "pr-1" : "pr-2.5"} py-2 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: n.published
+                          ? "var(--status-published)"
+                          : "var(--status-draft)",
+                      }}
                     />
-                  )}
-                  {n.protected && (
-                    <span title="只读保护（可在设置中输入 Token 解除）" className="inline-flex shrink-0">
-                      <Lock className="w-3 h-3 text-[var(--text-tertiary)]" aria-hidden="true" />
+                    <FileText className="w-3.5 h-3.5 shrink-0 opacity-50" aria-hidden="true" />
+                    <span className="tree-name text-[13px] font-medium truncate flex-1">
+                      {displayLabel}
                     </span>
-                  )}
-                </div>
-                <div className="mt-1 pl-3.5 flex items-center justify-between text-[10px] text-[var(--text-tertiary)]">
-                  <span className="font-mono truncate max-w-[120px]">{n.slug}</span>
-                  <span className="shrink-0 tabular-nums">{formatRelativeTime(n.updated)}</span>
-                </div>
-              </button>
+                    {n.pinned && (
+                      <span title="博客置顶" className="inline-flex shrink-0">
+                        <Pin className="w-3 h-3 text-[var(--accent)] opacity-85" aria-hidden="true" />
+                      </span>
+                    )}
+                    {starred && (
+                      <Star
+                        className="tree-star w-3 h-3 shrink-0"
+                        style={{ fill: "currentColor", stroke: "none" }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    {n.protected && (
+                      <span title="只读保护（可在设置中输入 Token 解除）" className="inline-flex shrink-0">
+                        <Lock className="w-3 h-3 text-[var(--text-tertiary)]" aria-hidden="true" />
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 pl-3.5 flex items-center justify-between text-[10px] text-[var(--text-tertiary)]">
+                    <span className="font-mono truncate max-w-[120px]">{n.slug}</span>
+                    <span className="shrink-0 tabular-nums">{formatRelativeTime(n.updated)}</span>
+                  </div>
+                </button>
+                {isMobile && (
+                  <button
+                    type="button"
+                    data-mobile-note-more={n.slug}
+                    aria-label={`更多操作：${displayLabel}`}
+                    aria-haspopup="menu"
+                    aria-expanded={ctxMenu?.kind === "note" && ctxMenu.note.slug === n.slug}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openMoreMenuForNote(e.currentTarget, n, leafName);
+                    }}
+                    className="min-w-[36px] min-h-[36px] mr-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0 inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset"
+                  >
+                    <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
             );
           })
         )}
@@ -2279,7 +2355,7 @@ export default function Sidebar({
           x={ctxMenu.x}
           y={ctxMenu.y}
           items={contextMenuItems}
-          onClose={() => setCtxMenu(null)}
+          onClose={handleCloseCtxMenu}
         />
       )}
 

@@ -1334,33 +1334,47 @@ export default function SettingsModal({
                       </button>
                     }
                   />
-                  <SettingsRow
-                    title="只读保护当前文章"
-                    desc={
-                      currentNote?.protected
-                        ? "已开启只读保护：禁止编辑、移动、删除或修改发布状态；需在下方输入管理 Token 解除"
-                        : "开启后文章将被锁定为只读，防止误编辑或被访客篡改，仅可在此设置页输入 Token 解除"
-                    }
-                    control={
-                      currentNote?.protected ? (
-                        <span className="px-2.5 py-1 rounded-lg bg-t-accent/14 text-[var(--accent)] text-[11px] font-medium inline-flex items-center gap-1">
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          <span>已保护</span>
+                  {(!IS_DEMO || currentNote?.protected) && (
+                    <SettingsRow
+                      title="只读保护当前文章"
+                      desc={
+                        currentNote?.protected
+                          ? "已开启只读保护：禁止编辑、移动、删除或修改发布状态；需在下方输入管理 Token 解除"
+                          : "开启后文章将被锁定为只读，防止误编辑或被访客篡改，仅可在此设置页输入 Token 解除"
+                      }
+                      control={
+                        currentNote?.protected ? (
+                          <span className="px-2.5 py-1 rounded-lg bg-t-accent/14 text-[var(--accent)] text-[11px] font-medium inline-flex items-center gap-1">
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>已保护</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            data-enable-protect="1"
+                            disabled={!hasActiveNote || readOnly}
+                            onClick={() => hasActiveNote && void onEnableProtection(activeSlug)}
+                            className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-accent/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                          >
+                            <Lock className="w-3.5 h-3.5 text-[var(--accent)]" />
+                            <span>开启保护</span>
+                          </button>
+                        )
+                      }
+                    />
+                  )}
+                  {IS_DEMO && !currentNote?.protected && (
+                    <SettingsRow
+                      title="只读保护（仅管理员）"
+                      desc="公开演示环境下普通访客不可开启只读保护，以免草稿被锁定；管理员可通过管理密钥控制保护状态"
+                      control={
+                        <span className="px-2.5 py-1 rounded-lg bg-[var(--bg-secondary)] border border-t-border/50 text-[11px] text-[var(--text-tertiary)] inline-flex items-center gap-1">
+                          <Lock className="w-3 h-3" />
+                          <span>管理员功能</span>
                         </span>
-                      ) : (
-                        <button
-                          type="button"
-                          data-enable-protect="1"
-                          disabled={!hasActiveNote || readOnly}
-                          onClick={() => hasActiveNote && void onEnableProtection(activeSlug)}
-                          className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-accent/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                        >
-                          <Lock className="w-3.5 h-3.5 text-[var(--accent)]" />
-                          <span>开启保护</span>
-                        </button>
-                      )
-                    }
-                  />
+                      }
+                    />
+                  )}
                 </SettingsCard>
 
                 <SettingsCard title="解除只读保护（需输入管理 Token）">
