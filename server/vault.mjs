@@ -269,6 +269,62 @@ function isPlainMetaEqual(actualEntry, expectedEntry) {
   return true;
 }
 
+const META_FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
+const META_ALLOWED_KEYS = new Set(["owner", "published", "publishedAt", "pinned", "pinnedAt"]);
+
+function hasDuplicateJsonObjectKeys(text) {
+  const stack = [];
+  let inString = false;
+  let escaped = false;
+  let stringStart = -1;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') {
+        inString = false;
+        let j = i + 1;
+        while (/\\s/.test(text[j] || "")) j++;
+        if (text[j] === ":" && stack.length) {
+          const key = JSON.parse(text.slice(stringStart, i + 1));
+          if (stack[stack.length - 1].has(key)) return true;
+          stack[stack.length - 1].add(key);
+        }
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      stringStart = i;
+    } else if (ch === "{") stack.push(new Set());
+    else if (ch === "}") stack.pop();
+  }
+  return false;
+}
+
+function validateMetaValue(value) {
+  if (value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) {
+    return "metadata must be null or a plain object";
+  }
+  for (const key of Object.keys(value)) {
+    if (META_FORBIDDEN_KEYS.has(key) || !META_ALLOWED_KEYS.has(key)) {
+      return `metadata contains unsupported key ${key}`;
+    }
+    const field = value[key];
+    if (key === "owner" && typeof field !== "string") return "metadata.owner must be a string";
+    if ((key === "published" || key === "pinned") && typeof field !== "boolean") {
+      return `metadata.${key} must be a boolean`;
+    }
+    if ((key === "publishedAt" || key === "pinnedAt") &&
+        !(typeof field === "number" && Number.isSafeInteger(field) && field >= 0)) {
+      return `metadata.${key} must be a non-negative safe integer`;
+    }
+  }
+  return null;
+}
+
 export async function createVaultStore({
   rootDir,
   staticDir,
@@ -660,6 +716,41 @@ export async function createVaultStore({
 
   function folderPathOf(dirPath) {
     return path.join(vaultDir, dirPath);
+  }
+
+  function renameOwnerMarkerPath(dirPath, txId) {
+    return path.join(folderPathOf(dirPath), `.tydora-rename-${txId}.owner`);
+  }
+
+  async function writeRenameOwnerMarkers(txId, dirs) {
+    for (const dir of dirs) {
+      const marker = renameOwnerMarkerPath(dir, txId);
+      await fsOps.writeFile(marker, txId, "utf8");
+      await syncDir(path.dirname(marker));
+    }
+  }
+
+  async function removeOwnedRenameDir(dir, txId) {
+    if (!(await folderExists(dir))) return false;
+    const marker = renameOwnerMarkerPath(dir, txId);
+    const markerRead = await readFileStrict(marker);
+    if (!markerRead.exists || markerRead.content !== txId) {
+      const err = new Error(`rename directory ownership marker missing or invalid: ${dir}`);
+      err.code = "RENAME_DIR_OWNERSHIP_UNPROVEN";
+      throw err;
+    }
+    await fsOps.unlink(marker);
+    await syncDir(path.dirname(marker));
+    try {
+      await fsOps.rmdir(folderPathOf(dir));
+    } catch (err) {
+      // 目录非空或删除失败时恢复 marker，避免后续重试失去所有权证据。
+      await fsOps.writeFile(marker, txId, "utf8");
+      await syncDir(path.dirname(marker));
+      throw err;
+    }
+    await syncDir(path.dirname(folderPathOf(dir)));
+    return true;
   }
 
   function historyDirOf(slug) {
@@ -1256,6 +1347,7 @@ export async function createVaultStore({
                 syncedCreatedParents.add(parentDir);
               }
             }
+            await writeRenameOwnerMarkers(txId, [...createdTargetDirs, ...sourceSubDirs]);
             await persistJournal("in_progress");
             await invokeHook("folderRenameAfterMkdir", { txId, fromDir, toDir, createdTargetDirs });
 
@@ -1328,8 +1420,7 @@ export async function createVaultStore({
               const fullSrc = folderPathOf(srcDir);
               let removed = false;
               try {
-                await fsOps.rmdir(fullSrc);
-                removed = true;
+                removed = await removeOwnedRenameDir(srcDir, txId);
               } catch (rmErr) {
                 if (rmErr?.code !== "ENOENT" && rmErr?.code !== "ENOTEMPTY") {
                   throw rmErr;
@@ -1444,10 +1535,9 @@ export async function createVaultStore({
             const sortedCreated = [...createdTargetDirs].sort((a, b) => b.length - a.length);
             const syncedCleanupParents = new Set();
             for (const d of sortedCreated) {
-              const fullDir = folderPathOf(d);
               try {
-                await fsOps.rmdir(fullDir);
-                const parentDir = path.dirname(fullDir);
+                await removeOwnedRenameDir(d, txId);
+                const parentDir = path.dirname(folderPathOf(d));
                 if (!syncedCleanupParents.has(parentDir)) {
                   await syncDir(parentDir);
                   syncedCleanupParents.add(parentDir);
@@ -1597,6 +1687,30 @@ export async function createVaultStore({
         return "entries from/to sets overlap";
       }
     }
+
+    // metaBackup/metaTarget 只能覆盖本事务 entries 的 from/to 完整集合。
+    // Journal 未经认证，不能让它借由额外键修改事务外文章。
+    const allowedMetaKeys = new Set([...seenFrom, ...seenTo]);
+    for (const [name, table] of [["metaBackup", data.metaBackup], ["metaTarget", data.metaTarget]]) {
+      const keys = Object.keys(table);
+      if (keys.some((key) => META_FORBIDDEN_KEYS.has(key) || !isValidSlug(key))) {
+        return `${name} contains an invalid or dangerous key`;
+      }
+      if (keys.length !== allowedMetaKeys.size || keys.some((key) => !allowedMetaKeys.has(key))) {
+        return `${name} keys do not exactly match entries`;
+      }
+      for (const key of keys) {
+        const valueErr = validateMetaValue(table[key]);
+        if (valueErr) return `${name}[${key}] ${valueErr}`;
+      }
+    }
+    for (const from of seenFrom) {
+      if (data.metaTarget[from] !== null) return `metaTarget[${from}] must be null`;
+      const to = data.entries.find((entry) => entry.from === from).to;
+      if (!isPlainMetaEqual(data.metaTarget[to], data.metaBackup[from])) {
+        return `metaTarget[${to}] does not match metaBackup[${from}]`;
+      }
+    }
     return null;
   }
 
@@ -1629,12 +1743,19 @@ export async function createVaultStore({
 
     const files = rawFiles.filter((f) => f.endsWith(".json")).sort();
 
-    // 若 meta.json 本身损坏/不可读，绝不允许任何事务回滚或前滚覆盖 meta.json
-    if (!metaState.ok) {
+    // Journal 只备份本次重命名的键。全库 meta 缺失时，即使这些键全为 null，
+    // 也不能推断其他文档没有元数据；在处理第一份 Journal 前统一隔离。
+    if (!metaState.ok || !metaState.existed) {
+      if (!metaState.existed && files.length > 0) {
+        markQuarantined({
+          journalPath: journalDir,
+          reason: "meta.json is missing while pending journals exist; a complete metadata backup is unavailable",
+        });
+      }
       for (const fileName of files) {
         markQuarantined({
           journalPath: path.join(journalDir, fileName),
-          reason: `pending journal blocked because meta.json is untrusted: ${metaState.error}`,
+          reason: `pending journal blocked because meta.json is ${metaState.existed ? `untrusted: ${metaState.error}` : "missing; a complete metadata backup is unavailable"}`,
         });
       }
       return;
@@ -1648,6 +1769,9 @@ export async function createVaultStore({
         const jRead = await readFileStrict(journalPath);
         if (!jRead.exists) continue;
         rawText = jRead.content;
+        if (hasDuplicateJsonObjectKeys(rawText)) {
+          throw new Error("duplicate JSON object key");
+        }
         journal = JSON.parse(rawText);
       } catch (parseErr) {
         markQuarantined({
@@ -1836,18 +1960,16 @@ export async function createVaultStore({
           // 仅 rmdir 空源目录并同步父目录，绝不误删不相关文件
           const syncedSrcParents = new Set();
           for (const srcDir of sourceSubDirs) {
-            const fullSrc = folderPathOf(srcDir);
             let removed = false;
             try {
-              await fsOps.rmdir(fullSrc);
-              removed = true;
+              removed = await removeOwnedRenameDir(srcDir, journal.txId);
             } catch (rmErr) {
               if (rmErr?.code !== "ENOENT" && rmErr?.code !== "ENOTEMPTY") {
                 throw rmErr;
               }
             }
             if (removed) {
-              const parentDir = path.dirname(fullSrc);
+              const parentDir = path.dirname(folderPathOf(srcDir));
               if (!syncedSrcParents.has(parentDir)) {
                 await syncDir(parentDir);
                 syncedSrcParents.add(parentDir);
@@ -1971,18 +2093,16 @@ export async function createVaultStore({
         const sortedCreated = [...journal.createdTargetDirs].sort((a, b) => b.length - a.length);
         const syncedCleanupParents = new Set();
         for (const d of sortedCreated) {
-          const fullDir = folderPathOf(d);
           let removed = false;
           try {
-            await fsOps.rmdir(fullDir);
-            removed = true;
+            removed = await removeOwnedRenameDir(d, journal.txId);
           } catch (rmErr) {
             if (rmErr?.code !== "ENOENT" && rmErr?.code !== "ENOTEMPTY") {
               throw rmErr;
             }
           }
           if (removed) {
-            const parentDir = path.dirname(fullDir);
+            const parentDir = path.dirname(folderPathOf(d));
             if (!syncedCleanupParents.has(parentDir)) {
               await syncDir(parentDir);
               syncedCleanupParents.add(parentDir);

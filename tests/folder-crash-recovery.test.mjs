@@ -337,7 +337,8 @@ test("Crash Recovery F: corrupted journal JSON and missing/corrupted recovery sn
       });
       try {
         const report = server._services.vault.getRecoveryReport();
-        assert.equal(report.quarantined.length, 1);
+        // 缺失 meta.json 且存在遗留 Journal 时，先记录全局隔离，再保留逐个 Journal 隔离记录。
+        assert.equal(report.quarantined.length, 2);
         assert.equal(report.globalQuarantine, true);
         // 损坏 journal 必须保留供人工恢复
         assert.equal((await listJournalFiles(env)).includes("rename-corrupt.json"), true);
