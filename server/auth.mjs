@@ -46,9 +46,126 @@ function parseCookies(req) {
   return map;
 }
 
-function isHttpsRequest(req) {
-  const proto = String(req.headers?.["x-forwarded-proto"] || "").split(",")[0].trim().toLowerCase();
-  return proto === "https" || Boolean(req.socket?.encrypted);
+function normalizeIp(raw) {
+  let ip = String(raw || "").trim();
+  if (!ip) return "";
+  if (ip.startsWith("[") && ip.endsWith("]")) {
+    ip = ip.slice(1, -1);
+  }
+  if (ip.toLowerCase().startsWith("::ffff:")) {
+    ip = ip.slice(7);
+  }
+  return ip.toLowerCase();
+}
+
+function parseTrustedProxies(explicit) {
+  if (Array.isArray(explicit)) {
+    return new Set(explicit.map(normalizeIp).filter(Boolean));
+  }
+  if (typeof explicit === "string") {
+    return new Set(
+      explicit
+        .split(",")
+        .map(normalizeIp)
+        .filter(Boolean),
+    );
+  }
+  const envVal = process.env.BLOG_TRUSTED_PROXIES;
+  if (typeof envVal === "string") {
+    return new Set(
+      envVal
+        .split(",")
+        .map(normalizeIp)
+        .filter(Boolean),
+    );
+  }
+  // 默认仅信任本机回环反向代理（Caddy / Nginx）
+  return new Set(["127.0.0.1", "::1"]);
+}
+
+function isValidHeaderIp(candidate) {
+  if (!candidate || candidate.length > 64) return false;
+  if (/[\s,;]/.test(candidate)) return false;
+  return /^[0-9a-f:.]+$/i.test(candidate);
+}
+
+/**
+ * 固定窗口有界内存限流桶：
+ * - 每 key O(1) 内存（仅存 windowStart 与 count）；
+ * - 插入前仅按预算扫描最多 64 条最旧桶进行惰性回收，杜绝 O(N) 全表扫描；
+ * - 触达 maxBuckets 硬上限时采用安全降级（拒绝新桶而非无界增长或放行）。
+ */
+function createBoundedBucketStore({ windowMs, maxBuckets }) {
+  const buckets = new Map();
+  const SWEEP_BUDGET = 64;
+
+  function sweepExpired(now, budget = SWEEP_BUDGET) {
+    let checked = 0;
+    for (const [key, entry] of buckets) {
+      if (checked++ >= budget) break;
+      if (now - entry.windowStart >= windowMs) {
+        buckets.delete(key);
+      }
+    }
+  }
+
+  function inspect(key, cost, limit, now) {
+    if (!Number.isFinite(limit) || limit <= 0) {
+      return { allowed: true, retryAfter: 0 };
+    }
+    const existing = buckets.get(key);
+    if (existing) {
+      const expired = now - existing.windowStart >= windowMs;
+      const currentCount = expired ? 0 : existing.count;
+      const windowStart = expired ? now : existing.windowStart;
+      if (currentCount + cost > limit) {
+        const retryAfter = Math.max(1, Math.ceil((windowStart + windowMs - now) / 1000));
+        return { allowed: false, retryAfter };
+      }
+      return { allowed: true, retryAfter: 0 };
+    }
+
+    if (buckets.size >= maxBuckets) {
+      sweepExpired(now, SWEEP_BUDGET);
+      if (buckets.size >= maxBuckets) {
+        return {
+          allowed: false,
+          retryAfter: Math.max(1, Math.ceil(windowMs / 1000)),
+          degraded: true,
+        };
+      }
+    }
+
+    if (cost > limit) {
+      return { allowed: false, retryAfter: Math.max(1, Math.ceil(windowMs / 1000)) };
+    }
+    return { allowed: true, retryAfter: 0 };
+  }
+
+  function commit(key, cost, now) {
+    const existing = buckets.get(key);
+    if (existing) {
+      const expired = now - existing.windowStart >= windowMs;
+      const next = expired
+        ? { windowStart: now, count: cost }
+        : { windowStart: existing.windowStart, count: existing.count + cost };
+      // 刷新至队尾，保持最旧访问在前以便有界清理
+      buckets.delete(key);
+      buckets.set(key, next);
+      return;
+    }
+    if (buckets.size >= maxBuckets) {
+      sweepExpired(now, SWEEP_BUDGET);
+      if (buckets.size >= maxBuckets) return;
+    }
+    buckets.set(key, { windowStart: now, count: cost });
+  }
+
+  return {
+    inspect,
+    commit,
+    size: () => buckets.size,
+  };
 }
 
 function formatCookie(name, value, { cookiePath = "/api", sameSite = "Strict", maxAge = COOKIE_MAX_AGE, secure = false }) {
@@ -85,11 +202,61 @@ export async function createAuthService({
   noAuth = false,
   adminTokenFile = "",
   basePath = "",
+  trustedProxies,
+  rateLimit = {},
+  nowFn = () => Date.now(),
 }) {
   const tokenFile = path.join(rootDir, "token");
   const protectedFile = path.join(rootDir, "protected.json");
   const normalizedBase = String(basePath || "").replace(/\/+$/, "");
   const apiCookiePath = `${normalizedBase}/api`;
+  const trustedProxySet = parseTrustedProxies(trustedProxies);
+
+  function isTrustedProxy(req) {
+    const remote = normalizeIp(req.socket?.remoteAddress);
+    return Boolean(remote && trustedProxySet.has(remote));
+  }
+
+  function isHttpsRequest(req) {
+    if (Boolean(req.socket?.encrypted)) return true;
+    if (!isTrustedProxy(req)) return false;
+    const proto = String(req.headers?.["x-forwarded-proto"] || "")
+      .split(",")[0]
+      .trim()
+      .toLowerCase();
+    return proto === "https";
+  }
+
+  function resolveClientIp(req) {
+    const remote = normalizeIp(req.socket?.remoteAddress);
+    if (remote && trustedProxySet.has(remote)) {
+      const realIp = normalizeIp(req.headers?.["x-real-ip"]);
+      if (isValidHeaderIp(realIp)) {
+        return realIp;
+      }
+      const xff = String(req.headers?.["x-forwarded-for"] || "");
+      if (xff) {
+        const parts = xff
+          .split(",")
+          .map(normalizeIp)
+          .filter(isValidHeaderIp);
+        // 从右向左寻找首个非可信代理 IP，防止客户端伪造前置 XFF 项
+        for (let i = parts.length - 1; i >= 0; i--) {
+          if (!trustedProxySet.has(parts[i])) {
+            return parts[i];
+          }
+        }
+        if (parts.length > 0) return parts[0];
+      }
+    }
+    return remote || "unknown";
+  }
+
+  function redactGuestId(guestId) {
+    const str = String(guestId || "").trim();
+    if (!str) return "none";
+    return str.length <= 8 ? `${str.slice(0, 4)}***` : `${str.slice(0, 8)}...`;
+  }
 
   let token = "";
   try {
@@ -225,12 +392,12 @@ export async function createAuthService({
    * - Demo 版校验 `HttpOnly` 签名 Cookie `tydora_demo_guest`，缺失或伪造时自动签发新 ID。
    */
   function resolveGuest(req) {
-    if (!noAuth) return { guestId: "", setCookie: null };
+    if (!noAuth) return { guestId: "", setCookie: null, isNew: false };
     const cookies = parseCookies(req);
     const raw = cookies.get(GUEST_COOKIE);
     const verified = raw ? verifySigned(raw) : null;
     if (verified && /^[a-zA-Z0-9_-]{8,64}$/.test(verified)) {
-      return { guestId: verified, setCookie: null };
+      return { guestId: verified, setCookie: null, isNew: false };
     }
     const freshId = crypto.randomUUID();
     const setCookie = formatCookie(GUEST_COOKIE, signPayload(freshId), {
@@ -239,7 +406,7 @@ export async function createAuthService({
       maxAge: COOKIE_MAX_AGE,
       secure: isHttpsRequest(req),
     });
-    return { guestId: freshId, setCookie };
+    return { guestId: freshId, setCookie, isNew: true };
   }
 
   function isProtected(slug) {
@@ -285,37 +452,127 @@ export async function createAuthService({
     return null;
   }
 
-  // Demo 写接口轻量滑动窗口限流（防止匿名刷写/磁盘滥用）
-  const rateBuckets = new Map();
-  const RATE_WINDOW_MS = 60_000;
-  const RATE_MAX_WRITES = Number(process.env.BLOG_RATE_LIMIT ?? 120);
+  // Demo 三层有界限流（全局保护 + IP 级独立桶 + 已签名访客级独立桶）
+  const RATE_WINDOW_MS = Math.max(
+    1000,
+    Number(rateLimit.windowMs ?? process.env.BLOG_RATE_WINDOW_MS ?? 60_000),
+  );
+  const LEGACY_RATE_ENV =
+    process.env.BLOG_RATE_LIMIT !== undefined ? Number(process.env.BLOG_RATE_LIMIT) : undefined;
+  const IP_MAX_WRITES = Number(
+    rateLimit.ipMaxWrites ?? process.env.BLOG_RATE_LIMIT_IP ?? LEGACY_RATE_ENV ?? 180,
+  );
+  const GUEST_MAX_WRITES = Number(
+    rateLimit.guestMaxWrites ?? process.env.BLOG_RATE_LIMIT_GUEST ?? LEGACY_RATE_ENV ?? 90,
+  );
+  const GLOBAL_MAX_WRITES = Number(
+    rateLimit.globalMaxWrites ?? process.env.BLOG_RATE_LIMIT_GLOBAL ?? 1200,
+  );
+  const MAX_BUCKETS = Math.max(
+    1,
+    Math.floor(Number(rateLimit.maxBuckets ?? process.env.BLOG_RATE_MAX_BUCKETS ?? 2000)),
+  );
 
-  function checkDemoRateLimit(req, guestId) {
-    if (!noAuth || !Number.isFinite(RATE_MAX_WRITES) || RATE_MAX_WRITES <= 0) return null;
-    const ip = String(req.headers?.["x-real-ip"] || req.socket?.remoteAddress || "anon").trim();
-    const key = `${ip}:${guestId || "anon"}`;
-    const now = Date.now();
-    const bucket = rateBuckets.get(key) || [];
-    const recent = bucket.filter((ts) => now - ts < RATE_WINDOW_MS);
-    if (recent.length >= RATE_MAX_WRITES) {
-      rateBuckets.set(key, recent);
+  const ipBuckets = createBoundedBucketStore({ windowMs: RATE_WINDOW_MS, maxBuckets: MAX_BUCKETS });
+  const guestBuckets = createBoundedBucketStore({ windowMs: RATE_WINDOW_MS, maxBuckets: MAX_BUCKETS });
+  const globalBucket = { windowStart: 0, count: 0 };
+
+  function inspectGlobal(cost, now) {
+    if (!Number.isFinite(GLOBAL_MAX_WRITES) || GLOBAL_MAX_WRITES <= 0) {
+      return { allowed: true, retryAfter: 0 };
+    }
+    const expired = globalBucket.windowStart === 0 || now - globalBucket.windowStart >= RATE_WINDOW_MS;
+    const count = expired ? 0 : globalBucket.count;
+    const start = expired ? now : globalBucket.windowStart;
+    if (count + cost > GLOBAL_MAX_WRITES) {
+      const retryAfter = Math.max(1, Math.ceil((start + RATE_WINDOW_MS - now) / 1000));
+      return { allowed: false, retryAfter };
+    }
+    return { allowed: true, retryAfter: 0 };
+  }
+
+  function commitGlobal(cost, now) {
+    if (!Number.isFinite(GLOBAL_MAX_WRITES) || GLOBAL_MAX_WRITES <= 0) return;
+    if (globalBucket.windowStart === 0 || now - globalBucket.windowStart >= RATE_WINDOW_MS) {
+      globalBucket.windowStart = now;
+      globalBucket.count = cost;
+    } else {
+      globalBucket.count += cost;
+    }
+  }
+
+  function checkDemoRateLimit(req, guestOrId, options = {}) {
+    if (!noAuth) return null;
+    const cost = Math.max(1, Math.floor(Number(options.cost ?? 1) || 1));
+    const now = nowFn();
+
+    const guestId =
+      typeof guestOrId === "string"
+        ? guestOrId
+        : typeof guestOrId?.guestId === "string"
+          ? guestOrId.guestId
+          : "";
+    const isNewGuest = typeof guestOrId === "object" && guestOrId ? Boolean(guestOrId.isNew) : false;
+
+    // 1. 全局保护阈值
+    const globalCheck = inspectGlobal(cost, now);
+    if (!globalCheck.allowed) {
       return {
         status: 429,
         error: "rate_limited",
+        scope: "global",
+        retryAfter: globalCheck.retryAfter,
+        message: "Demo 环境当前写入流量较高，请稍后再试。",
+      };
+    }
+
+    // 2. IP 级限流（完全独立于 guestId / Cookie，防无 Cookie 或伪造 Cookie 绕过）
+    const clientIp = resolveClientIp(req);
+    const ipCheck = ipBuckets.inspect(clientIp, cost, IP_MAX_WRITES, now);
+    if (!ipCheck.allowed) {
+      return {
+        status: 429,
+        error: "rate_limited",
+        scope: "ip",
+        retryAfter: ipCheck.retryAfter,
         message: "Demo 环境写入过于频繁，请稍后再试。",
       };
     }
-    recent.push(now);
-    rateBuckets.set(key, recent);
-    // 定期惰性清理旧键，防止内存增长
-    if (rateBuckets.size > 2000) {
-      for (const [k, list] of rateBuckets) {
-        if (!list.length || now - list[list.length - 1] >= RATE_WINDOW_MS) {
-          rateBuckets.delete(k);
-        }
+
+    // 3. 访客级限流（仅对已校验签名的存量访客 Cookie 建桶，防止无 Cookie 泛洪污染 guest Map）
+    const shouldTrackGuest = Boolean(guestId && !isNewGuest);
+    if (shouldTrackGuest) {
+      const guestCheck = guestBuckets.inspect(guestId, cost, GUEST_MAX_WRITES, now);
+      if (!guestCheck.allowed) {
+        return {
+          status: 429,
+          error: "rate_limited",
+          scope: "guest",
+          retryAfter: guestCheck.retryAfter,
+          message: "Demo 环境写入过于频繁，请稍后再试。",
+        };
       }
     }
+
+    // 全部检查通过后再统一扣减额度（避免单访客超限误伤同 NAT 下共享 IP 的其他正常用户）
+    commitGlobal(cost, now);
+    ipBuckets.commit(clientIp, cost, now);
+    if (shouldTrackGuest) {
+      guestBuckets.commit(guestId, cost, now);
+    }
     return null;
+  }
+
+  function getRateLimitStats() {
+    return {
+      ipBucketCount: ipBuckets.size(),
+      guestBucketCount: guestBuckets.size(),
+      maxBuckets: MAX_BUCKETS,
+      windowMs: RATE_WINDOW_MS,
+      ipMaxWrites: IP_MAX_WRITES,
+      guestMaxWrites: GUEST_MAX_WRITES,
+      globalMaxWrites: GLOBAL_MAX_WRITES,
+    };
   }
 
   return {
@@ -334,5 +591,10 @@ export async function createAuthService({
     canEditNote,
     checkMutationPermission,
     checkDemoRateLimit,
+    getRateLimitStats,
+    resolveClientIp,
+    isHttpsRequest,
+    isTrustedProxy,
+    redactGuestId,
   };
 }

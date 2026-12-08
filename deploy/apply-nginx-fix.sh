@@ -38,4 +38,14 @@ done
 
 echo "== 5. 断言静态页包含 Content-Security-Policy 头"
 curl -sI "http://127.0.0.1:3081/demo/" | grep -i "content-security-policy"
+
+echo "== 6. 断言 3081 仅绑定回环接口（禁止 0.0.0.0:3081 / [::]:3081）"
+if command -v ss >/dev/null 2>&1; then
+  LISTEN_3081=$(ss -tlnH 'sport = :3081' || true)
+  echo "$LISTEN_3081"
+  if printf '%s\n' "$LISTEN_3081" | grep -Eq '(\*:3081|0\.0\.0\.0:3081|\[::\]:3081)'; then
+    echo "ERROR: port 3081 is still exposed on wildcard interface!" >&2
+    exit 1
+  fi
+fi
 echo "NGINX FIX VERIFIED"

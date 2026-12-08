@@ -36,16 +36,18 @@ test("Demo mode: per-slug mutex prevents concurrent expectedUpdated overwrite, e
     const port = server.address().port;
     const base = `http://127.0.0.1:${port}/demo`;
 
-    // 1. Guest A 创建文章并获得服务端签名的 HttpOnly Cookie
-    const createRes = await fetch(`${base}/api/notes/race-doc`, {
-      method: "PUT",
+    // 1. Guest A 通过 POST /api/notes 创建文章并获得服务端签名的 HttpOnly Cookie + revision/docId
+    const createRes = await fetch(`${base}/api/notes`, {
+      method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "并发测试", md: "初始内容" }),
+      body: JSON.stringify({ slug: "race-doc", title: "并发测试", md: "初始内容" }),
     });
-    assert.equal(createRes.status, 200);
+    assert.equal(createRes.status, 201);
     const created = await createRes.json();
     assert.equal(created.ok, true);
     assert.equal(typeof created.updated, "number");
+    assert.equal(created.revision, 1);
+    assert.ok(typeof created.docId === "string" && created.docId.length > 0);
 
     const rawSetCookies = createRes.headers.getSetCookie();
     assert.ok(
@@ -54,17 +56,27 @@ test("Demo mode: per-slug mutex prevents concurrent expectedUpdated overwrite, e
     );
     const cookieA = extractCookieHeader(createRes);
 
-    // 2. 并发回归测试：两个并发 PUT 携带相同的 expectedUpdated，必须严格 1 成功 1 冲突（409）
+    // 2. 并发回归测试：两个并发 PUT 携带相同的 expectedRevision，必须严格 1 成功 1 冲突（409）
     const [r1, r2] = await Promise.all([
       fetch(`${base}/api/notes/race-doc`, {
         method: "PUT",
         headers: { "content-type": "application/json", cookie: cookieA },
-        body: JSON.stringify({ title: "并发测试", md: "版本 A", expectedUpdated: created.updated }),
+        body: JSON.stringify({
+          title: "并发测试",
+          md: "版本 A",
+          expectedRevision: created.revision,
+          expectedDocId: created.docId,
+        }),
       }),
       fetch(`${base}/api/notes/race-doc`, {
         method: "PUT",
         headers: { "content-type": "application/json", cookie: cookieA },
-        body: JSON.stringify({ title: "并发测试", md: "版本 B", expectedUpdated: created.updated }),
+        body: JSON.stringify({
+          title: "并发测试",
+          md: "版本 B",
+          expectedRevision: created.revision,
+          expectedDocId: created.docId,
+        }),
       }),
     ]);
 
@@ -156,16 +168,17 @@ test("Prod mode: HttpOnly session cookie auth and strict zero-inline-script SSG 
     );
     const sessionCookie = extractCookieHeader(loginRes);
 
-    // 仅凭 Cookie（无 Bearer 头）写入并发布含 XSS 与目录的文章
-    const putRes = await fetch(`${base}/api/notes/hello-csp`, {
-      method: "PUT",
+    // 仅凭 Cookie（无 Bearer 头）创建并发布含 XSS 与目录的文章
+    const createNoteRes = await fetch(`${base}/api/notes`, {
+      method: "POST",
       headers: { "content-type": "application/json", cookie: sessionCookie },
       body: JSON.stringify({
+        slug: "hello-csp",
         title: "CSP 验证",
         md: "## 第一章\n\n安全正文 <a href=\"jav&#x61;script:alert(1)\">click</a>\n\n## 第二章\n\n{{Ruby|東京|とうきょう}}",
       }),
     });
-    assert.equal(putRes.status, 200);
+    assert.equal(createNoteRes.status, 201);
 
     const pubRes = await fetch(`${base}/api/publish`, {
       method: "POST",

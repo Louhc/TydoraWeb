@@ -55,12 +55,17 @@ export async function startBlogServer(overrides = {}) {
     rootDir: ROOT,
     staticDir: STATIC,
     assetsDir: ASSETS,
+    hooks: overrides.vaultHooks,
+    nowFn: overrides.nowFn,
   });
   const auth = await createAuthService({
     rootDir: ROOT,
     noAuth: NO_AUTH,
     adminTokenFile: ADMIN_TOKEN_FILE,
     basePath: BASE,
+    trustedProxies: overrides.trustedProxies,
+    rateLimit: overrides.rateLimit,
+    nowFn: overrides.nowFn,
   });
   const ssg = createSsgBuilder({
     vault,
@@ -135,10 +140,21 @@ export async function startBlogServer(overrides = {}) {
             }
             return true;
           },
-          enforceDemoRate: () => {
-            const limited = auth.checkDemoRateLimit(req, guest.guestId);
+          enforceDemoRate: (cost = 1) => {
+            const limited = auth.checkDemoRateLimit(req, guest, { cost });
             if (limited) {
-              reply(limited.status, { error: limited.error, message: limited.message });
+              const extraHeaders = limited.retryAfter
+                ? { "retry-after": String(limited.retryAfter) }
+                : {};
+              reply(
+                limited.status,
+                {
+                  error: limited.error,
+                  scope: limited.scope,
+                  message: limited.message,
+                },
+                extraHeaders,
+              );
               return false;
             }
             return true;
@@ -200,6 +216,7 @@ export async function startBlogServer(overrides = {}) {
     });
   });
 
+  server._services = { auth, vault, ssg };
   return server;
 }
 

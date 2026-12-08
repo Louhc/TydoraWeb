@@ -65,7 +65,7 @@ export async function handleSystemRoutes(ctx) {
 
   // 上传图片 POST /api/assets
   if (req.method === "POST" && seg[0] === "assets" && seg.length === 1) {
-    if (!ensureFreshClient() || !enforceDemoRate()) return true;
+    if (!ensureFreshClient() || !enforceDemoRate(2)) return true;
     const limit = auth.noAuth ? 4 * 1024 * 1024 : 16 * 1024 * 1024;
     const buf = await readRawBody(req, limit);
     const origName = decodeURIComponent(String(req.headers["x-filename"] || ""));
@@ -141,7 +141,7 @@ export async function handleSystemRoutes(ctx) {
   if (req.method === "POST" && seg[0] === "rebuild" && seg.length === 1) {
     const allowed = await auth.canRebuild(req);
     if (!allowed) {
-      console.warn(`[rebuild blocked 403] guest=${guestId || "none"}`);
+      console.warn(`[rebuild blocked 403] guest=${auth.redactGuestId(guestId)}`);
       reply(403, { error: "forbidden", message: "仅允许管理员或本机运维触发全量重建" });
       return true;
     }

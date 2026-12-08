@@ -27,6 +27,10 @@ export interface TydoraDocument {
   title: string;
   created: number;
   updated: number;
+  /** 单调递增修订号（强乐观锁基线；旧文档缺失时兼容解析为 1） */
+  revision: number;
+  /** 文档生命周期标识（用于防止已删文档被延迟 PUT 复活或跨代覆盖） */
+  docId?: string;
   body: string;
 }
 
@@ -67,6 +71,8 @@ export function createTydoraDocument(input: {
   body: string;
   created?: number;
   updated?: number;
+  revision?: number;
+  docId?: string;
 }): TydoraDocument {
   const now = Date.now();
   const created =
@@ -77,17 +83,25 @@ export function createTydoraDocument(input: {
     typeof input.updated === "number" && Number.isFinite(input.updated) && input.updated > 0
       ? input.updated
       : now;
+  const revision =
+    typeof input.revision === "number" && Number.isInteger(input.revision) && input.revision >= 1
+      ? input.revision
+      : 1;
+  const docId =
+    typeof input.docId === "string" && input.docId.trim() ? input.docId.trim() : undefined;
   return {
     format: TYDORA_FORMAT,
     version: TYDORA_VERSION,
     title: String(input.title || ""),
     created,
     updated,
+    revision,
+    ...(docId ? { docId } : {}),
     body: String(input.body ?? ""),
   };
 }
 
-/** 解析并校验 `.tydora` v1 JSON 字符串 */
+/** 解析并校验 `.tydora` v1 JSON 字符串（兼容缺少 revision/docId 的历史文档） */
 export function parseTydoraDocument(raw: string): TydoraDocument {
   const data = JSON.parse(raw) as Partial<TydoraDocument> | null;
   if (!data || typeof data !== "object") {
@@ -96,18 +110,32 @@ export function parseTydoraDocument(raw: string): TydoraDocument {
   if (data.format !== TYDORA_FORMAT || data.version !== TYDORA_VERSION) {
     throw new Error("bad tydora doc: unsupported format or version");
   }
+  const revision =
+    typeof data.revision === "number" && Number.isInteger(data.revision) && data.revision >= 1
+      ? data.revision
+      : 1;
+  const docId =
+    typeof data.docId === "string" && data.docId.trim() ? data.docId.trim() : undefined;
   return {
     format: TYDORA_FORMAT,
     version: TYDORA_VERSION,
     title: typeof data.title === "string" ? data.title : "",
     created: typeof data.created === "number" && Number.isFinite(data.created) ? data.created : 0,
     updated: typeof data.updated === "number" && Number.isFinite(data.updated) ? data.updated : 0,
+    revision,
+    ...(docId ? { docId } : {}),
     body: typeof data.body === "string" ? data.body : "",
   };
 }
 
 /** 序列化 `.tydora` v1 文档 */
 export function serializeTydoraDocument(doc: TydoraDocument): string {
+  const revision =
+    typeof doc.revision === "number" && Number.isInteger(doc.revision) && doc.revision >= 1
+      ? doc.revision
+      : 1;
+  const docId =
+    typeof doc.docId === "string" && doc.docId.trim() ? doc.docId.trim() : undefined;
   return JSON.stringify(
     {
       format: TYDORA_FORMAT,
@@ -115,6 +143,8 @@ export function serializeTydoraDocument(doc: TydoraDocument): string {
       title: String(doc.title || ""),
       created: doc.created,
       updated: doc.updated,
+      revision,
+      ...(docId ? { docId } : {}),
       body: String(doc.body ?? ""),
     },
     null,

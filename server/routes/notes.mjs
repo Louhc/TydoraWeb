@@ -1,8 +1,35 @@
 /**
- * 笔记 CRUD、置顶、只读保护、重命名与发布 API 路由（全量接入 per-slug 互斥锁与签名访客权限校验）。
+ * 笔记 CRUD、置顶、只读保护、重命名与发布 API 路由：
+ * - 创建（POST /api/notes）与更新（PUT /api/notes/:slug）语义严格分离；
+ * - 强乐观锁（expectedRevision / If-Match）+ 文档生命周期 docId + 删除 tombstone 防复活；
+ * - 全量接入统一目录/文档命名空间互斥锁与签名访客权限校验。
  */
 import { isValidSlug } from "../dist/shared.mjs";
 import { readUtf8Body } from "../http-utils.mjs";
+
+function formatEtag(doc) {
+  return `"${doc.docId}:${doc.revision}"`;
+}
+
+function parseIfMatchHeader(rawHeader) {
+  const raw = String(rawHeader || "").trim();
+  if (!raw || raw === "*") return null;
+  const cleaned = raw.replace(/^W\//i, "").replace(/^"|"$/g, "").trim();
+  if (!cleaned) return null;
+  const colonIdx = cleaned.lastIndexOf(":");
+  if (colonIdx > 0) {
+    const docId = cleaned.slice(0, colonIdx).trim();
+    const revStr = cleaned.slice(colonIdx + 1).trim();
+    if (/^[1-9]\d*$/.test(revStr)) {
+      return { expectedDocId: docId || undefined, expectedRevision: Number(revStr) };
+    }
+    return null;
+  }
+  if (/^[1-9]\d*$/.test(cleaned)) {
+    return { expectedDocId: undefined, expectedRevision: Number(cleaned) };
+  }
+  return null;
+}
 
 export async function handleNoteRoutes(ctx) {
   const { req, seg, slugOf, vault, auth, ssg, guestId, buildId, reply, ensureFreshClient, enforceDemoRate } = ctx;
@@ -15,6 +42,68 @@ export async function handleNoteRoutes(ctx) {
       isMine: (_s, entry) => Boolean(entry?.owner && guestId && entry.owner === guestId),
     });
     reply(200, list);
+    return true;
+  }
+
+  // 显式创建新笔记 POST /api/notes（独立于更新语义，禁止覆盖已有文档）
+  if (req.method === "POST" && seg[0] === "notes" && seg.length === 1) {
+    if (!ensureFreshClient() || !enforceDemoRate(1)) return true;
+
+    const bodyLimit = auth.noAuth ? 512 * 1024 : 16 * 1024 * 1024;
+    const body = JSON.parse(await readUtf8Body(req, bodyLimit));
+    const slug = String(body.slug || "").trim();
+    if (!isValidSlug(slug)) {
+      reply(400, { error: "bad slug", message: "文章路径不合法" });
+      return true;
+    }
+
+    const outcome = await vault.withNamespaceLock({ dirs: [slug], slugs: [slug] }, async () => {
+      const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), false, guestId);
+      if (denied) return { denied };
+
+      const createRes = await vault.createDoc(slug, {
+        title: String(body.title || slug),
+        body: String(body.md ?? ""),
+      });
+      if (createRes.conflict) {
+        return { conflict: createRes };
+      }
+
+      if (auth.noAuth && guestId) {
+        await vault.setMetaEntry(slug, { owner: guestId });
+      }
+      return { ok: true, doc: createRes.doc };
+    });
+
+    if (outcome.denied) {
+      reply(outcome.denied.status, { error: outcome.denied.error, message: outcome.denied.message });
+      return true;
+    }
+    if (outcome.conflict) {
+      const msg =
+        outcome.conflict.reason === "folder_exists"
+          ? `存在同名文件夹，无法创建文章：${slug}`
+          : outcome.conflict.reason === "parent_is_doc"
+            ? `父路径已存在同名文章，无法创建：${slug}`
+            : `文章已存在：${slug}`;
+      reply(409, { error: "already_exists", reason: outcome.conflict.reason, message: msg });
+      return true;
+    }
+
+    const doc = outcome.doc;
+    reply(
+      201,
+      {
+        ok: true,
+        slug,
+        title: doc.title,
+        created: doc.created,
+        updated: doc.updated,
+        revision: doc.revision,
+        docId: doc.docId,
+      },
+      { etag: formatEtag(doc) },
+    );
     return true;
   }
 
@@ -31,23 +120,29 @@ export async function handleNoteRoutes(ctx) {
       return true;
     }
     const entry = vault.getMetaEntry(slug);
-    reply(200, {
-      slug,
-      title: doc.title || slug,
-      md: doc.body || "",
-      created: doc.created,
-      updated: doc.updated,
-      canEdit: auth.canEditNote(slug, entry, true, guestId),
-    });
+    reply(
+      200,
+      {
+        slug,
+        title: doc.title || slug,
+        md: doc.body || "",
+        created: doc.created,
+        updated: doc.updated,
+        revision: doc.revision,
+        docId: doc.docId,
+        canEdit: auth.canEditNote(slug, entry, true, guestId),
+      },
+      { etag: formatEtag(doc) },
+    );
     return true;
   }
 
-  // 写入/更新单篇笔记 PUT /api/notes/:slug（per-slug 原子互斥锁 + 乐观锁冲突检测 + 写前历史快照）
+  // 更新单篇已有笔记 PUT /api/notes/:slug（严格更新语义：缺失文档不复活 + 强制 expectedRevision/If-Match + 管理员审计 force）
   if (req.method === "PUT" && seg[0] === "notes" && seg.length >= 2) {
     if (!ensureFreshClient((s) => console.warn(`[save blocked 426] slug=${slugOf(1)} client=${req.headers["x-client-version"] || "none"} server=${buildId} status=${s}`))) {
       return true;
     }
-    if (!enforceDemoRate()) return true;
+    if (!enforceDemoRate(1)) return true;
 
     const slug = slugOf(1);
     if (!isValidSlug(slug)) {
@@ -57,51 +152,107 @@ export async function handleNoteRoutes(ctx) {
 
     const bodyLimit = auth.noAuth ? 512 * 1024 : 16 * 1024 * 1024;
     const body = JSON.parse(await readUtf8Body(req, bodyLimit));
-    const expectedUpdated =
-      typeof body.expectedUpdated === "number" && Number.isFinite(body.expectedUpdated)
-        ? body.expectedUpdated
+
+    const wantForce = body.force === true;
+    let forceReason = "";
+    if (wantForce) {
+      if (!(await auth.hasAdminAccess(req))) {
+        reply(403, {
+          error: "forbidden",
+          message: "仅管理员允许强制覆盖文档，普通请求不可绕过版本校验。",
+        });
+        return true;
+      }
+      forceReason = typeof body.forceReason === "string" ? body.forceReason.trim() : "";
+      if (!forceReason) {
+        reply(400, {
+          error: "force_confirmation_required",
+          message: "管理员强制覆盖必须提供明确的 forceReason 审计原因。",
+        });
+        return true;
+      }
+    }
+
+    let expectedRevision = body.expectedRevision;
+    let expectedDocId =
+      typeof body.expectedDocId === "string" && body.expectedDocId.trim()
+        ? body.expectedDocId.trim()
         : undefined;
 
-    const outcome = await vault.withSlugLock(slug, async () => {
-      const exists = await vault.docExists(slug);
-      const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), exists, guestId);
-      if (denied) return { denied };
-
-      const writeRes = await vault.writeDoc(slug, {
-        title: String(body.title || slug),
-        body: String(body.md ?? ""),
-        expectedUpdated,
-        force: Boolean(body.force),
-      });
-
-      if (writeRes.conflict) {
-        return { conflict: writeRes };
+    if (expectedRevision === undefined && req.headers["if-match"]) {
+      const parsedIfMatch = parseIfMatchHeader(req.headers["if-match"]);
+      if (parsedIfMatch) {
+        expectedRevision = parsedIfMatch.expectedRevision;
+        if (!expectedDocId && parsedIfMatch.expectedDocId) {
+          expectedDocId = parsedIfMatch.expectedDocId;
+        }
       }
+    }
 
-      if (!exists && auth.noAuth && guestId) {
-        await vault.setMetaEntry(slug, { owner: guestId });
-      }
-      return { ok: true, updated: writeRes.doc.updated };
+    const writeRes = await vault.updateDoc(slug, {
+      title: String(body.title || slug),
+      body: String(body.md ?? ""),
+      expectedRevision,
+      expectedDocId,
+      force: wantForce,
+      forceReason,
+      checkPermission: (exists) =>
+        auth.checkMutationPermission(slug, vault.getMetaEntry(slug), exists, guestId),
     });
 
-    if (outcome.denied) {
-      reply(outcome.denied.status, { error: outcome.denied.error, message: outcome.denied.message });
+    if (writeRes.denied) {
+      reply(writeRes.denied.status, { error: writeRes.denied.error, message: writeRes.denied.message });
       return true;
     }
-    if (outcome.conflict) {
+    if (writeRes.notFound) {
+      reply(404, {
+        error: writeRes.deleted ? "note_deleted" : "not_found",
+        message: writeRes.deleted
+          ? "该文章已被删除，已阻止延迟自动保存将其复活。"
+          : "文章不存在，请使用新建文章接口创建。",
+      });
+      return true;
+    }
+    if (writeRes.preconditionRequired) {
+      reply(428, {
+        error: "precondition_required",
+        message: "缺少有效的文档版本号（expectedRevision），已拒绝写入。",
+        serverRevision: writeRes.serverRevision,
+        serverDocId: writeRes.serverDocId,
+        serverUpdated: writeRes.serverUpdated,
+      });
+      return true;
+    }
+    if (writeRes.conflict) {
       console.warn(
-        `[save conflict 409] slug=${slug} expected=${outcome.conflict.expectedUpdated} server=${outcome.conflict.serverUpdated}`,
+        `[save conflict 409] slug=${slug} reason=${writeRes.reason} expectedRev=${writeRes.expectedRevision} serverRev=${writeRes.serverRevision}`,
       );
       reply(409, {
         error: "conflict",
-        message: "该文章已在其他标签页或服务端更新，已阻止覆写。",
-        serverUpdated: outcome.conflict.serverUpdated,
-        expectedUpdated: outcome.conflict.expectedUpdated,
+        reason: writeRes.reason,
+        message:
+          writeRes.reason === "doc_replaced"
+            ? "该文章已被删除并重新创建，旧版保存请求已拦截。"
+            : "该文章已在其他标签页或服务端更新，已阻止覆写。",
+        serverRevision: writeRes.serverRevision,
+        serverDocId: writeRes.serverDocId,
+        serverUpdated: writeRes.serverUpdated,
+        expectedRevision: writeRes.expectedRevision,
       });
       return true;
     }
 
-    reply(200, { ok: true, updated: outcome.updated });
+    const doc = writeRes.doc;
+    reply(
+      200,
+      {
+        ok: true,
+        updated: doc.updated,
+        revision: doc.revision,
+        docId: doc.docId,
+      },
+      { etag: formatEtag(doc) },
+    );
     return true;
   }
 
@@ -204,14 +355,14 @@ export async function handleNoteRoutes(ctx) {
       return true;
     }
 
-    const result = await vault.withMultiSlugLock([from, to], async () => {
+    const result = await vault.withNamespaceLock({ dirs: [from, to], slugs: [from, to] }, async () => {
       if (!(await vault.docExists(from))) {
         return { status: 404, payload: { error: "not found", message: "原文章不存在" } };
       }
-      if (from !== to && (await vault.docExists(to))) {
+      if (from !== to && ((await vault.docExists(to)) || (await vault.folderExists(to)))) {
         return {
           status: 409,
-          payload: { error: "already_exists", message: `目标位置已存在同名文章：${to}` },
+          payload: { error: "already_exists", message: `目标位置已存在同名文章或文件夹：${to}` },
         };
       }
 
@@ -236,7 +387,14 @@ export async function handleNoteRoutes(ctx) {
 
       return {
         status: 200,
-        payload: { ok: true, slug: to, title: doc.title, updated: doc.updated },
+        payload: {
+          ok: true,
+          slug: to,
+          title: doc.title,
+          updated: doc.updated,
+          revision: doc.revision,
+          docId: doc.docId,
+        },
       };
     });
 
@@ -271,7 +429,7 @@ export async function handleNoteRoutes(ctx) {
 
   // 发布单篇文章 POST /api/publish
   if (req.method === "POST" && seg[0] === "publish" && seg.length === 1) {
-    if (!ensureFreshClient() || !enforceDemoRate()) return true;
+    if (!ensureFreshClient() || !enforceDemoRate(2)) return true;
 
     const body = JSON.parse(await readUtf8Body(req));
     const slug = String(body.slug || "");

@@ -24,19 +24,32 @@ if (typeof window !== "undefined") {
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly reason?: string;
   readonly serverUpdated?: number;
+  readonly serverRevision?: number;
+  readonly serverDocId?: string;
   readonly serverBuildId?: string;
 
   constructor(
     status: number,
     message: string,
-    extra?: { code?: string; serverUpdated?: number; serverBuildId?: string },
+    extra?: {
+      code?: string;
+      reason?: string;
+      serverUpdated?: number;
+      serverRevision?: number;
+      serverDocId?: string;
+      serverBuildId?: string;
+    },
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = extra?.code || "";
+    this.reason = extra?.reason;
     this.serverUpdated = extra?.serverUpdated;
+    this.serverRevision = extra?.serverRevision;
+    this.serverDocId = extra?.serverDocId;
     this.serverBuildId = extra?.serverBuildId;
   }
 }
@@ -60,19 +73,39 @@ export interface NoteDetail {
   md: string;
   created?: number;
   updated?: number;
+  revision?: number;
+  docId?: string;
   canEdit?: boolean;
+}
+
+export interface CreateNotePayload {
+  slug: string;
+  title: string;
+  md: string;
+}
+
+export interface CreateNoteResponse {
+  ok: boolean;
+  slug: string;
+  title: string;
+  created: number;
+  updated: number;
+  revision: number;
+  docId: string;
 }
 
 export interface SaveNotePayload {
   title: string;
   md: string;
-  expectedUpdated?: number;
-  force?: boolean;
+  expectedRevision: number;
+  expectedDocId?: string;
 }
 
 export interface SaveNoteResponse {
   ok: boolean;
   updated?: number;
+  revision?: number;
+  docId?: string;
 }
 
 export interface PublishPayload {
@@ -90,6 +123,8 @@ export interface RenameNoteResponse {
   slug: string;
   title: string;
   updated?: number;
+  revision?: number;
+  docId?: string;
 }
 
 export interface RenameFolderResponse {
@@ -241,14 +276,20 @@ async function parseApiError(res: Response): Promise<ApiError> {
   try {
     const parsed = JSON.parse(text) as {
       error?: string;
+      reason?: string;
       message?: string;
       serverUpdated?: number;
+      serverRevision?: number;
+      serverDocId?: string;
       serverBuildId?: string;
     };
     const msg = parsed.message || parsed.error || `${res.status}`;
     return new ApiError(res.status, msg, {
       code: parsed.error || "",
+      reason: parsed.reason,
       serverUpdated: parsed.serverUpdated,
+      serverRevision: parsed.serverRevision,
+      serverDocId: parsed.serverDocId,
       serverBuildId: parsed.serverBuildId,
     });
   } catch {
@@ -404,6 +445,10 @@ export const notesApi = {
 
   getNote(slug: string, signal?: AbortSignal): Promise<NoteDetail> {
     return requestJson<NoteDetail>("GET", encodeNotePath(slug), undefined, { signal });
+  },
+
+  createNote(payload: CreateNotePayload, signal?: AbortSignal): Promise<CreateNoteResponse> {
+    return requestJson<CreateNoteResponse>("POST", "/api/notes", payload, { signal });
   },
 
   saveNote(

@@ -4,7 +4,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import {
   TYDORA_EXT,
   createTydoraDocument,
@@ -20,6 +20,27 @@ import {
 } from "./dist/shared.mjs";
 
 const HISTORY_KEEP_PER_NOTE = 30;
+const TOMBSTONE_TTL_MS = 60 * 60 * 1000; // 1 小时
+const TOMBSTONE_MAX_ENTRIES = 5000;
+const AUDIT_LOG_MAX_ENTRIES = 200;
+
+function ancestorsOfSlug(slug) {
+  const parts = String(slug || "").split("/").filter(Boolean);
+  const dirs = [];
+  for (let i = 1; i < parts.length; i++) {
+    dirs.push(parts.slice(0, i).join("/"));
+  }
+  return dirs;
+}
+
+function ancestorsAndSelf(dirPath) {
+  const parts = String(dirPath || "").split("/").filter(Boolean);
+  const dirs = [];
+  for (let i = 1; i <= parts.length; i++) {
+    dirs.push(parts.slice(0, i).join("/"));
+  }
+  return dirs;
+}
 
 // 上传图片白名单：仅允许安全位图格式（禁止上传原始 SVG 以阻断内嵌脚本 XSS）
 export const MIME_TO_EXT = {
@@ -108,24 +129,111 @@ function shortSha256(text) {
   return crypto.createHash("sha256").update(text, "utf8").digest("hex").slice(0, 8);
 }
 
-export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
+export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = null, nowFn = () => Date.now() }) {
   const vaultDir = path.join(rootDir, "vault");
   const historyDir = path.join(rootDir, ".history");
+  const trashDir = path.join(rootDir, ".trash");
   const metaFile = path.join(rootDir, "meta.json");
   const markersFile = path.join(rootDir, "tree-markers.json");
   const templatesFile = path.join(rootDir, "templates.json");
 
   await mkdir(vaultDir, { recursive: true });
   await mkdir(historyDir, { recursive: true });
+  await mkdir(trashDir, { recursive: true });
   await mkdir(staticDir, { recursive: true });
   await mkdir(assetsDir, { recursive: true });
 
-  const slugMutex = createKeyedMutex();
+  const namespaceMutex = createKeyedMutex();
   const metaMutex = createKeyedMutex();
 
-  const withSlugLock = (slug, fn) => slugMutex.withKey(slug, fn);
-  const withMultiSlugLock = (slugs, fn) => slugMutex.withKeys(slugs, fn);
+  /**
+   * 统一命名空间互斥锁（目录锁 `dir:*` 与文档锁 `doc:*` 全局按字典序获取）：
+   * - 因为 `"dir:" < "doc:"` 且任意路径的父目录严格小于其子目录（`"dir:a" < "dir:a/b"`），
+   * - 所有操作只需一次性传入涉及目录与文档，即可在数学上保证无死锁且目录变更与文档创建严格互斥。
+   */
+  function buildLockKeys({ dirs = [], slugs = [] }) {
+    const keys = [];
+    for (const d of dirs) {
+      for (const anc of ancestorsAndSelf(d)) {
+        keys.push(`dir:${anc}`);
+      }
+    }
+    for (const s of slugs) {
+      for (const anc of ancestorsOfSlug(s)) {
+        keys.push(`dir:${anc}`);
+      }
+      keys.push(`doc:${s}`);
+    }
+    return keys;
+  }
+
+  const withNamespaceLock = ({ dirs = [], slugs = [] }, fn) =>
+    namespaceMutex.withKeys(buildLockKeys({ dirs, slugs }), fn);
+  const withDirLock = (dirs, fn) =>
+    withNamespaceLock({ dirs: Array.isArray(dirs) ? dirs : [dirs] }, fn);
+  const withSlugLock = (slug, fn) => withNamespaceLock({ slugs: [slug] }, fn);
+  const withMultiSlugLock = (slugs, fn) => withNamespaceLock({ slugs }, fn);
   const withMetaLock = (fn) => metaMutex.withKey("__meta__", fn);
+
+  const tombstones = new Map();
+  const auditLog = [];
+
+  function sweepTombstones(now) {
+    let checked = 0;
+    for (const [k, entry] of tombstones) {
+      if (checked++ >= 64) break;
+      if (now - entry.deletedAt >= TOMBSTONE_TTL_MS) {
+        tombstones.delete(k);
+      }
+    }
+  }
+
+  function recordTombstone(slug, docId) {
+    const now = nowFn();
+    if (tombstones.size >= TOMBSTONE_MAX_ENTRIES) {
+      sweepTombstones(now);
+      if (tombstones.size >= TOMBSTONE_MAX_ENTRIES) {
+        const oldestKey = tombstones.keys().next().value;
+        if (oldestKey !== undefined) tombstones.delete(oldestKey);
+      }
+    }
+    tombstones.delete(slug);
+    tombstones.set(slug, { docId: docId || "", deletedAt: now });
+  }
+
+  function getTombstone(slug) {
+    const entry = tombstones.get(slug);
+    if (!entry) return null;
+    if (nowFn() - entry.deletedAt >= TOMBSTONE_TTL_MS) {
+      tombstones.delete(slug);
+      return null;
+    }
+    return entry;
+  }
+
+  function clearTombstone(slug) {
+    tombstones.delete(slug);
+  }
+
+  function recordAudit(event) {
+    auditLog.push({ at: nowFn(), ...event });
+    if (auditLog.length > AUDIT_LOG_MAX_ENTRIES) {
+      auditLog.splice(0, auditLog.length - AUDIT_LOG_MAX_ENTRIES);
+    }
+  }
+
+  function effectiveDocId(slug, doc) {
+    if (doc?.docId && typeof doc.docId === "string" && doc.docId.trim()) {
+      return doc.docId.trim();
+    }
+    return `legacy:${shortSha256(`${slug}:${doc?.created || 0}`)}`;
+  }
+
+  async function invokeHook(name, payload) {
+    if (hooks && typeof hooks[name] === "function") {
+      await hooks[name](payload);
+    }
+  }
 
   let meta = {};
   try {
@@ -299,7 +407,11 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
   async function readDoc(slug) {
     if (!isValidSlug(slug)) throw new Error("bad slug");
     const raw = await readFile(docPathOf(slug), "utf8");
-    return parseTydoraDocument(raw);
+    const parsed = parseTydoraDocument(raw);
+    return {
+      ...parsed,
+      docId: effectiveDocId(slug, parsed),
+    };
   }
 
   async function docExists(slug) {
@@ -313,14 +425,69 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
   }
 
   /**
-   * 写入 `.tydora` 文档（按 slug 加互斥锁，保证 read → 乐观锁比对 → .history 快照 → writeAtomic 整体原子串行）：
-   * - 支持乐观锁校验 `expectedUpdated`（不匹配时拒绝覆写并返回 `{ conflict: true, serverUpdated }`）；
-   * - 覆盖已有文件且正文/标题有实质变更时，先将旧版写入 `.history/<slug>/`。
+   * 显式创建新文档（独立于更新语义）：
+   * - 获取父目录与自身命名空间锁；
+   * - 若同名文档或同名目录已存在，或任一祖先路径已为文档，拒绝覆盖并返回 conflict；
+   * - 生成全新 `docId` 与初始 `revision = 1`，清除同路径旧 tombstone。
    */
-  async function writeDoc(slug, { title, body, created, updated, expectedUpdated, force = false }) {
+  async function createDoc(slug, { title, body, created, updated } = {}) {
     if (!isValidSlug(slug)) throw new Error("bad slug");
 
-    return withSlugLock(slug, async () => {
+    return withNamespaceLock({ dirs: [slug], slugs: [slug] }, async () => {
+      await invokeHook("beforeCreateDoc", { slug });
+      if (await docExists(slug)) {
+        return { conflict: true, reason: "already_exists" };
+      }
+      if (await folderExists(slug)) {
+        return { conflict: true, reason: "folder_exists" };
+      }
+      for (const anc of ancestorsOfSlug(slug)) {
+        if (await docExists(anc)) {
+          return { conflict: true, reason: "parent_is_doc", conflictPath: anc };
+        }
+      }
+
+      const now = nowFn();
+      const doc = createTydoraDocument({
+        title: String(title || slug),
+        body: String(body ?? ""),
+        created: created || now,
+        updated: updated || now,
+        revision: 1,
+        docId: crypto.randomUUID(),
+      });
+      await writeAtomic(docPathOf(slug), serializeTydoraDocument(doc));
+      clearTombstone(slug);
+      return { conflict: false, doc };
+    });
+  }
+
+  /**
+   * 严格更新已有 `.tydora` 文档（绝不因文件不存在而复活/新建文档）：
+   * - 文件不存在 → 返回 `{ notFound: true, deleted: boolean }`（防延迟 PUT 复活已删文章）；
+   * - 非管理员强制模式 → 必须提供正整数 `expectedRevision`，缺失/0/负数/非法类型返回 `{ preconditionRequired: true }`；
+   * - 若提供 `expectedDocId` 且与当前文档生命周期 `docId` 不一致 → 返回 `{ conflict: true, reason: "doc_replaced" }`；
+   * - `expectedRevision !== serverRevision` → 返回 `{ conflict: true, reason: "revision_mismatch" }`；
+   * - 写前保存 `.history` 快照并单调递增 `revision` 与 `updated`。
+   */
+  async function updateDoc(
+    slug,
+    {
+      title,
+      body,
+      updated,
+      expectedRevision,
+      expectedDocId,
+      force = false,
+      forceReason = "",
+      checkPermission = null,
+    } = {},
+  ) {
+    if (!isValidSlug(slug)) throw new Error("bad slug");
+    await invokeHook("beforeUpdateLock", { slug, expectedRevision, expectedDocId });
+
+    return withNamespaceLock({ slugs: [slug] }, async () => {
+      await invokeHook("insideUpdateLock", { slug, expectedRevision, expectedDocId });
       const targetPath = docPathOf(slug);
       let existingRaw = null;
       let existingDoc = null;
@@ -332,89 +499,167 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
         existingDoc = null;
       }
 
-      // 乐观锁：已有文档且客户端传入了 expectedUpdated 时，必须与磁盘最新 updated 匹配
-      if (
-        existingDoc &&
-        !force &&
-        typeof expectedUpdated === "number" &&
-        Number.isFinite(expectedUpdated) &&
-        expectedUpdated > 0 &&
-        existingDoc.updated > 0 &&
-        existingDoc.updated !== expectedUpdated
-      ) {
+      if (checkPermission) {
+        const denied = checkPermission(Boolean(existingDoc));
+        if (denied) {
+          return { denied };
+        }
+      }
+
+      if (!existingDoc) {
+        const tombstone = getTombstone(slug);
         return {
-          conflict: true,
-          serverUpdated: existingDoc.updated,
-          expectedUpdated,
-          doc: existingDoc,
+          notFound: true,
+          deleted: Boolean(tombstone),
+          tombstone,
         };
+      }
+
+      const serverRevision =
+        typeof existingDoc.revision === "number" &&
+        Number.isInteger(existingDoc.revision) &&
+        existingDoc.revision >= 1
+          ? existingDoc.revision
+          : 1;
+      const serverDocId = effectiveDocId(slug, existingDoc);
+
+      if (!force) {
+        const validRev =
+          typeof expectedRevision === "number" &&
+          Number.isInteger(expectedRevision) &&
+          expectedRevision >= 1;
+        if (!validRev) {
+          return {
+            preconditionRequired: true,
+            serverRevision,
+            serverDocId,
+            serverUpdated: existingDoc.updated,
+          };
+        }
+        if (
+          typeof expectedDocId === "string" &&
+          expectedDocId.trim() &&
+          expectedDocId.trim() !== serverDocId
+        ) {
+          return {
+            conflict: true,
+            reason: "doc_replaced",
+            serverRevision,
+            serverDocId,
+            serverUpdated: existingDoc.updated,
+            expectedRevision,
+            expectedDocId: expectedDocId.trim(),
+            doc: { ...existingDoc, revision: serverRevision, docId: serverDocId },
+          };
+        }
+        if (expectedRevision !== serverRevision) {
+          return {
+            conflict: true,
+            reason: "revision_mismatch",
+            serverRevision,
+            serverDocId,
+            serverUpdated: existingDoc.updated,
+            expectedRevision,
+            doc: { ...existingDoc, revision: serverRevision, docId: serverDocId },
+          };
+        }
       }
 
       const nextTitle = String(title || slug);
       const nextBody = String(body ?? "");
 
-      // 写前历史快照（仅当原内容与新内容存在差异时落盘，避免重复快照）
-      if (existingRaw && existingDoc) {
+      if (existingRaw) {
         const changed = existingDoc.body !== nextBody || existingDoc.title !== nextTitle;
-        if (changed) {
-          await saveHistorySnapshot(slug, existingRaw);
+        if (changed || force) {
+          await saveHistorySnapshot(slug, existingRaw, force ? "force" : "");
         }
       }
 
-      const resolvedCreated = created || existingDoc?.created || undefined;
-      const now = Date.now();
-      // 确保每次更新时间戳严格递增（防止同毫秒连续保存导致乐观锁相等或混淆）
+      const now = nowFn();
       const nextUpdated =
-        updated ?? (existingDoc && now <= existingDoc.updated ? existingDoc.updated + 1 : now);
+        updated ?? (now <= existingDoc.updated ? existingDoc.updated + 1 : now);
+      const nextRevision = serverRevision + 1;
 
       const doc = createTydoraDocument({
         title: nextTitle,
         body: nextBody,
-        created: resolvedCreated,
+        created: existingDoc.created || now,
         updated: nextUpdated,
+        revision: nextRevision,
+        docId: serverDocId,
       });
       await writeAtomic(targetPath, serializeTydoraDocument(doc));
+
+      if (force) {
+        recordAudit({
+          action: "force_overwrite",
+          slug,
+          prevRevision: serverRevision,
+          nextRevision,
+          reason: String(forceReason || "").slice(0, 200),
+        });
+        console.warn(
+          `[admin force overwrite] slug=${slug} rev=${serverRevision}->${nextRevision} reason=${JSON.stringify(String(forceReason || "").slice(0, 120))}`,
+        );
+      }
+
       return { conflict: false, doc };
     });
   }
 
   async function removeDoc(slug) {
     if (!isValidSlug(slug)) throw new Error("bad slug");
-    return withSlugLock(slug, async () => {
+    return withNamespaceLock({ slugs: [slug] }, async () => {
+      await invokeHook("insideRemoveDoc", { slug });
       const targetPath = docPathOf(slug);
       const existingRaw = await readFile(targetPath, "utf8").catch(() => null);
+      let docId = "";
       if (existingRaw) {
+        try {
+          const parsed = parseTydoraDocument(existingRaw);
+          docId = effectiveDocId(slug, parsed);
+        } catch {
+          docId = "";
+        }
         await saveHistorySnapshot(slug, existingRaw, "deleted");
       }
       await unlink(targetPath).catch(() => {});
+      recordTombstone(slug, docId);
+      return { existed: Boolean(existingRaw), docId };
     });
   }
 
   async function renameDoc(fromSlug, toSlug, { title } = {}) {
     if (!isValidSlug(fromSlug) || !isValidSlug(toSlug)) throw new Error("bad slug");
-    return withMultiSlugLock([fromSlug, toSlug], async () => {
+    return withNamespaceLock({ dirs: [fromSlug, toSlug], slugs: [fromSlug, toSlug] }, async () => {
       const fromPath = docPathOf(fromSlug);
       const toPath = docPathOf(toSlug);
       const existingRaw = await readFile(fromPath, "utf8");
       const existingDoc = parseTydoraDocument(existingRaw);
+      const docId = effectiveDocId(fromSlug, existingDoc);
+      const nextRevision = (existingDoc.revision || 1) + 1;
 
       await saveHistorySnapshot(fromSlug, existingRaw, "renamed");
 
       const nextTitle =
         typeof title === "string" && title.trim() ? title.trim() : existingDoc.title || toSlug;
-      const now = Date.now();
+      const now = nowFn();
       const nextUpdated = now <= existingDoc.updated ? existingDoc.updated + 1 : now;
 
       const doc = createTydoraDocument({
         title: nextTitle,
         body: existingDoc.body,
-        created: existingDoc.created || undefined,
+        created: existingDoc.created || now,
         updated: nextUpdated,
+        revision: nextRevision,
+        docId,
       });
       await writeAtomic(toPath, serializeTydoraDocument(doc));
 
       if (fromSlug !== toSlug) {
         await unlink(fromPath).catch(() => {});
+        recordTombstone(fromSlug, docId);
+        clearTombstone(toSlug);
         await withMetaLock(async () => {
           if (meta[fromSlug]) {
             meta[toSlug] = { ...meta[fromSlug] };
@@ -446,10 +691,20 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
 
   async function createFolder(dirPath) {
     if (!isValidSlug(dirPath)) throw new Error("bad folder");
-    const target = folderPathOf(dirPath);
-    const existed = await folderExists(dirPath);
-    await mkdir(target, { recursive: true });
-    return { dir: dirPath, existed };
+    return withNamespaceLock({ dirs: [dirPath], slugs: [dirPath] }, async () => {
+      if (await docExists(dirPath)) {
+        return { conflict: true, reason: "doc_exists" };
+      }
+      for (const anc of ancestorsOfSlug(dirPath)) {
+        if (await docExists(anc)) {
+          return { conflict: true, reason: "parent_is_doc", conflictPath: anc };
+        }
+      }
+      const target = folderPathOf(dirPath);
+      const existed = await folderExists(dirPath);
+      await mkdir(target, { recursive: true });
+      return { conflict: false, dir: dirPath, existed };
+    });
   }
 
   async function renameEmptyFolder(fromDir, toDir) {
@@ -464,6 +719,303 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
     if (!isValidSlug(dirPath)) throw new Error("bad folder");
     const target = folderPathOf(dirPath);
     await rm(target, { recursive: true, force: true });
+  }
+
+  /**
+   * 原子/可回滚文件夹重命名与移动：
+   * 1. 先获取源目录与目标目录（含祖先）命名空间锁，再枚举目录内容；
+   * 2. 获取所有子目录与文档锁后统一校验合法性、目标冲突与每篇文档权限；
+   * 3. 逐篇写入并记录 journal，任意步骤发生文件系统异常时按逆序完整回滚文件与 meta.json。
+   */
+  async function renameFolderBatch(fromDir, toDir, { checkPermissions } = {}) {
+    if (!isValidSlug(fromDir) || !isValidSlug(toDir)) {
+      return { status: 400, payload: { error: "bad folder", message: "目录路径不合法" } };
+    }
+    if (fromDir === toDir) {
+      return { status: 200, payload: { ok: true, moved: [] }, publishedOldSlugs: [] };
+    }
+    if (toDir.startsWith(`${fromDir}/`)) {
+      return {
+        status: 400,
+        payload: { error: "invalid_move", message: "不能将文件夹移动到自身子目录下" },
+      };
+    }
+
+    return withDirLock([fromDir, toDir], async () => {
+      await invokeHook("afterFolderRenameDirLock", { fromDir, toDir });
+
+      // 校验目标或其祖先不是已存在的文档
+      if (await docExists(toDir)) {
+        return {
+          status: 409,
+          payload: { error: "already_exists", message: `目标位置已存在同名文章：${toDir}` },
+        };
+      }
+      for (const anc of ancestorsOfSlug(toDir)) {
+        if (await docExists(anc)) {
+          return {
+            status: 409,
+            payload: { error: "already_exists", message: `目标父路径存在同名文章：${anc}` },
+          };
+        }
+      }
+
+      const slugs = await listSlugsByPrefix(fromDir);
+      const allDirs = await listFolders();
+      const subDirs = allDirs.filter((d) => d.startsWith(`${fromDir}/`));
+
+      if (slugs.length === 0) {
+        if (!(await folderExists(fromDir))) {
+          return { status: 404, payload: { error: "not found", message: "原文件夹不存在" } };
+        }
+        if (await folderExists(toDir)) {
+          return {
+            status: 409,
+            payload: { error: "already_exists", message: `目标位置已存在同名文件夹：${toDir}` },
+          };
+        }
+        await invokeHook("beforeEmptyFolderRename", { fromDir, toDir });
+        await renameEmptyFolder(fromDir, toDir);
+        return { status: 200, payload: { ok: true, moved: [] }, publishedOldSlugs: [] };
+      }
+
+      const targetSlugs = slugs.map((oldSlug) => `${toDir}${oldSlug.slice(fromDir.length)}`);
+      const targetSubDirs = subDirs.map((d) => `${toDir}${d.slice(fromDir.length)}`);
+
+      return withNamespaceLock(
+        { dirs: [...subDirs, ...targetSubDirs], slugs: [...slugs, ...targetSlugs] },
+        async () => {
+          const movingSet = new Set(slugs);
+          const plan = [];
+          for (let i = 0; i < slugs.length; i++) {
+            const oldSlug = slugs[i];
+            const newSlug = targetSlugs[i];
+            if (!isValidSlug(newSlug)) {
+              return {
+                status: 400,
+                payload: { error: "bad slug", message: `目标路径不合法：${newSlug}` },
+              };
+            }
+            if (!movingSet.has(newSlug) && ((await docExists(newSlug)) || (await folderExists(newSlug)))) {
+              return {
+                status: 409,
+                payload: { error: "already_exists", message: `目标位置已存在同名文章：${newSlug}` },
+              };
+            }
+            if (checkPermissions) {
+              const denied = checkPermissions(oldSlug, newSlug);
+              if (denied) {
+                return {
+                  status: denied.status,
+                  payload: { error: denied.error, message: denied.message },
+                };
+              }
+            }
+            plan.push({ from: oldSlug, to: newSlug });
+          }
+
+          // 准备回滚快照与操作日志（journal）
+          const metaBackup = new Map();
+          for (const item of plan) {
+            metaBackup.set(item.from, meta[item.from] ? { ...meta[item.from] } : undefined);
+            metaBackup.set(item.to, meta[item.to] ? { ...meta[item.to] } : undefined);
+          }
+
+          const createdTargetDirs = [];
+          const movedJournal = [];
+          const publishedOldSlugs = [];
+
+          try {
+            for (const dirToEnsure of [toDir, ...targetSubDirs]) {
+              if (!(await folderExists(dirToEnsure))) {
+                await mkdir(folderPathOf(dirToEnsure), { recursive: true });
+                createdTargetDirs.push(dirToEnsure);
+              }
+            }
+
+            for (let i = 0; i < plan.length; i++) {
+              const item = plan[i];
+              await invokeHook("folderRenameDoc", { from: item.from, to: item.to, index: i });
+              const rawContent = await readFile(docPathOf(item.from), "utf8");
+              const parsed = parseTydoraDocument(rawContent);
+              const docId = effectiveDocId(item.from, parsed);
+              const now = nowFn();
+              const nextUpdated = now <= parsed.updated ? parsed.updated + 1 : now;
+              const nextDoc = createTydoraDocument({
+                title: parsed.title || item.to,
+                body: parsed.body,
+                created: parsed.created || now,
+                updated: nextUpdated,
+                revision: (parsed.revision || 1) + 1,
+                docId,
+              });
+
+              await saveHistorySnapshot(item.from, rawContent, "renamed");
+              await writeAtomic(docPathOf(item.to), serializeTydoraDocument(nextDoc));
+              await unlink(docPathOf(item.from));
+
+              movedJournal.push({ from: item.from, to: item.to, rawContent, docId });
+              if (meta[item.from]?.published) {
+                publishedOldSlugs.push(item.from);
+              }
+            }
+
+            await invokeHook("folderRenameMetaCommit", { fromDir, toDir, count: plan.length });
+            await withMetaLock(async () => {
+              for (const item of plan) {
+                if (meta[item.from]) {
+                  meta[item.to] = { ...meta[item.from] };
+                  delete meta[item.from];
+                }
+              }
+              await writeAtomic(metaFile, JSON.stringify(meta, null, 2));
+            });
+
+            for (const item of movedJournal) {
+              recordTombstone(item.from, item.docId);
+              clearTombstone(item.to);
+            }
+
+            if (await folderExists(fromDir)) {
+              await removeFolderDir(fromDir);
+            }
+
+            return {
+              status: 200,
+              payload: { ok: true, moved: plan },
+              publishedOldSlugs,
+            };
+          } catch (err) {
+            // 事务回滚：逆序恢复已搬移文档、回滚 meta.json、清理新建空目录
+            for (let i = movedJournal.length - 1; i >= 0; i--) {
+              const entry = movedJournal[i];
+              await writeAtomic(docPathOf(entry.from), entry.rawContent).catch(() => {});
+              await unlink(docPathOf(entry.to)).catch(() => {});
+            }
+            await withMetaLock(async () => {
+              for (const [k, v] of metaBackup) {
+                if (v === undefined) delete meta[k];
+                else meta[k] = v;
+              }
+              await writeAtomic(metaFile, JSON.stringify(meta, null, 2)).catch(() => {});
+            });
+            // 按路径深度逆序仅清理空目录，绝不误删目标路径原有文件
+            const sortedCreated = [...createdTargetDirs].sort((a, b) => b.length - a.length);
+            for (const d of sortedCreated) {
+              await rmdir(folderPathOf(d)).catch(() => {});
+            }
+            throw err;
+          }
+        },
+      );
+    });
+  }
+
+  /**
+   * 原子/可恢复文件夹删除：
+   * 1. 先获取目录命名空间锁，再重新枚举目录内所有文档；
+   * 2. 获取全部文档锁并逐一校验权限（任一受保护/他人草稿则整体拒绝）；
+   * 3. 写前快照至 `.history`，再将目录原子 rename 至同文件系统 `.trash/` 暂存区；
+   * 4. 提交 meta.json 与 tombstone，若提交失败则原子 rename 回原路径并恢复 meta。
+   */
+  async function deleteFolderBatch(dirPath, { checkPermissions } = {}) {
+    if (!isValidSlug(dirPath)) {
+      return { status: 400, payload: { error: "bad folder", message: "目录路径不合法" } };
+    }
+
+    return withDirLock([dirPath], async () => {
+      await invokeHook("afterFolderDeleteDirLock", { dirPath });
+
+      const slugs = await listSlugsByPrefix(dirPath);
+      const allDirs = await listFolders();
+      const subDirs = allDirs.filter((d) => d.startsWith(`${dirPath}/`));
+
+      if (slugs.length === 0) {
+        if (!(await folderExists(dirPath))) {
+          return { status: 404, payload: { error: "not found", message: "文件夹不存在" } };
+        }
+        const stagePath = path.join(
+          trashDir,
+          `${historyTimestamp()}-${crypto.randomBytes(4).toString("hex")}`,
+        );
+        await mkdir(trashDir, { recursive: true });
+        await rename(folderPathOf(dirPath), stagePath);
+        await rm(stagePath, { recursive: true, force: true }).catch(() => {});
+        return { status: 200, payload: { ok: true, deleted: [] }, publishedSlugs: [] };
+      }
+
+      return withNamespaceLock({ dirs: subDirs, slugs }, async () => {
+        for (const slug of slugs) {
+          if (checkPermissions) {
+            const denied = checkPermissions(slug);
+            if (denied) {
+              return {
+                status: denied.status,
+                payload: { error: denied.error, message: denied.message },
+              };
+            }
+          }
+        }
+
+        // 先为全部文档留底快照并收集 docId（尚未修改原目录）
+        const docIds = new Map();
+        const publishedSlugs = [];
+        const metaBackup = new Map();
+        for (const slug of slugs) {
+          const raw = await readFile(docPathOf(slug), "utf8").catch(() => null);
+          if (raw) {
+            try {
+              const parsed = parseTydoraDocument(raw);
+              docIds.set(slug, effectiveDocId(slug, parsed));
+            } catch {
+              docIds.set(slug, "");
+            }
+            await saveHistorySnapshot(slug, raw, "deleted");
+          }
+          metaBackup.set(slug, meta[slug] ? { ...meta[slug] } : undefined);
+          if (meta[slug]?.published) publishedSlugs.push(slug);
+        }
+
+        const stagePath = path.join(
+          trashDir,
+          `${historyTimestamp()}-${crypto.randomBytes(4).toString("hex")}`,
+        );
+        await mkdir(trashDir, { recursive: true });
+        await rename(folderPathOf(dirPath), stagePath);
+
+        try {
+          await invokeHook("folderDeleteMetaCommit", { dirPath, slugs });
+          await withMetaLock(async () => {
+            for (const slug of slugs) {
+              delete meta[slug];
+            }
+            await writeAtomic(metaFile, JSON.stringify(meta, null, 2));
+          });
+        } catch (err) {
+          // 回滚：从暂存区原子恢复目录并还原 meta
+          await rename(stagePath, folderPathOf(dirPath)).catch(() => {});
+          await withMetaLock(async () => {
+            for (const [k, v] of metaBackup) {
+              if (v === undefined) delete meta[k];
+              else meta[k] = v;
+            }
+            await writeAtomic(metaFile, JSON.stringify(meta, null, 2)).catch(() => {});
+          });
+          throw err;
+        }
+
+        for (const slug of slugs) {
+          recordTombstone(slug, docIds.get(slug) || "");
+        }
+        await rm(stagePath, { recursive: true, force: true }).catch(() => {});
+
+        return {
+          status: 200,
+          payload: { ok: true, deleted: slugs },
+          publishedSlugs,
+        };
+      });
+    });
   }
 
   async function listFolders(dir = vaultDir, base = "", out = []) {
@@ -648,6 +1200,8 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
         await writeAtomic(metaFile, JSON.stringify(meta, null, 2));
       });
     },
+    withNamespaceLock,
+    withDirLock,
     withSlugLock,
     withMultiSlugLock,
     withMetaLock,
@@ -657,7 +1211,8 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
     saveTemplates,
     readDoc,
     docExists,
-    writeDoc,
+    createDoc,
+    updateDoc,
     renameDoc,
     removeDoc,
     listSlugsByPrefix,
@@ -665,6 +1220,10 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir }) {
     createFolder,
     renameEmptyFolder,
     removeFolderDir,
+    renameFolderBatch,
+    deleteFolderBatch,
+    getTombstone,
+    getAuditLog: () => [...auditLog],
     listFolders,
     searchNotes,
     listNotes,
