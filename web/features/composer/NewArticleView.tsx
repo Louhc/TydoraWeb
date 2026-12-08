@@ -12,7 +12,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
 } from "lucide-react";
-import { isValidSlug } from "@shared/tydora-format";
+import { validateSlug } from "@shared/tydora-format";
 import type { NoteSummary } from "../../api/notesApi";
 import { renderTemplateContent, type ArticleTemplate } from "../../state/useTemplates";
 import TemplateEditorForm from "../settings/TemplateEditorForm";
@@ -126,6 +126,7 @@ export default function NewArticleView({
     setTitle(initialTitle);
     setSlugTouched(false);
     setSlugPart("");
+    setSubmitting(false);
     titleInputRef.current?.focus();
   }, [initialDir, initialTitle]);
 
@@ -180,17 +181,15 @@ export default function NewArticleView({
     if (!finalSlug) {
       return { ok: false, kind: "empty", message: "输入标题或文章路径即可创建" };
     }
-    if (finalSlug.length > 200) {
-      return { ok: false, kind: "invalid", message: "路径长度不能超过 200 个字符" };
-    }
-    if (!isValidSlug(finalSlug)) {
+    const slugCheck = validateSlug(finalSlug, { kind: "doc" });
+    if (!slugCheck.valid) {
       return {
         ok: false,
         kind: "invalid",
-        message: "路径不能包含 ..、反斜杠、连续斜杠或首尾斜杠",
+        message: slugCheck.message || "路径不合法",
       };
     }
-    if (existingSlugSet.has(finalSlug)) {
+    if (!submitting && existingSlugSet.has(finalSlug)) {
       return {
         ok: false,
         kind: "duplicate",
@@ -198,11 +197,11 @@ export default function NewArticleView({
       };
     }
     return { ok: true, kind: "valid", message: `${finalSlug}.tydora` };
-  }, [finalSlug, existingSlugSet]);
+  }, [finalSlug, existingSlugSet, submitting]);
 
   const confirmCustomDir = () => {
     const clean = normalizeDirPath(customDirDraft);
-    if (clean && !clean.includes("..") && !/[\x00-\x1f]/.test(clean)) {
+    if (clean && validateSlug(clean, { kind: "folder" }).valid) {
       setCustomDirs((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
       setDir(clean);
     }
@@ -242,14 +241,16 @@ export default function NewArticleView({
           dir,
         })
       : "";
+    let ok = false;
     try {
-      await onCreate({
+      ok = await onCreate({
         slug: finalSlug,
         title: resolvedTitle,
         initialMd,
       });
     } finally {
-      setSubmitting(false);
+      // 创建成功时保持 submitting 直到父组件卸载新建视图，避免列表刷新瞬间误报“同名路径已存在”红字
+      if (!ok) setSubmitting(false);
     }
   };
 

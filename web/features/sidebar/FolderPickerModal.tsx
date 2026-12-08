@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Folder, FolderPlus, Home, X } from "lucide-react";
-import { isValidSlug } from "@shared/tydora-format";
+import { validateSlug } from "@shared/tydora-format";
 
 export interface MoveTargetEntry {
   path: string;
@@ -104,8 +104,19 @@ export default function FolderPickerModal({
   const effectiveTarget = creatingCustom ? normalizeDir(customInput) : selectedDir;
   const isSelfOrChild = isForbiddenTarget(effectiveTarget);
   const isUnchanged = items.every((it) => parentDirOf(it.path) === effectiveTarget);
-  const isInvalid =
-    (effectiveTarget !== "" && !isValidSlug(effectiveTarget)) || isSelfOrChild;
+  const targetDirValidation =
+    effectiveTarget === "" ? { valid: true } : validateSlug(effectiveTarget, { kind: "folder" });
+  const movedPathError = (() => {
+    if (!targetDirValidation.valid) return targetDirValidation.message || "目标目录路径不合法";
+    for (const it of items) {
+      const leaf = it.path.split("/").pop() || it.path;
+      const nextPath = effectiveTarget ? `${effectiveTarget}/${leaf}` : leaf;
+      const check = validateSlug(nextPath, { kind: it.isDirectory ? "folder" : "doc" });
+      if (!check.valid) return check.message || "目标路径不合法";
+    }
+    return null;
+  })();
+  const isInvalid = Boolean(movedPathError) || isSelfOrChild;
 
   const previewText = isBatch
     ? `将 ${items.length} 项移动至「${effectiveTarget || "根目录"}」`
@@ -241,7 +252,7 @@ export default function FolderPickerModal({
             {isSelfOrChild ? (
               <span className="text-[var(--danger)]">不能移动到自身或其子目录下</span>
             ) : isInvalid ? (
-              <span className="text-[var(--danger)]">目标目录路径不合法</span>
+              <span className="text-[var(--danger)]">{movedPathError || "目标目录路径不合法"}</span>
             ) : (
               <span className="text-[var(--text-tertiary)]">
                 目标：<span className="font-mono text-[var(--text-secondary)]">{previewText}</span>
