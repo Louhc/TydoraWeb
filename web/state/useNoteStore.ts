@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, BLOG_FRONTEND_URL, CLIENT_BUILD_ID, isReadOnlyNote, notesApi, type NoteSummary } from "../api/notesApi";
+import { ApiError, CLIENT_BUILD_ID, isReadOnlyNote, notesApi, type NoteSummary } from "../api/notesApi";
 import { useAutoSave } from "./useAutoSave";
 import { createTabSyncBus, type TabSyncBus } from "./tabSync";
 import {
@@ -809,12 +809,11 @@ export function useNoteStore({
         await flushSave();
       }
       try {
-        const res = await notesApi.publishNote({ slug });
+        await notesApi.publishNote({ slug });
         markPublished(slug, true);
         const target = notesRef.current.find((n) => n.slug === slug);
         onToastRef.current(`《${target?.title || slug}》已发布`, "success");
-        const targetUrl = res.url || BLOG_FRONTEND_URL;
-        window.location.assign(targetUrl);
+        // 侧栏/右侧栏发布只更新状态，不离开当前编辑页；前台按钮负责导航。
       } catch (e) {
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
         onToastRef.current(`发布失败：${(e as Error).message}`, "danger");

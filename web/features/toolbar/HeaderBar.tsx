@@ -206,7 +206,7 @@ export default function HeaderBar({
         <button
           type="button"
           data-frontend-url={frontendUrl}
-          onClick={() => window.open(frontendUrl, "_blank")}
+          onClick={() => window.location.assign(frontendUrl)}
           title={hasActiveNote && published ? "在博客前台查看当前文章" : "打开博客前台主页"}
           aria-label={hasActiveNote && published ? "在博客前台查看当前文章" : "打开博客前台主页"}
           className="p-1.5 sm:px-2 sm:py-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5 transition-colors cursor-pointer"

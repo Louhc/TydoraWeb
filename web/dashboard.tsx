@@ -1210,6 +1210,8 @@ function Workspace({
         onJumpHeading={handleJumpHeading}
         onOpenNote={handleSelectNote}
         onTogglePin={(slug, pinned) => void store.setNotePinned(slug, pinned)}
+         onPublish={(slug) => void store.publishNoteBySlug(slug)}
+         onUnpublish={(slug) => void store.unpublishNoteBySlug(slug)}
         onEnableProtection={store.enableNoteProtection}
         onUnlockProtection={store.unlockNoteProtection}
         onOpenXhs={() => {

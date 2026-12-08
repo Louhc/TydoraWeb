@@ -2729,7 +2729,13 @@ export async function createVaultStore({
         isMine: isMineFn ? Boolean(isMineFn(slug, entry)) : false,
       });
     }
-    list.sort((a, b) => b.updated - a.updated);
+    // 置顶文档优先；同为置顶时按最近置顶时间，其次按更新时间。
+    list.sort(
+      (a, b) =>
+        Number(b.pinned) - Number(a.pinned) ||
+        (b.pinnedAt || 0) - (a.pinnedAt || 0) ||
+        b.updated - a.updated,
+    );
     return list;
   }
 

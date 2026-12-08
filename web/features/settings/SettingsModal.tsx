@@ -1308,12 +1308,12 @@ export default function SettingsModal({
                   />
                   <SettingsRow
                     title="博客前台"
-                    desc="在新标签页打开已发布的静态博客站点"
+                    desc="在当前标签页打开已发布的静态博客站点"
                     control={
                       <a
                         href={BLOG_FRONTEND_URL}
-                        target="_blank"
-                        rel="noreferrer"
+                        
+                        
                         className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-accent/60 inline-flex items-center gap-1.5 transition-colors"
                       >
                         <span>打开前台</span>

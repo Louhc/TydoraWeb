@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react
 import {
   AlertCircle,
   Check,
+  CircleDot,
   Clock,
   Copy,
   Download,
@@ -65,6 +66,8 @@ interface RightDrawerProps {
   onJumpHeading: (heading: TocHeading) => void;
   onOpenNote: (slug: string) => void;
   onTogglePin?: (slug: string, pinned: boolean) => void;
+  onPublish?: (slug: string) => void;
+  onUnpublish?: (slug: string) => void;
   onEnableProtection?: (slug: string, token?: string) => Promise<{ ok: boolean; error?: string }>;
   onUnlockProtection?: (slug: string, token: string) => Promise<{ ok: boolean; error?: string }>;
   onOpenXhs?: () => void;
@@ -106,6 +109,8 @@ export default function RightDrawer({
   onJumpHeading,
   onOpenNote,
   onTogglePin,
+  onPublish,
+  onUnpublish,
   onEnableProtection,
   onUnlockProtection,
   onOpenXhs,
@@ -301,30 +306,50 @@ export default function RightDrawer({
               </div>
               <div className="rounded-lg bg-t-bg/60 p-3 space-y-2">
                 <div className="flex items-start justify-between gap-2">
-                  <span className="text-[var(--text-secondary)] shrink-0">Slug</span>
+                  <span className="text-[var(--text-secondary)] flex items-center gap-1 shrink-0">
+                    <Hash className="w-3 h-3" />
+                    Slug
+                  </span>
                   <span className="font-mono text-[11px] text-[var(--text-primary)] break-all text-right">
                     {activeSlug || "-"}
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--text-secondary)]">状态</span>
-                  <span
-                    className="px-1.5 py-0.5 rounded text-[10px] font-medium"
-                    style={
-                      currentNote?.published
-                        ? {
-                            backgroundColor:
-                              "color-mix(in srgb, var(--status-published) 16%, transparent)",
-                            color: "var(--status-published)",
-                          }
-                        : {
-                            backgroundColor: "var(--bg-hover)",
-                            color: "var(--text-secondary)",
-                          }
-                    }
-                  >
-                    {currentNote?.published ? "已发布" : "草稿"}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-secondary)] flex items-center gap-1 shrink-0">
+                    <CircleDot className="w-3 h-3" />
+                    状态
                   </span>
+                  {activeSlug && hasActiveNote && !readOnly && (onPublish || onUnpublish) ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        currentNote?.published ? onUnpublish?.(activeSlug) : onPublish?.(activeSlug)
+                      }
+                      className={`px-2 py-0.5 rounded text-[10.5px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                        currentNote?.published
+                          ? "bg-[color-mix(in_srgb,var(--status-published)_16%,transparent)] text-[var(--status-published)] hover:bg-[color-mix(in_srgb,var(--status-published)_24%,transparent)]"
+                          : "bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                      title={currentNote?.published ? "取消发布" : "发布到博客"}
+                    >
+                      {currentNote?.published ? "已发布 · 取消" : "草稿 · 发布"}
+                    </button>
+                  ) : (
+                    <span
+                      className="px-1.5 py-0.5 rounded text-[10px] font-medium"
+                      style={
+                        currentNote?.published
+                          ? {
+                              backgroundColor:
+                                "color-mix(in srgb, var(--status-published) 16%, transparent)",
+                              color: "var(--status-published)",
+                            }
+                          : { backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)" }
+                      }
+                    >
+                      {currentNote?.published ? "已发布" : "草稿"}
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[var(--text-secondary)] flex items-center gap-1 shrink-0">
@@ -339,7 +364,7 @@ export default function RightDrawer({
                       </span>
                     ) : readOnly ? (
                       <span className="px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[var(--text-secondary)] text-[10.5px] font-medium">
-                        是（他人草稿）
+                        是（不可编辑）
                       </span>
                     ) : (
                       <>
@@ -488,7 +513,7 @@ export default function RightDrawer({
               )}
             </section>
 
-            {/* 2. 标签（展开全部标签后，点击直接为当前文档增加/去除标签） */}
+            {/* 2. 标签（收起时点击移除，展开全部标签后可增删） */}
             <section className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider flex items-center gap-1.5">
@@ -604,8 +629,10 @@ export default function RightDrawer({
                     <button
                       key={tag}
                       type="button"
-                      onClick={() => onSelectTag(tag)}
-                      className="px-2 py-0.5 rounded-full text-[11px] bg-t-bg/70 text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                      disabled={readOnly || !hasActiveNote}
+                      onClick={() => onToggleTag(tag)}
+                      title={readOnly || !hasActiveNote ? "当前文档不可编辑" : `点击从本篇移除 #${tag}`}
+                      className="px-2 py-0.5 rounded-full text-[11px] bg-t-bg/70 text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                       #{tag}
                     </button>

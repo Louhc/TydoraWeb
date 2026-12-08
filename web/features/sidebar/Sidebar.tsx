@@ -125,6 +125,16 @@ function maxNodeUpdated(node: TreeNode): number {
   return max;
 }
 
+function maxNodePinnedAt(node: TreeNode): number {
+  if (node.note) return node.note.pinned ? node.note.pinnedAt || 1 : 0;
+  let max = 0;
+  for (const child of node.children) {
+    const v = maxNodePinnedAt(child);
+    if (v > max) max = v;
+  }
+  return max;
+}
+
 function buildTree(
   notes: NoteSummary[],
   folders: string[] = [],
@@ -164,6 +174,8 @@ function buildTree(
   }
 
   const compareSameKind = (a: TreeNode, b: TreeNode): number => {
+    const pinnedDiff = maxNodePinnedAt(b) - maxNodePinnedAt(a);
+    if (pinnedDiff !== 0) return pinnedDiff;
     if (sortKey === "name-desc") {
       return b.name.localeCompare(a.name, "zh-Hans-CN");
     }
@@ -452,6 +464,10 @@ export default function Sidebar({
           n.slug.toLowerCase().includes(query.toLowerCase())),
     );
     return [...list].sort((a, b) => {
+      const pinnedDiff = Number(b.pinned) - Number(a.pinned);
+      if (pinnedDiff !== 0) return pinnedDiff;
+      const pinnedAtDiff = (b.pinnedAt || 0) - (a.pinnedAt || 0);
+      if (pinnedAtDiff !== 0) return pinnedAtDiff;
       if (sortKey === "name-desc") {
         return (b.title || b.slug).localeCompare(a.title || a.slug, "zh-Hans-CN");
       }
