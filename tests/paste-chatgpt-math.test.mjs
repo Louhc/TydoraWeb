@@ -1,0 +1,131 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { build } from "esbuild";
+
+const built = await build({
+  stdin: {
+    contents: `export { rewriteBracketMathInText, stripMathDelimiters } from "./src/Editor/extensions/math.ts";`,
+    resolveDir: path.resolve("."),
+    loader: "ts",
+  },
+  bundle: true,
+  write: false,
+  format: "esm",
+  platform: "neutral",
+  plugins: [
+    {
+      name: "stub-tiptap",
+      setup(b) {
+        b.onResolve({ filter: /^(@tiptap\/|markdown-it)/ }, (args) => ({
+          path: args.path,
+          namespace: "stub",
+        }));
+        b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
+          contents:
+            "export const Extension = { create: () => ({}) }; export const BlockMath = {}; export const InlineMath = {}; export const Fragment = {}; export const TextSelection = {}; export default {};",
+          loader: "js",
+        }));
+      },
+    },
+  ],
+});
+
+const moduleCode = built.outputFiles[0].text;
+const mathMod = await import(
+  `data:text/javascript;base64,${Buffer.from(moduleCode, "utf8").toString("base64")}`
+);
+
+const { rewriteBracketMathInText, stripMathDelimiters } = mathMod;
+
+test("rewrites ChatGPT inline \\(...\\) and block \\[...\\] with inner spaces and nested parens/brackets", () => {
+  const input = [
+    "设函数 \\( f(x) = (a + b)^2 \\)，满足 \\( x \\in (0, 1) \\)。",
+    "",
+    "\\[",
+    "f(x) = \\begin{cases} 1, & x \\in [0, 1] \\\\ 0, & \\text{otherwise} \\end{cases}",
+    "\\]",
+    "",
+    "单行块公式：\\[ x \\in [0, 1] \\]",
+  ].join("\n");
+
+  const out = rewriteBracketMathInText(input);
+  assert.equal(
+    out,
+    [
+      "设函数 $f(x) = (a + b)^2$，满足 $x \\in (0, 1)$。",
+      "",
+      "$$",
+      "f(x) = \\begin{cases} 1, & x \\in [0, 1] \\\\ 0, & \\text{otherwise} \\end{cases}",
+      "$$",
+      "",
+      "单行块公式：$$x \\in [0, 1]$$",
+    ].join("\n"),
+  );
+});
+
+test("handles CRLF, indented list blocks, blockquotes, and multi-line opening/closing content", () => {
+  const input = [
+    "- 列表公式：",
+    "  \\[",
+    "  E = mc^2",
+    "  \\]",
+    "> \\[",
+    "> a^2 + b^2 = c^2",
+    "> \\]",
+    "\\[ x = 1",
+    "y = 2 \\]",
+  ].join("\r\n");
+
+  const out = rewriteBracketMathInText(input);
+  assert.equal(
+    out,
+    [
+      "- 列表公式：",
+      "  $$",
+      "  E = mc^2",
+      "  $$",
+      "> $$",
+      "> a^2 + b^2 = c^2",
+      "> $$",
+      "$$",
+      "x = 1",
+      "y = 2",
+      "$$",
+    ].join("\n"),
+  );
+});
+
+test("guards fenced code blocks, inline code spans, escaped backslashes, and trailing digits", () => {
+  const input = [
+    "行内代码 `\\(x\\)` 与 `\\[y\\]` 不改，但 \\(x\\)2 应补空格，\\\\(not math\\\\) 不改。",
+    "```latex",
+    "\\(a + b\\)",
+    "\\[",
+    "c + d",
+    "\\]",
+    "```",
+    "围栏外 \\(z\\) 恢复转换。",
+  ].join("\n");
+
+  const out = rewriteBracketMathInText(input);
+  assert.equal(
+    out,
+    [
+      "行内代码 `\\(x\\)` 与 `\\[y\\]` 不改，但 $x$ 2 应补空格，\\\\(not math\\\\) 不改。",
+      "```latex",
+      "\\(a + b\\)",
+      "\\[",
+      "c + d",
+      "\\]",
+      "```",
+      "围栏外 $z$ 恢复转换。",
+    ].join("\n"),
+  );
+});
+
+test("stripMathDelimiters handles \\(...\\) as well as \\[...\\] and $ delimiters", () => {
+  assert.equal(stripMathDelimiters("\\( x + 1 \\)"), "x + 1");
+  assert.equal(stripMathDelimiters("\\[ E = mc^2 \\]"), "E = mc^2");
+  assert.equal(stripMathDelimiters("$$ a^2 $$"), "a^2");
+});

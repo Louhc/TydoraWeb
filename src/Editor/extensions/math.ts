@@ -3,6 +3,7 @@ import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
 import { Fragment } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import type MarkdownIt from "markdown-it";
+import { findClosingBackticks } from "../../wikilink/codeSpanGuard";
 
 // ============================================================================
 // \[ ... \] 显式转换（右键「插入 → 公式块」触发，不做自动解析）
@@ -19,25 +20,150 @@ declare module "@tiptap/core" {
   }
 }
 
+type InlineMathToken =
+  | { kind: "text"; value: string }
+  | { kind: "inline"; latex: string }
+  | { kind: "block"; latex: string };
+
+function hasEvenPrecedingBackslashes(s: string, idx: number): boolean {
+  let bs = 0;
+  for (let p = idx - 1; p >= 0 && s[p] === "\\"; p--) bs++;
+  return bs % 2 === 0;
+}
+
 /**
- * 粘贴文本预处理：把 \[...\] 包裹之公式块改写为 $$...$$（用户要求粘贴即转）。
- * 跨段形（独占行的 \[ / \]，含裸形）与同行转义形皆改；代码围栏内不动；
- * 同行裸 [x] 或为散文括號，不动。改写发生在 markdown 解析之前，故反斜杠尚在。
+ * 扫描文本中的同行 `\[...\]`（块级）与 `\(...\)`（行内），跳过成对反引号代码段：
+ * - 允许公式内部包含普通 `]`、`)`、`[...]`、`(...)`（如 `\[ x \in [0, 1] \]`、`\( f(x) = (a+b)^2 \)`）；
+ * - 仅识别前导反斜杠为偶数的 `\[` / `\(` 与 `\]` / `\)`，不误伤 `\\[`、`\\(`；
+ * - 未命中任何公式返回 null。
+ */
+function scanInlineMathTokens(text: string): InlineMathToken[] | null {
+  if (!text.includes("\\[") && !text.includes("\\(")) return null;
+  const tokens: InlineMathToken[] = [];
+  let changed = false;
+  let plainStart = 0;
+  let i = 0;
+  const n = text.length;
+
+  const pushPlain = (end: number) => {
+    if (end > plainStart) {
+      const slice = text.slice(plainStart, end);
+      const last = tokens[tokens.length - 1];
+      if (last && last.kind === "text") last.value += slice;
+      else tokens.push({ kind: "text", value: slice });
+    }
+  };
+
+  while (i < n) {
+    if (text[i] === "`" && hasEvenPrecedingBackslashes(text, i)) {
+      let tickLen = 0;
+      while (i + tickLen < n && text[i + tickLen] === "`") tickLen++;
+      const closeIdx = findClosingBackticks(text, i, tickLen);
+      if (closeIdx !== -1) {
+        i = closeIdx + tickLen;
+        continue;
+      }
+      i += tickLen;
+      continue;
+    }
+
+    if (text[i] === "\\" && i + 1 < n && hasEvenPrecedingBackslashes(text, i)) {
+      const next = text[i + 1];
+      if (next === "[" || next === "(") {
+        const closeChar = next === "[" ? "]" : ")";
+        let j = i + 2;
+        let closeIdx = -1;
+        while (j < n - 1) {
+          if (text[j] === "\\" && text[j + 1] === closeChar && hasEvenPrecedingBackslashes(text, j)) {
+            closeIdx = j;
+            break;
+          }
+          if (text[j] === "\\" && text[j + 1] === next && hasEvenPrecedingBackslashes(text, j)) {
+            break;
+          }
+          j++;
+        }
+        if (closeIdx >= 0) {
+          const inner = text.slice(i + 2, closeIdx).trim();
+          if (inner) {
+            pushPlain(i);
+            tokens.push({ kind: next === "[" ? "block" : "inline", latex: inner });
+            changed = true;
+            i = closeIdx + 2;
+            plainStart = i;
+            continue;
+          }
+        }
+      }
+    }
+    i++;
+  }
+
+  if (!changed) return null;
+  pushPlain(n);
+  return tokens;
+}
+
+function rewriteInlineMathDelimiters(line: string): string {
+  const tokens = scanInlineMathTokens(line);
+  if (!tokens) return line;
+  let out = "";
+  for (let idx = 0; idx < tokens.length; idx++) {
+    const tok = tokens[idx];
+    if (tok.kind === "text") {
+      out += tok.value;
+    } else if (tok.kind === "block") {
+      out += `$$${tok.latex}$$`;
+    } else {
+      // 避免与左侧紧贴的 `$` 粘连成 `$$`
+      if (out.endsWith("$") && !out.endsWith("\\$")) out += " ";
+      out += `$${tok.latex}$`;
+      const nextTok = tokens[idx + 1];
+      if (nextTok && nextTok.kind === "text" && nextTok.value.length > 0) {
+        const nextCode = nextTok.value.charCodeAt(0);
+        // 闭合 `$` 后若紧跟 ASCII 数字或 `$`，补空格防止 `isValidDelim` 拒收或粘连成 `$$`
+        if ((nextCode >= 48 && nextCode <= 57) || nextCode === 36) {
+          out += " ";
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * 粘贴文本预处理：把 ChatGPT 等来源的 `\[...\]` 改写为 `$$...$$`、`\(...\)` 改写为 `$...$`。
+ * - 支持跨行块级 `\[...\]`（含列表缩进、`>` 引用块前缀、首/尾行带公式内容，以及独占行裸 `[...]`）；
+ * - 支持同行 `\[...\]` 与 `\(...\)`（允许公式内含普通 `[...]` / `(...)`，自动去除分隔符内侧空白）；
+ * - 跳过代码围栏（``` / ~~~）与行内反引号代码段；同行裸 `[x]` / `(x)` 不动。
  */
 export function rewriteBracketMathInText(text: string): string {
-  const lines = text.split("\n");
+  if (!text || (!text.includes("[") && !text.includes("\\("))) return text;
+  const normalized = text.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
   const out: string[] = [];
   let inFence = false;
   let fenceChar = "";
+  let fenceLen = 0;
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const trim = line.trim();
+    const prefixMatch = /^(\s*(?:>\s*)*)/.exec(line);
+    const prefix = prefixMatch ? prefixMatch[1] : "";
+    const rest = line.slice(prefix.length);
+    const trim = rest.trim();
+
     const fence = /^(```+|~~~+)/.exec(trim);
     if (fence) {
       if (!inFence) {
         inFence = true;
         fenceChar = fence[1][0];
-      } else if (fence[1][0] === fenceChar && trim.replace(/[`~]/g, "") === "") {
+        fenceLen = fence[1].length;
+      } else if (
+        fence[1][0] === fenceChar &&
+        fence[1].length >= fenceLen &&
+        trim.slice(fence[1].length).trim() === ""
+      ) {
         inFence = false;
       }
       out.push(line);
@@ -47,43 +173,112 @@ export function rewriteBracketMathInText(text: string): string {
       out.push(line);
       continue;
     }
+
+    // 跨行块级形态 A：独占行的 `\[` 或裸 `[`
     if (trim === "\\[" || trim === "[") {
+      const isEscapedOpen = trim === "\\[";
       let j = i + 1;
       let close = -1;
       const inner: string[] = [];
+      let closePrefix = prefix;
+      let closeTrailing = "";
       for (; j < lines.length; j++) {
-        const t2 = lines[j].trim();
+        const pm2 = /^(\s*(?:>\s*)*)/.exec(lines[j]);
+        const p2 = pm2 ? pm2[1] : "";
+        const t2 = lines[j].slice(p2.length).trim();
         if (t2 === "\\]" || t2 === "]") {
           close = j;
+          closePrefix = p2;
+          break;
+        }
+        if (isEscapedOpen && t2.endsWith("\\]") && hasEvenPrecedingBackslashes(t2, t2.length - 2)) {
+          const beforeClose = t2.slice(0, -2).trimEnd();
+          if (beforeClose) closeTrailing = beforeClose;
+          close = j;
+          closePrefix = p2;
           break;
         }
         if (t2 === "\\[" || t2 === "[" || /^(```|~~~)/.test(t2)) break;
         inner.push(lines[j]);
       }
-      if (close >= 0 && inner.some((s) => s.trim() !== "")) {
-        const indent = line.slice(0, line.length - trim.length);
-        const cline = lines[close];
-        out.push(indent + "$$");
+      const hasBody =
+        inner.some((s) => s.replace(/^\s*(?:>\s*)*/, "").trim() !== "") || closeTrailing !== "";
+      if (close >= 0 && hasBody) {
+        out.push(prefix + "$$");
         out.push(...inner);
-        out.push(cline.slice(0, cline.length - cline.trim().length) + "$$");
+        if (closeTrailing) out.push(closePrefix + closeTrailing);
+        out.push(closePrefix + "$$");
         i = close;
         continue;
       }
     }
-    out.push(line.replace(/\\\[([^\]\n]+?)\\\]/g, (_m, inner: string) => "$$" + inner + "$$"));
+
+    // 跨行块级形态 B：行首以 `\[` 开头、本行未闭合，后续行以 `\]` 闭合
+    if (trim.startsWith("\\[") && !trim.slice(2).includes("\\]")) {
+      const firstBody = trim.slice(2).trim();
+      let j = i + 1;
+      let close = -1;
+      const inner: string[] = [];
+      let closePrefix = prefix;
+      let closeTrailing = "";
+      for (; j < lines.length; j++) {
+        const pm2 = /^(\s*(?:>\s*)*)/.exec(lines[j]);
+        const p2 = pm2 ? pm2[1] : "";
+        const t2 = lines[j].slice(p2.length).trim();
+        if (t2 === "\\]") {
+          close = j;
+          closePrefix = p2;
+          break;
+        }
+        if (t2.endsWith("\\]") && hasEvenPrecedingBackslashes(t2, t2.length - 2)) {
+          const beforeClose = t2.slice(0, -2).trimEnd();
+          if (beforeClose) closeTrailing = beforeClose;
+          close = j;
+          closePrefix = p2;
+          break;
+        }
+        if (t2.startsWith("\\[") || /^(```|~~~)/.test(t2)) break;
+        inner.push(lines[j]);
+      }
+      const hasBody =
+        firstBody !== "" ||
+        closeTrailing !== "" ||
+        inner.some((s) => s.replace(/^\s*(?:>\s*)*/, "").trim() !== "");
+      if (close >= 0 && hasBody) {
+        out.push(prefix + "$$");
+        if (firstBody) out.push(prefix + firstBody);
+        out.push(...inner);
+        if (closeTrailing) out.push(closePrefix + closeTrailing);
+        out.push(closePrefix + "$$");
+        i = close;
+        continue;
+      }
+    }
+
+    out.push(rewriteInlineMathDelimiters(line));
   }
   return out.join("\n");
 }
 
 /**
- * 粘贴 HTML 预处理：把 \[...\] 包裹之公式块改写为 $$...$$（网页复制走 HTML 通道，
- * 不经 transformPastedText，故须在此改）。跨段形按「叶块」序配对（独占块之 \[ / \]，含裸形）；
- * 同行转义形逐文本节点改；pre/code 内不动。改写后交 PM 解析，$$ 再由 template-live 收拢。
+ * 粘贴 HTML 预处理：把 ChatGPT / KaTeX / MathML 及 `\[...\]` / `\(...\)` 公式
+ * 转为 Tydora 数学节点 HTML（`div[data-type="block-math"]` / `span[data-type="inline-math"]`），
+ * 交 ProseMirror DOMParser 一步解析为公式节点（跳过 pre/code 内部）。
  */
 export function rewriteBracketMathInHtml(html: string): string {
-  if (!html.includes("[") && !html.includes("data-math-source")) return html;
+  if (
+    !html ||
+    (!html.includes("[") &&
+      !html.includes("\\(") &&
+      !html.includes("data-math-source") &&
+      !html.includes("katex") &&
+      !html.includes("annotation"))
+  ) {
+    return html;
+  }
+  if (typeof DOMParser === "undefined") return html;
+
   const parsed = new DOMParser().parseFromString(html, "text/html");
-  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const inCode = (el: Element | null): boolean => {
     let p = el;
     while (p) {
@@ -92,74 +287,262 @@ export function rewriteBracketMathInHtml(html: string): string {
     }
     return false;
   };
-  // 块级 latex 拆成 $$ / 本体逐行 / $$ 三段（文本节点不能含换行，PM 解析会折叠）；
-  // 单行则 $$latex$$ 一段，交 template-live 收拢
-  const blockHtml = (latex: string): string => {
-    const lines = latex.split("\n");
-    if (lines.length === 1) return `<p>$$${esc(latex)}$$</p>`;
-    return `<p>$$</p>${lines.map((l) => `<p>${esc(l)}</p>`).join("")}<p>$$</p>`;
+  const makeBlockMathEl = (latex: string, forceMultiline = false): HTMLDivElement => {
+    const div = parsed.createElement("div");
+    div.setAttribute("data-type", "block-math");
+    div.setAttribute("data-latex", latex);
+    if (forceMultiline || latex.includes("\n")) {
+      div.setAttribute("data-multiline", "1");
+    }
+    return div;
   };
-  // ChatGPT 等网页复制带 data-math-source（权威纯 latex）→ 直接取之，免解析分隔符
+  const makeInlineMathEl = (latex: string): HTMLSpanElement => {
+    const span = parsed.createElement("span");
+    span.setAttribute("data-type", "inline-math");
+    span.setAttribute("data-latex", latex.replace(/\s*\n\s*/g, " "));
+    return span;
+  };
+  const extractTexAnnotation = (root: Element): string => {
+    const ann =
+      root.querySelector('annotation[encoding="application/x-tex"]') ||
+      root.querySelector("math semantics annotation");
+    return (ann?.textContent || "").replace(/\r\n?/g, "\n").trim();
+  };
+  const extractTextWithBreaks = (node: Node): string => {
+    if (node.nodeType === 3) return node.nodeValue || "";
+    if (node.nodeType !== 1) return "";
+    const el = node as Element;
+    if (el.tagName === "BR") return "\n";
+    let acc = "";
+    for (const child of Array.from(el.childNodes)) {
+      acc += extractTextWithBreaks(child);
+    }
+    return acc;
+  };
+  const hasOnlyEmptySiblings = (parent: Element, keep: Node): boolean => {
+    for (const child of Array.from(parent.childNodes)) {
+      if (child === keep) continue;
+      if (child.nodeType === 3 && !(child.nodeValue || "").trim()) continue;
+      return false;
+    }
+    return true;
+  };
+  const replaceWithBlockMath = (target: Element, latex: string, forceMultiline = false) => {
+    let anchor: Element = target;
+    // 若外层仅为无其他内容的纯包裹 span/p/div，提升替换目标避免残留空 <p></p>
+    while (anchor.parentElement && anchor.parentElement !== parsed.body) {
+      const parent = anchor.parentElement;
+      if (
+        (parent.tagName === "SPAN" || parent.tagName === "P" || parent.tagName === "DIV") &&
+        hasOnlyEmptySiblings(parent, anchor)
+      ) {
+        anchor = parent;
+      } else {
+        break;
+      }
+    }
+    anchor.replaceWith(makeBlockMathEl(latex, forceMultiline));
+  };
+
+  // 1. 带 data-math-source（权威纯 LaTeX）→ 直接转为数学节点
   for (const el of Array.from(parsed.body.querySelectorAll("[data-math-source]"))) {
-    if (inCode(el)) continue;
-    const latex = el.getAttribute("data-math-source") || "";
-    if (!latex.trim()) continue;
+    if (!el.isConnected || inCode(el)) continue;
+    const latex = (el.getAttribute("data-math-source") || "").replace(/\r\n?/g, "\n").trim();
+    if (!latex) continue;
     const display = el.getAttribute("data-math-display") !== "false";
     if (display) {
-      el.insertAdjacentHTML("afterend", blockHtml(latex));
-      el.remove();
+      replaceWithBlockMath(el, latex, latex.includes("\n"));
     } else {
-      // 行内：原地换文本节点，保住所在段落之上下文
-      el.replaceWith(parsed.createTextNode("$" + latex + "$"));
+      el.replaceWith(makeInlineMathEl(latex));
     }
   }
+
+  // 2. KaTeX / MathML 渲染 DOM（ChatGPT、DeepSeek、Claude 等网页拖选复制）
+  for (const el of Array.from(parsed.body.querySelectorAll(".katex-display"))) {
+    if (!el.isConnected || inCode(el)) continue;
+    const latex = extractTexAnnotation(el);
+    if (!latex) continue;
+    replaceWithBlockMath(el, latex, latex.includes("\n"));
+  }
+  for (const el of Array.from(parsed.body.querySelectorAll(".katex"))) {
+    if (!el.isConnected || inCode(el)) continue;
+    const latex = extractTexAnnotation(el);
+    if (!latex) continue;
+    const mathEl = el.querySelector("math");
+    const isBlock = mathEl?.getAttribute("display") === "block";
+    if (isBlock) {
+      replaceWithBlockMath(el, latex, latex.includes("\n"));
+    } else {
+      el.replaceWith(makeInlineMathEl(latex));
+    }
+  }
+  for (const ann of Array.from(parsed.body.querySelectorAll('math annotation[encoding="application/x-tex"]'))) {
+    if (!ann.isConnected || inCode(ann)) continue;
+    const latex = (ann.textContent || "").replace(/\r\n?/g, "\n").trim();
+    if (!latex) continue;
+    const mathEl = ann.closest("math");
+    const container = ann.closest("mjx-container") || mathEl;
+    if (!container || !container.isConnected) continue;
+    const isBlock =
+      mathEl?.getAttribute("display") === "block" ||
+      container.getAttribute("display") === "true";
+    if (isBlock) {
+      replaceWithBlockMath(container, latex, latex.includes("\n"));
+    } else {
+      container.replaceWith(makeInlineMathEl(latex));
+    }
+  }
+
+  // 3. 块级字面量 `\[...\]`（单块跨行/单块独占/跨块配对）
   const BLOCK = "p,div,li,h1,h2,h3,h4,h5,h6,blockquote";
   const leaves = Array.from(parsed.body.querySelectorAll(BLOCK)).filter(
-    (el) => !el.querySelector(BLOCK),
+    (el) => !el.querySelector(BLOCK) && el.getAttribute("data-type") !== "block-math",
   );
   let open = -1;
   for (let i = 0; i < leaves.length; i++) {
-    const t = (leaves[i].textContent || "").trim();
-    // 单个文本节点内跨行之 \[...\]（ChatGPT 之 div>span 即此形，无 data-math-source 时亦收）
-    const wrapped =
-      (t.startsWith("\\[") && t.endsWith("\\]") && t.length > 4) ||
-      (t.startsWith("[") && t.endsWith("]") && t.length > 2);
-    if (wrapped && t.includes("\n") && !inCode(leaves[i])) {
-      const inner = t.slice(t.startsWith("\\[") ? 2 : 1, t.endsWith("\\]") ? -2 : -1).trim();
+    const leaf = leaves[i];
+    if (!leaf.isConnected || inCode(leaf)) continue;
+    const rawText = extractTextWithBreaks(leaf).replace(/\r\n?/g, "\n");
+    const t = rawText.trim();
+
+    // 3a. 单个叶块本身被 `\[...\]` 完整包裹（支持单行或 `<br>`/`\n` 跨行，不含提前闭合的 `\]`）
+    if (t.startsWith("\\[") && t.endsWith("\\]") && t.length > 4) {
+      const middle = t.slice(2, -2);
+      const hasEarlyClose = (() => {
+        for (let k = 0; k < middle.length - 1; k++) {
+          if (middle[k] === "\\" && middle[k + 1] === "]" && hasEvenPrecedingBackslashes(middle, k)) {
+            return true;
+          }
+        }
+        return false;
+      })();
+      if (!hasEarlyClose) {
+        const inner = middle.trim();
+        if (inner) {
+          replaceWithBlockMath(leaf, inner, t.includes("\n"));
+          open = -1;
+          continue;
+        }
+      }
+    }
+
+    // 3b. 单个叶块跨行裸 `[...]`（旧版/特殊网页兼容）
+    if (t.includes("\n") && t.startsWith("[") && t.endsWith("]") && t.length > 2) {
+      const inner = t.slice(1, -1).trim();
       if (inner) {
-        leaves[i].insertAdjacentHTML("afterend", blockHtml(inner));
-        leaves[i].remove();
+        replaceWithBlockMath(leaf, inner, true);
         open = -1;
         continue;
       }
     }
+
+    // 3c. 跨叶块配对（独占块之 `\[` ... `\]`，含裸形 `[` ... `]`）
     if (t === "\\[" || t === "[") {
       open = i;
     } else if ((t === "\\]" || t === "]") && open >= 0) {
-      const inner = leaves.slice(open + 1, i);
-      if (inner.length > 0 && inner.some((el) => (el.textContent || "").trim() !== "")) {
-        leaves[open].textContent = "$$";
-        leaves[i].textContent = "$$";
+      const innerLeaves = leaves.slice(open + 1, i);
+      const bodyLines = innerLeaves.map((el) => extractTextWithBreaks(el).replace(/\r\n?/g, "\n"));
+      const latex = bodyLines.join("\n").trim();
+      if (innerLeaves.length > 0 && latex) {
+        leaves[open].replaceWith(makeBlockMathEl(latex, true));
+        for (let k = open + 1; k <= i; k++) leaves[k].remove();
       }
       open = -1;
     }
   }
+
+  // 4. 文本节点内的同行 `\[...\]` 与 `\(...\)`
   // 4 = NodeFilter.SHOW_TEXT（jsdom 全局无 NodeFilter，用字面量免 ReferenceError）
   const walker = parsed.createTreeWalker(parsed.body, 4);
   const texts: Text[] = [];
   while (walker.nextNode()) texts.push(walker.currentNode as Text);
   for (const tn of texts) {
-    if (inCode(tn.parentElement)) continue;
+    if (!tn.isConnected || inCode(tn.parentElement)) continue;
     const v = tn.nodeValue || "";
-    if (v.includes("\\[")) tn.nodeValue = v.replace(/\\\[([^\]\n]+?)\\\]/g, (_m, inner: string) => "$$" + inner + "$$");
+    const tokens = scanInlineMathTokens(v);
+    if (!tokens) continue;
+    const frag = parsed.createDocumentFragment();
+    for (const tok of tokens) {
+      if (tok.kind === "text") {
+        frag.appendChild(parsed.createTextNode(tok.value));
+      } else if (tok.kind === "block") {
+        frag.appendChild(makeBlockMathEl(tok.latex, tok.latex.includes("\n")));
+      } else {
+        frag.appendChild(makeInlineMathEl(tok.latex));
+      }
+    }
+    tn.replaceWith(frag);
   }
+
+  // 5. 规范化落在 <p> 内部的 div[data-type="block-math"]：
+  // HTML5 解析器遇到 <p><div>...</div></p> 会自动吐出空 <p></p>，此处直接按块拆分并过滤空白段
+  for (const bm of Array.from(parsed.body.querySelectorAll('p div[data-type="block-math"]'))) {
+    const p = bm.closest("p");
+    if (!p || !p.isConnected) continue;
+    // 若 block-math 被内联 span 包裹，先将其平铺拆至 <p> 直接子级
+    let cur: Element = bm;
+    while (cur.parentElement && cur.parentElement !== p) {
+      const parent = cur.parentElement;
+      const beforeFrag = parsed.createDocumentFragment();
+      const afterFrag = parsed.createDocumentFragment();
+      let seen = false;
+      for (const ch of Array.from(parent.childNodes)) {
+        if (ch === cur) {
+          seen = true;
+          continue;
+        }
+        (seen ? afterFrag : beforeFrag).appendChild(ch);
+      }
+      if (beforeFrag.childNodes.length > 0) {
+        const beforeEl = parent.cloneNode(false) as Element;
+        beforeEl.appendChild(beforeFrag);
+        parent.before(beforeEl);
+      }
+      parent.before(cur);
+      if (afterFrag.childNodes.length > 0) {
+        const afterEl = parent.cloneNode(false) as Element;
+        afterEl.appendChild(afterFrag);
+        parent.after(afterEl);
+      }
+      parent.remove();
+    }
+  }
+  for (const p of Array.from(parsed.body.querySelectorAll("p"))) {
+    if (!p.querySelector(':scope > div[data-type="block-math"]')) continue;
+    const outNodes: Node[] = [];
+    let buf: Node[] = [];
+    const flushBuf = () => {
+      if (buf.length === 0) return;
+      const hasContent = buf.some(
+        (n) => (n.nodeType === 3 ? (n.nodeValue || "").trim() !== "" : (n.textContent || "").trim() !== "" || (n.nodeType === 1 && (n as Element).querySelector("img,span[data-type],br"))),
+      );
+      if (hasContent) {
+        const clone = p.cloneNode(false) as Element;
+        for (const n of buf) clone.appendChild(n);
+        outNodes.push(clone);
+      }
+      buf = [];
+    };
+    for (const ch of Array.from(p.childNodes)) {
+      if (ch.nodeType === 1 && (ch as Element).matches('div[data-type="block-math"]')) {
+        flushBuf();
+        outNodes.push(ch);
+      } else {
+        buf.push(ch);
+      }
+    }
+    flushBuf();
+    p.replaceWith(...outNodes);
+  }
+
   return parsed.body.innerHTML;
 }
 
-/** 削掉latex外层包裹的分隔符（\[ \] / [ ] / $$ / $）：旧版误插的节点自带分隔符，编辑时须还原纯本体 */
+/** 削掉latex外层包裹的分隔符（\[ \] / \( \) / [ ] / $$ / $）：旧版误插的节点自带分隔符，编辑时须还原纯本体 */
 export function stripMathDelimiters(latex: string): string {
   let s = latex.trim();
   if (s.startsWith("\\[") && s.endsWith("\\]") && s.length > 4) s = s.slice(2, -2);
+  else if (s.startsWith("\\(") && s.endsWith("\\)") && s.length > 4) s = s.slice(2, -2);
   else if (s.startsWith("[") && s.endsWith("]") && s.length > 2) s = s.slice(1, -1);
   else if (s.startsWith("$$") && s.endsWith("$$") && s.length > 4) s = s.slice(2, -2);
   else if (s.startsWith("$") && s.endsWith("$") && s.length > 2) s = s.slice(1, -1);

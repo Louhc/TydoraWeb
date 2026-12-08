@@ -32,7 +32,11 @@ import { TextColor } from "@/Editor/extensions/text-color";
 import { FontFamily } from "@/Editor/extensions/font-family";
 import { TydoraHighlight } from "@/Editor/extensions/highlight-ext";
 import { Markdown } from "tiptap-markdown";
-import { Math as MathExtension } from "@/Editor/extensions/math";
+import {
+  Math as MathExtension,
+  rewriteBracketMathInHtml,
+  rewriteBracketMathInText,
+} from "@/Editor/extensions/math";
 import { Underline } from "@/Editor/extensions/underline";
 import { Ruby } from "@/Editor/extensions/ruby";
 import { Toc } from "@/Editor/extensions/toc";
@@ -383,7 +387,21 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     }),
     content: value,
     editorProps: {
-      transformPastedHTML: sanitizePastedHtml,
+      transformPastedText: (text, _plain, view) => {
+        const $from = view.state.selection.$from;
+        const inCode =
+          Boolean($from.parent.type.spec.code) ||
+          $from.marks().some((m) => Boolean(m.type.spec.code));
+        return inCode ? text : rewriteBracketMathInText(text);
+      },
+      transformPastedHTML: (html, view) => {
+        const $from = view.state.selection.$from;
+        const inCode =
+          Boolean($from.parent.type.spec.code) ||
+          $from.marks().some((m) => Boolean(m.type.spec.code));
+        const withMath = inCode ? html : rewriteBracketMathInHtml(html);
+        return sanitizePastedHtml(withMath);
+      },
       handlePaste: (_view, event) => {
         if (!editableRef.current || !onUploadRef.current) return false;
         const files = Array.from(event.clipboardData?.files ?? []).filter((f) =>
