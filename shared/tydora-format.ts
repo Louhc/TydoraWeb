@@ -21,6 +21,122 @@ export const TYDORA_FORMAT = "tydora" as const;
 export const TYDORA_VERSION = 1 as const;
 export const TYDORA_EXT = ".tydora" as const;
 
+/** Linux/POSIX 文件系统单路径组件字节上限（NAME_MAX = 255 UTF-8 字节） */
+export const FS_NAME_MAX_BYTES = 255;
+/** `.tydora` 扩展名占用的 UTF-8 字节数（7 字节） */
+export const TYDORA_EXT_BYTES = 7;
+/** 单个文档文件名（不含 `.tydora` 扩展名）允许的最大 UTF-8 字节数（248 字节） */
+export const MAX_DOC_SEGMENT_BYTES = FS_NAME_MAX_BYTES - TYDORA_EXT_BYTES;
+/** 单个目录名组件允许的最大 UTF-8 字节数（255 字节） */
+export const MAX_DIR_SEGMENT_BYTES = FS_NAME_MAX_BYTES;
+/** 相对路径（slug，文档含 `.tydora` 扩展名）允许的最大 UTF-8 总字节数 */
+export const MAX_SLUG_TOTAL_BYTES = 1024;
+/** 服务端完整磁盘路径允许的最大 UTF-8 总字节数（POSIX PATH_MAX = 4096） */
+export const FS_PATH_MAX_BYTES = 4096;
+
+export const FILENAME_TOO_LONG_MESSAGE = "文件名过长，请缩短名称后重试。";
+
+const RESERVED_FS_SEGMENT_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
+const utf8Encoder = new TextEncoder();
+
+/** 跨环境（浏览器与 Node.js）计算字符串的 UTF-8 字节长度 */
+export function utf8ByteLength(value: string): number {
+  return utf8Encoder.encode(value).byteLength;
+}
+
+export type SlugValidationCode =
+  | "empty"
+  | "invalid_chars"
+  | "path_traversal"
+  | "reserved_name"
+  | "component_too_long"
+  | "filename_too_long"
+  | "path_too_long";
+
+export interface SlugValidationResult {
+  valid: boolean;
+  code?: SlugValidationCode;
+  message?: string;
+}
+
+/**
+ * 统一校验文档 slug 或目录路径的合法性与 UTF-8 文件系统字节边界：
+ * - 校验控制字符、路径遍历（`..` / `.`）、反斜杠、首尾斜杠、连续斜杠与系统保留名；
+ * - 按 UTF-8 字节长度逐段校验每个路径组件，文档末段预留 `.tydora`（7 字节）空间，严格不超过 255 字节；
+ * - 校验完整相对路径 UTF-8 总字节数不超过上限。
+ */
+export function validateSlug(
+  slug: unknown,
+  options?: { kind?: "doc" | "folder" },
+): SlugValidationResult {
+  const kind = options?.kind ?? "doc";
+  if (typeof slug !== "string" || slug.length === 0) {
+    return { valid: false, code: "empty", message: "路径不能为空" };
+  }
+  if (/[\x00-\x1f\x7f]/.test(slug)) {
+    return { valid: false, code: "invalid_chars", message: "路径包含非法控制字符" };
+  }
+  if (
+    slug.startsWith("/") ||
+    slug.endsWith("/") ||
+    slug.includes("//") ||
+    slug.includes("\\")
+  ) {
+    return {
+      valid: false,
+      code: "invalid_chars",
+      message: "路径不能包含反斜杠、连续斜杠或首尾斜杠",
+    };
+  }
+  if (slug.includes("..")) {
+    return { valid: false, code: "path_traversal", message: "路径不能包含 .. 目录跳转" };
+  }
+
+  const segments = slug.split("/");
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (!seg || seg === "." || seg === "..") {
+      return { valid: false, code: "path_traversal", message: "路径包含非法目录片段" };
+    }
+    if (RESERVED_FS_SEGMENT_RE.test(seg)) {
+      return {
+        valid: false,
+        code: "reserved_name",
+        message: "名称使用了系统保留字，请更换其他名称",
+      };
+    }
+
+    const segBytes = utf8ByteLength(seg);
+    const isDocLeaf = kind === "doc" && i === segments.length - 1;
+    if (isDocLeaf) {
+      if (segBytes + TYDORA_EXT_BYTES > FS_NAME_MAX_BYTES) {
+        return {
+          valid: false,
+          code: "filename_too_long",
+          message: FILENAME_TOO_LONG_MESSAGE,
+        };
+      }
+    } else if (segBytes > MAX_DIR_SEGMENT_BYTES) {
+      return {
+        valid: false,
+        code: "component_too_long",
+        message: FILENAME_TOO_LONG_MESSAGE,
+      };
+    }
+  }
+
+  const totalBytes = utf8ByteLength(slug) + (kind === "doc" ? TYDORA_EXT_BYTES : 0);
+  if (totalBytes > MAX_SLUG_TOTAL_BYTES) {
+    return {
+      valid: false,
+      code: "path_too_long",
+      message: FILENAME_TOO_LONG_MESSAGE,
+    };
+  }
+
+  return { valid: true };
+}
+
 export interface TydoraDocument {
   format: typeof TYDORA_FORMAT;
   version: typeof TYDORA_VERSION;
@@ -50,19 +166,14 @@ export interface TocOptions {
   maxLevel?: number;
 }
 
-/** 校验 slug 合法性：允许中文/空格/子目录，拒绝路径遍历与控制字符 */
+/** 校验文档 slug 合法性：允许中文/空格/Emoji/子目录，严格按 UTF-8 字节上限与安全规则校验 */
 export function isValidSlug(slug: unknown): slug is string {
-  return (
-    typeof slug === "string" &&
-    slug.length > 0 &&
-    slug.length <= 200 &&
-    !slug.startsWith("/") &&
-    !slug.endsWith("/") &&
-    !slug.includes("//") &&
-    !slug.includes("\\") &&
-    !slug.includes("..") &&
-    !/[\x00-\x1f]/.test(slug)
-  );
+  return validateSlug(slug, { kind: "doc" }).valid;
+}
+
+/** 校验目录路径合法性：逐段按 255 字节 UTF-8 上限与安全规则校验 */
+export function isValidFolderPath(dir: unknown): dir is string {
+  return validateSlug(dir, { kind: "folder" }).valid;
 }
 
 /** 构造标准 `.tydora` v1 文档信封 */
