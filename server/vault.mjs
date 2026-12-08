@@ -6,18 +6,17 @@ import path from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import {
+  FILENAME_TOO_LONG_MESSAGE,
+  FS_PATH_MAX_BYTES,
   TYDORA_EXT,
   createTydoraDocument,
-  extractTagsFromMarkdown,
-  foldQuery,
-  foldText,
+  isValidFolderPath,
   isValidSlug,
-  matchContent,
-  matchesTagQuery,
-  parseTagSearchQuery,
   parseTydoraDocument,
   serializeTydoraDocument,
+  validateSlug,
 } from "./dist/shared.mjs";
+import { createSearchIndex } from "./search-index.mjs";
 
 const HISTORY_KEEP_PER_NOTE = 30;
 const TOMBSTONE_TTL_MS = 60 * 60 * 1000; // 1 小时
@@ -205,7 +204,8 @@ async function writeAtomicWithFs(
 ) {
   const dir = path.dirname(targetPath);
   await fsOps.mkdir(dir, { recursive: true });
-  const tmp = `${targetPath}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+  // 同目录定长隐藏临时文件名（24 字节），避免目标文件名接近 255 UTF-8 字节上限时拼接后缀触发 ENAMETOOLONG
+  const tmp = path.join(dir, `.tydora-${crypto.randomBytes(6).toString("hex")}.tmp`);
   if (durable) {
     let fh = null;
     let writeErr = null;
@@ -258,7 +258,7 @@ function isSha256Hex(value) {
 
 function isCanonicalJournalPath(value) {
   return (
-    isValidSlug(value) &&
+    isValidFolderPath(value) &&
     value.trim().length > 0 &&
     !/[\x7f]/.test(value) &&
     !/^[a-zA-Z]:/.test(value) &&
@@ -724,12 +724,29 @@ export async function createVaultStore({
     });
   }
 
+  function assertSafeVaultPath(fullPath) {
+    const resolvedVault = path.resolve(vaultDir);
+    const resolvedTarget = path.resolve(fullPath);
+    const rel = path.relative(resolvedVault, resolvedTarget);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+      const err = new Error("路径越界，已拒绝访问");
+      err.code = "BAD_PATH";
+      throw err;
+    }
+    if (Buffer.byteLength(resolvedTarget, "utf8") > FS_PATH_MAX_BYTES) {
+      const err = new Error(FILENAME_TOO_LONG_MESSAGE);
+      err.code = "FILENAME_TOO_LONG";
+      throw err;
+    }
+    return resolvedTarget;
+  }
+
   function docPathOf(slug) {
-    return path.join(vaultDir, slug + TYDORA_EXT);
+    return assertSafeVaultPath(path.join(vaultDir, slug + TYDORA_EXT));
   }
 
   function folderPathOf(dirPath) {
-    return path.join(vaultDir, dirPath);
+    return assertSafeVaultPath(path.join(vaultDir, dirPath));
   }
 
   function renameOwnerMarkerPath(dirPath, txId) {
@@ -1023,6 +1040,7 @@ export async function createVaultStore({
       });
       await writeAtomic(docPathOf(slug), serializeTydoraDocument(doc));
       clearTombstone(slug);
+      await searchIndex.upsert(slug, doc, meta[slug]);
       return { conflict: false, doc };
     });
   }
@@ -1156,6 +1174,7 @@ export async function createVaultStore({
         docId: serverDocId,
       });
       await writeAtomic(targetPath, serializeTydoraDocument(doc));
+      await searchIndex.upsert(slug, doc, meta[slug]);
 
       if (force) {
         recordAudit({
@@ -1193,6 +1212,7 @@ export async function createVaultStore({
       }
       await unlink(targetPath).catch(() => {});
       recordTombstone(slug, docId);
+      await searchIndex.remove(slug);
       return { existed: Boolean(existingRaw), docId };
     });
   }
@@ -1237,19 +1257,20 @@ export async function createVaultStore({
           }
         });
       }
+      await searchIndex.renameEntry(fromSlug, toSlug, doc);
       return { doc };
     });
   }
 
   async function listSlugsByPrefix(dirPrefix) {
-    if (!isValidSlug(dirPrefix)) return [];
+    if (!isValidFolderPath(dirPrefix)) return [];
     const slugs = await walkSlugs();
     const prefix = `${dirPrefix}/`;
     return slugs.filter((s) => s.startsWith(prefix));
   }
 
   async function folderExists(dirPath) {
-    if (!isValidSlug(dirPath)) return false;
+    if (!isValidFolderPath(dirPath)) return false;
     try {
       const st = await stat(folderPathOf(dirPath));
       return st.isDirectory();
@@ -1259,7 +1280,14 @@ export async function createVaultStore({
   }
 
   async function createFolder(dirPath) {
-    if (!isValidSlug(dirPath)) throw new Error("bad folder");
+    const v = validateSlug(dirPath, { kind: "folder" });
+    if (!v.valid) {
+      const err = new Error(v.message || "bad folder");
+      if (v.code === "component_too_long" || v.code === "filename_too_long" || v.code === "path_too_long") {
+        err.code = "FILENAME_TOO_LONG";
+      }
+      throw err;
+    }
     assertNotQuarantined({ dirs: [dirPath], slugs: [dirPath] });
     return withNamespaceLock({ dirs: [dirPath], slugs: [dirPath] }, async () => {
       if (await docExists(dirPath)) {
@@ -1278,7 +1306,7 @@ export async function createVaultStore({
   }
 
   async function renameEmptyFolder(fromDir, toDir) {
-    if (!isValidSlug(fromDir) || !isValidSlug(toDir)) throw new Error("bad folder");
+    if (!isValidFolderPath(fromDir) || !isValidFolderPath(toDir)) throw new Error("bad folder");
     const fromFull = folderPathOf(fromDir);
     const toFull = folderPathOf(toDir);
     await mkdir(path.dirname(toFull), { recursive: true });
@@ -1286,7 +1314,7 @@ export async function createVaultStore({
   }
 
   async function removeFolderDir(dirPath) {
-    if (!isValidSlug(dirPath)) throw new Error("bad folder");
+    if (!isValidFolderPath(dirPath)) throw new Error("bad folder");
     const target = folderPathOf(dirPath);
     await rm(target, { recursive: true, force: true });
   }
@@ -1297,8 +1325,21 @@ export async function createVaultStore({
    * 异常分支：started/in_progress/committing(未落盘meta) → 运行时回滚 → 成功删除 journal / 失败置 rollback_failed 并隔离
    */
   async function renameFolderBatch(fromDir, toDir, { checkPermissions } = {}) {
-    if (!isCanonicalJournalPath(fromDir) || !isCanonicalJournalPath(toDir)) {
-      return { status: 400, payload: { error: "bad folder", message: "目录路径不合法" } };
+    const fromCheck = validateSlug(fromDir, { kind: "folder" });
+    const toCheck = validateSlug(toDir, { kind: "folder" });
+    if (!fromCheck.valid || !toCheck.valid || !isCanonicalJournalPath(fromDir) || !isCanonicalJournalPath(toDir)) {
+      const failed = !toCheck.valid ? toCheck : fromCheck;
+      const isTooLong =
+        failed.code === "component_too_long" ||
+        failed.code === "filename_too_long" ||
+        failed.code === "path_too_long";
+      return {
+        status: 400,
+        payload: {
+          error: isTooLong ? "filename_too_long" : "bad folder",
+          message: failed.message || "目录路径不合法",
+        },
+      };
     }
     assertNotQuarantined({ dirs: [fromDir, toDir] });
     if (fromDir === toDir) {
@@ -1351,6 +1392,31 @@ export async function createVaultStore({
 
       const targetSlugs = slugs.map((oldSlug) => `${toDir}${oldSlug.slice(fromDir.length)}`);
       const targetSubDirs = subDirs.map((d) => `${toDir}${d.slice(fromDir.length)}`);
+
+      for (const nextSlug of targetSlugs) {
+        const check = validateSlug(nextSlug, { kind: "doc" });
+        if (!check.valid) {
+          return {
+            status: 400,
+            payload: {
+              error: "filename_too_long",
+              message: check.message || FILENAME_TOO_LONG_MESSAGE,
+            },
+          };
+        }
+      }
+      for (const nextSub of targetSubDirs) {
+        const check = validateSlug(nextSub, { kind: "folder" });
+        if (!check.valid) {
+          return {
+            status: 400,
+            payload: {
+              error: "filename_too_long",
+              message: check.message || FILENAME_TOO_LONG_MESSAGE,
+            },
+          };
+        }
+      }
 
       return withNamespaceLock(
         { dirs: [...subDirs, ...targetSubDirs], slugs: [...slugs, ...targetSlugs] },
@@ -1632,6 +1698,7 @@ export async function createVaultStore({
               }
             }
 
+            await searchIndex.syncFolderMove(slugs, targetSlugs);
             return {
               status: 200,
               payload: { ok: true, moved: plan },
@@ -1796,6 +1863,7 @@ export async function createVaultStore({
                 );
               }
             }
+            await searchIndex.invalidate().catch(() => {});
             throw err;
           }
         },
@@ -2456,6 +2524,9 @@ export async function createVaultStore({
         });
       }
     }
+    if (recoveryReport.recovered.length > 0) {
+      await searchIndex.invalidate().catch(() => {});
+    }
   }
 
   /**
@@ -2466,8 +2537,19 @@ export async function createVaultStore({
    * 4. 提交 meta.json 与 tombstone，若提交失败则原子 rename 回原路径并恢复 meta。
    */
   async function deleteFolderBatch(dirPath, { checkPermissions } = {}) {
-    if (!isValidSlug(dirPath)) {
-      return { status: 400, payload: { error: "bad folder", message: "目录路径不合法" } };
+    const dirCheck = validateSlug(dirPath, { kind: "folder" });
+    if (!dirCheck.valid) {
+      const isTooLong =
+        dirCheck.code === "component_too_long" ||
+        dirCheck.code === "filename_too_long" ||
+        dirCheck.code === "path_too_long";
+      return {
+        status: 400,
+        payload: {
+          error: isTooLong ? "filename_too_long" : "bad folder",
+          message: dirCheck.message || "目录路径不合法",
+        },
+      };
     }
     assertNotQuarantined({ dirs: [dirPath] });
 
@@ -2556,6 +2638,7 @@ export async function createVaultStore({
           recordTombstone(slug, docIds.get(slug) || "");
         }
         await rm(stagePath, { recursive: true, force: true }).catch(() => {});
+        await searchIndex.removeMany(slugs);
 
         return {
           status: 200,
@@ -2580,74 +2663,22 @@ export async function createVaultStore({
     return out;
   }
 
+  const searchIndex = createSearchIndex({
+    rootDir,
+    metaFile,
+    walkSlugs: () => walkSlugs(),
+    readDoc: (s) => readDoc(s),
+    getMetaEntry: (s) => meta[s],
+    writeAtomic: writeAtomicBound,
+  });
+
   /**
-   * 全库全文搜索（复用 shared/vault-search.ts：T1 字形折叠 + Ruby 三形 + `#标签 关键字`）。
+   * 全库全文搜索（复用 shared/vault-search.ts：T1 字形折叠 + Ruby 三形 + `#标签 关键字`）：
+   * - 优先走服务端增量索引（有界内存 + 多进程 generation 戳同步）；
+   * - 索引异常或损坏时自动回退安全全量扫描并重建索引。
    */
   async function searchNotes(rawQuery, maxFiles = 50) {
-    const trimmed = String(rawQuery || "").trim();
-    if (!trimmed) {
-      return { query: "", tag: null, keyword: "", totalFiles: 0, results: [] };
-    }
-
-    const parsedTag = parseTagSearchQuery(trimmed);
-    const tagFilter = parsedTag ? parsedTag.tag : null;
-    const keyword = parsedTag ? parsedTag.keyword : trimmed;
-    const foldedKeyword = keyword ? foldQuery(keyword.toLowerCase()) : "";
-
-    const slugs = await walkSlugs();
-    const results = [];
-
-    for (const slug of slugs) {
-      let doc;
-      try {
-        doc = await readDoc(slug);
-      } catch {
-        continue;
-      }
-      const title = doc.title || slug;
-      const body = doc.body || "";
-
-      if (tagFilter) {
-        const fileTags = extractTagsFromMarkdown(body);
-        if (!fileTags.some((t) => matchesTagQuery(t, tagFilter))) {
-          continue;
-        }
-        if (!foldedKeyword) {
-          results.push({
-            slug,
-            title,
-            published: !!meta[slug]?.published,
-            matches: [],
-            score: 1,
-          });
-          continue;
-        }
-      }
-
-      const titleHit = foldText(title.toLowerCase()).includes(foldedKeyword);
-      const slugHit = foldText(slug.toLowerCase()).includes(foldedKeyword);
-      const lineMatches = matchContent(body, foldedKeyword, 5);
-
-      if (titleHit || slugHit || lineMatches) {
-        results.push({
-          slug,
-          title,
-          published: !!meta[slug]?.published,
-          matches: lineMatches || [],
-          score: (titleHit ? 4 : 0) + (slugHit ? 2 : 0) + (lineMatches ? lineMatches.length : 0),
-        });
-      }
-    }
-
-    results.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, "zh-Hans-CN"));
-    const totalFiles = results.length;
-    return {
-      query: trimmed,
-      tag: tagFilter,
-      keyword,
-      totalFiles,
-      results: results.slice(0, maxFiles).map(({ score: _score, ...item }) => item),
-    };
+    return searchIndex.search(rawQuery, maxFiles);
   }
 
   async function walkSlugs(dir = vaultDir, base = "", out = []) {
@@ -2747,6 +2778,7 @@ export async function createVaultStore({
         meta[slug] = { ...(meta[slug] || {}), ...patch };
         await writeAtomic(metaFile, JSON.stringify(meta, null, 2));
       });
+      await searchIndex.updateMeta(slug, meta[slug]);
     },
     deleteMetaEntry: async (slug) => {
       assertNotQuarantined({ slugs: [slug] });
@@ -2754,6 +2786,7 @@ export async function createVaultStore({
         delete meta[slug];
         await writeAtomic(metaFile, JSON.stringify(meta, null, 2));
       });
+      await searchIndex.updateMeta(slug, undefined);
     },
     withNamespaceLock,
     withDirLock,
@@ -2790,6 +2823,10 @@ export async function createVaultStore({
     recoverPendingJournals,
     listFolders,
     searchNotes,
+    rebuildSearchIndex: () => searchIndex.rebuild(),
+    getSearchIndexStats: () => searchIndex.getStats(),
+    invalidateSearchIndex: () => searchIndex.invalidate(),
+    _corruptSearchIndexForTest: () => searchIndex.simulateCorruptionForTest(),
     listNotes,
     saveImageAsset,
     readImageAsset,
