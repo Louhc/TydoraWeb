@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { Editor } from "@tiptap/core";
 import {
   Bold,
   CheckSquare,
@@ -38,6 +39,7 @@ import {
 
 interface FormatToolbarProps {
   cmdCtx: CommandContext;
+  editor?: Editor | null;
   activeSlug?: string;
   disabled: boolean;
 }
@@ -123,9 +125,7 @@ const EMPTY_ACTIVE: ActiveFormats = {
   highlight: false,
 };
 
-function readActiveFormats(cmdCtx: CommandContext): ActiveFormats {
-  if (cmdCtx.mode !== "wysiwym") return EMPTY_ACTIVE;
-  const ed = cmdCtx.getEditor();
+function readActiveFormats(ed: Editor | null): ActiveFormats {
   if (!ed || ed.isDestroyed) return EMPTY_ACTIVE;
   let headingLevel: number | null = null;
   for (const lvl of [1, 2, 3, 4, 5, 6]) {
@@ -149,6 +149,24 @@ function readActiveFormats(cmdCtx: CommandContext): ActiveFormats {
     textColor: ed.isActive("textColor"),
     highlight: ed.isActive("highlight"),
   };
+}
+
+function isSameActiveFormats(a: ActiveFormats, b: ActiveFormats): boolean {
+  return (
+    a.bold === b.bold &&
+    a.italic === b.italic &&
+    a.strike === b.strike &&
+    a.code === b.code &&
+    a.headingLevel === b.headingLevel &&
+    a.bullet === b.bullet &&
+    a.ordered === b.ordered &&
+    a.task === b.task &&
+    a.quote === b.quote &&
+    a.codeblock === b.codeblock &&
+    a.underline === b.underline &&
+    a.textColor === b.textColor &&
+    a.highlight === b.highlight
+  );
 }
 
 function ToolBtn({
@@ -196,7 +214,7 @@ function ToolBtn({
       }}
       className={`shrink-0 min-h-[34px] min-w-[34px] sm:min-h-[28px] sm:min-w-[28px] px-2 py-1.5 sm:px-1.5 sm:py-1 rounded-md flex items-center justify-center gap-0.5 text-xs transition-colors cursor-pointer ${
         active
-          ? "text-[var(--accent)] bg-[var(--bg-hover)] ring-1 ring-[var(--accent)]/35"
+          ? "text-[var(--accent)] bg-t-accent/15 ring-1 ring-t-accent/45"
           : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
       }`}
     >
@@ -209,6 +227,7 @@ function ToolBtn({
 
 export default function FormatToolbar({
   cmdCtx,
+  editor = null,
   activeSlug = "",
   disabled,
 }: FormatToolbarProps) {
@@ -226,39 +245,35 @@ export default function FormatToolbar({
     setTooltip(null);
   }, [activeSlug, cmdCtx.mode, disabled]);
 
-  // 实时追踪 TipTap 光标/选区格式激活态（即时渲染模式下高亮对应按钮）
+  // 实时追踪 TipTap 光标/选区格式激活态（即时渲染模式下高亮对应按钮，随实例重建可靠重绑）
   useEffect(() => {
     if (cmdCtx.mode !== "wysiwym") {
       setActive(EMPTY_ACTIVE);
       return;
     }
-    const sync = () => setActive(readActiveFormats(cmdCtx));
-    sync();
-
-    let attachedEd = cmdCtx.getEditor();
-    let retryTimer: number | null = null;
-    const attach = () => {
-      const ed = cmdCtx.getEditor();
-      if (!ed || ed.isDestroyed) return false;
-      attachedEd = ed;
-      ed.on("selectionUpdate", sync);
-      ed.on("transaction", sync);
-      sync();
-      return true;
-    };
-
-    if (!attach()) {
-      retryTimer = window.setTimeout(attach, 120);
+    const ed = editor ?? cmdCtx.getEditor();
+    if (!ed || ed.isDestroyed) {
+      setActive(EMPTY_ACTIVE);
+      return;
     }
 
+    const sync = () => {
+      const next = readActiveFormats(ed);
+      setActive((prev) => (isSameActiveFormats(prev, next) ? prev : next));
+    };
+    sync();
+    ed.on("selectionUpdate", sync);
+    ed.on("transaction", sync);
+    ed.on("focus", sync);
+
     return () => {
-      if (retryTimer !== null) window.clearTimeout(retryTimer);
-      if (attachedEd && !attachedEd.isDestroyed) {
-        attachedEd.off("selectionUpdate", sync);
-        attachedEd.off("transaction", sync);
+      if (!ed.isDestroyed) {
+        ed.off("selectionUpdate", sync);
+        ed.off("transaction", sync);
+        ed.off("focus", sync);
       }
     };
-  }, [cmdCtx]);
+  }, [cmdCtx, activeSlug, editor]);
 
   useEffect(() => {
     if (!popoverOpen) return;

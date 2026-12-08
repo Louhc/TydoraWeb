@@ -326,6 +326,7 @@ interface WebEditorProps {
   onUploadImage?: (file: File) => Promise<string | null>;
   onContextMenu?: (pos: { x: number; y: number }) => void;
   onMathClick?: (info: { latex: string; block: boolean; pos: number }) => void;
+  onEditorReady?: (editor: Editor | null) => void;
 }
 
 function buildWikiTargetSet(
@@ -354,6 +355,7 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     onUploadImage,
     onContextMenu,
     onMathClick,
+    onEditorReady,
   },
   ref,
 ) {
@@ -592,6 +594,14 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
       requestAnimationFrame(alignScroll);
     });
   };
+
+  // 通知宿主当前 TipTap 实例就绪与销毁（供工具栏稳定追踪选区激活态，规避切文/异步加载时序竞态）
+  useEffect(() => {
+    onEditorReady?.(editor && !editor.isDestroyed ? editor : null);
+    return () => {
+      onEditorReady?.(null);
+    };
+  }, [editor, onEditorReady]);
 
   // 若模式切换恢复请求在 TipTap 初始化前到达，待 editor 就绪后立即还原
   useEffect(() => {

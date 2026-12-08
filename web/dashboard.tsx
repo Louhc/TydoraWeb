@@ -1,5 +1,6 @@
 // LOUHC's BLOG Dashboard —— 极简三栏写作工作台（含全屏鉴权与画布内联新建）
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Editor } from "@tiptap/core";
 import { AlertTriangle, FilePlus2, Lock, PenLine, RefreshCw } from "lucide-react";
 import WebEditor, { type WebEditorHandle } from "./web-editor";
 import WebSourceEditor, { type WebSourceHandle } from "./web-source-editor";
@@ -139,6 +140,7 @@ function Workspace({
   const mathDialogRef = useRef<MathDialogState | null>(null);
   mathDialogRef.current = mathDialog;
 
+  const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
   const editorRef = useRef<WebEditorHandle | null>(null);
   const sourceRef = useRef<WebSourceHandle | null>(null);
   const focusAfterCreateRef = useRef(false);
@@ -712,6 +714,7 @@ function Workspace({
         {!creating && (
           <FormatToolbar
             cmdCtx={cmdCtx}
+            editor={mode === "wysiwym" ? activeEditor : null}
             activeSlug={store.activeSlug}
             disabled={store.readOnly || !store.activeSlug}
           />
@@ -829,6 +832,7 @@ function Workspace({
                 onUploadImage={handleUploadImage}
                 onContextMenu={setCtxPos}
                 onMathClick={handleMathClick}
+                onEditorReady={setActiveEditor}
               />
             ) : (
               <div
