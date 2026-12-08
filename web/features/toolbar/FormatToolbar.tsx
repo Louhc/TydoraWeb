@@ -38,7 +38,42 @@ import {
 
 interface FormatToolbarProps {
   cmdCtx: CommandContext;
+  activeSlug?: string;
   disabled: boolean;
+}
+
+const SCROLLABLE_OVERFLOW_RE = /(?:auto|scroll|overlay)/;
+
+/**
+ * 收集与工具栏浮层定位相关的滚动容器（避免对整个 document 添加多余重复监听）：
+ * - 工具栏本身与所有可滚动祖先容器（页面/布局滚动）；
+ * - 所在工作区主列 `<main>`（通过单一捕获监听覆盖编辑器内部滚动容器，如 TipTap / CodeMirror `.cm-scroller`）。
+ */
+export function collectToolbarScrollTargets(barEl: HTMLElement | null): {
+  ancestorTargets: HTMLElement[];
+  workspaceScope: HTMLElement | null;
+} {
+  const ancestorTargets: HTMLElement[] = [];
+  if (!barEl) {
+    return { ancestorTargets, workspaceScope: null };
+  }
+
+  const seen = new Set<HTMLElement>();
+  let cur: HTMLElement | null = barEl.parentElement;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    if (!seen.has(cur)) {
+      const style = typeof window !== "undefined" ? window.getComputedStyle(cur) : null;
+      const overflow = style ? `${style.overflow} ${style.overflowX} ${style.overflowY}` : "";
+      if (SCROLLABLE_OVERFLOW_RE.test(overflow)) {
+        seen.add(cur);
+        ancestorTargets.push(cur);
+      }
+    }
+    cur = cur.parentElement;
+  }
+
+  const workspaceScope = (barEl.closest("main") as HTMLElement | null) ?? barEl.parentElement;
+  return { ancestorTargets, workspaceScope };
 }
 
 type PopoverKind = "heading" | "underline" | "color" | "hl";
@@ -172,13 +207,24 @@ function ToolBtn({
   );
 }
 
-export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) {
+export default function FormatToolbar({
+  cmdCtx,
+  activeSlug = "",
+  disabled,
+}: FormatToolbarProps) {
   const [popover, setPopover] = useState<PopoverState | null>(null);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const [active, setActive] = useState<ActiveFormats>(EMPTY_ACTIVE);
   const barRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const popoverOpen = popover !== null;
+
+  // 切换文章、切换编辑模式或进入只读态时，立即关闭工具栏浮层与提示，防止跨文档残留
+  useEffect(() => {
+    setPopover(null);
+    setTooltip(null);
+  }, [activeSlug, cmdCtx.mode, disabled]);
 
   // 实时追踪 TipTap 光标/选区格式激活态（即时渲染模式下高亮对应按钮）
   useEffect(() => {
@@ -215,22 +261,70 @@ export default function FormatToolbar({ cmdCtx, disabled }: FormatToolbarProps) 
   }, [cmdCtx]);
 
   useEffect(() => {
-    if (!popover) return;
+    if (!popoverOpen) return;
+
+    const closeOverlays = () => {
+      setPopover(null);
+      setTooltip(null);
+    };
+
     const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (barRef.current?.contains(target) || popoverRef.current?.contains(target)) {
+      const target = e.target as Node | null;
+      if (target && (barRef.current?.contains(target) || popoverRef.current?.contains(target))) {
         return;
       }
-      setPopover(null);
+      closeOverlays();
     };
-    const onScrollOrResize = () => setPopover(null);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeOverlays();
+      }
+    };
+
+    const onRelevantScroll = (e: Event) => {
+      const target = e.target;
+      // 允许浮层内部自身滚动（若有），其余页面/祖先/编辑器内部滚动立即关闭浮层防止错位漂移
+      if (
+        popoverRef.current &&
+        typeof Node !== "undefined" &&
+        target instanceof Node &&
+        popoverRef.current.contains(target)
+      ) {
+        return;
+      }
+      closeOverlays();
+    };
+
+    const { ancestorTargets, workspaceScope } = collectToolbarScrollTargets(barRef.current);
+
     document.addEventListener("mousedown", onDown);
-    window.addEventListener("resize", onScrollOrResize);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", closeOverlays, { passive: true });
+    window.addEventListener("scroll", onRelevantScroll, { passive: true });
+    for (const anc of ancestorTargets) {
+      anc.addEventListener("scroll", onRelevantScroll, { passive: true });
+    }
+    // 单一捕获监听覆盖工作区 <main> 内部任意编辑器滚动容器（TipTap / CodeMirror .cm-scroller）
+    workspaceScope?.addEventListener("scroll", onRelevantScroll, { capture: true, passive: true });
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", closeOverlays);
+    vv?.addEventListener("scroll", closeOverlays);
+
     return () => {
       document.removeEventListener("mousedown", onDown);
-      window.removeEventListener("resize", onScrollOrResize);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", closeOverlays);
+      window.removeEventListener("scroll", onRelevantScroll);
+      for (const anc of ancestorTargets) {
+        anc.removeEventListener("scroll", onRelevantScroll);
+      }
+      workspaceScope?.removeEventListener("scroll", onRelevantScroll, { capture: true });
+      vv?.removeEventListener("resize", closeOverlays);
+      vv?.removeEventListener("scroll", closeOverlays);
     };
-  }, [popover]);
+  }, [popoverOpen]);
 
   const togglePopover = (
     kind: PopoverKind,

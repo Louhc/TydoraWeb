@@ -1,6 +1,6 @@
 // LOUHC's BLOG Dashboard —— 极简三栏写作工作台（含全屏鉴权与画布内联新建）
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, FilePlus2, Info, Lock, PenLine, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, FilePlus2, Lock, PenLine, RefreshCw } from "lucide-react";
 import WebEditor, { type WebEditorHandle } from "./web-editor";
 import WebSourceEditor, { type WebSourceHandle } from "./web-source-editor";
 import WebContextMenu from "./web-context-menu";
@@ -10,6 +10,7 @@ import NewArticleView from "./features/composer/NewArticleView";
 import Sidebar from "./features/sidebar/Sidebar";
 import HeaderBar from "./features/toolbar/HeaderBar";
 import FormatToolbar from "./features/toolbar/FormatToolbar";
+import DemoNoticeBanner, { DEMO_NOTICE_STORAGE_KEY } from "./features/toolbar/DemoNoticeBanner";
 import RightDrawer, { type RightDrawerTab } from "./features/inspector/RightDrawer";
 import SettingsModal, { type SettingsTabId } from "./features/settings/SettingsModal";
 import { DeleteModal, FindReplaceBar, ToastStack, type ToastItem } from "./features/overlays/Overlays";
@@ -127,7 +128,7 @@ function Workspace({
   const [composeTitle, setComposeTitle] = useState("");
   const [demoNoticeDismissed, setDemoNoticeDismissed] = useState(() => {
     try {
-      return sessionStorage.getItem("tydora-demo-notice-dismissed") === "1";
+      return sessionStorage.getItem(DEMO_NOTICE_STORAGE_KEY) === "1";
     } catch {
       return false;
     }
@@ -709,31 +710,24 @@ function Workspace({
         />
 
         {!creating && (
-          <FormatToolbar cmdCtx={cmdCtx} disabled={store.readOnly || !store.activeSlug} />
+          <FormatToolbar
+            cmdCtx={cmdCtx}
+            activeSlug={store.activeSlug}
+            disabled={store.readOnly || !store.activeSlug}
+          />
         )}
 
         {IS_DEMO && !demoNoticeDismissed && (
-          <div className="px-3 sm:px-4 py-1.5 text-[11.5px] text-[var(--text-secondary)] bg-[var(--bg-secondary)] border-b border-t-border/40 flex items-center justify-center gap-2 shrink-0">
-            <Info className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-            <span className="truncate">
-              公开演示沙盒：内置示例受只读保护，新建草稿仅当前浏览器会话可修改，请勿存放敏感隐私内容。
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setDemoNoticeDismissed(true);
-                try {
-                  sessionStorage.setItem("tydora-demo-notice-dismissed", "1");
-                } catch {
-                  /* ignore */
-                }
-              }}
-              aria-label="关闭演示提示"
-              className="p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <DemoNoticeBanner
+            onDismiss={() => {
+              setDemoNoticeDismissed(true);
+              try {
+                sessionStorage.setItem(DEMO_NOTICE_STORAGE_KEY, "1");
+              } catch {
+                /* ignore */
+              }
+            }}
+          />
         )}
 
         {store.clientOutdated && (
