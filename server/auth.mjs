@@ -8,6 +8,11 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 const SESSION_COOKIE = "tydora_session";
 const GUEST_COOKIE = "tydora_demo_guest";
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 30; // 30 天
+const SESSION_PAYLOAD_PREFIX = "v1.";
+const SESSION_MAX_CLOCK_SKEW_SEC = 300; // 允许最多 5 分钟时钟偏差
+const MAX_REVOKED_SESSIONS = 2000;
+export const ADMIN_OWNER = "__admin__";
+export const LEGACY_OWNER_PREFIX = "legacy:";
 
 function safeTokenEqual(a, b) {
   const s1 = String(a || "").trim();
@@ -298,7 +303,11 @@ function createBoundedBucketStore({ windowMs, maxBuckets }) {
   };
 }
 
-function formatCookie(name, value, { cookiePath = "/api", sameSite = "Strict", maxAge = COOKIE_MAX_AGE, secure = false }) {
+function formatCookie(
+  name,
+  value,
+  { cookiePath = "/api", sameSite = "Strict", maxAge = COOKIE_MAX_AGE, expiresAtSec = null, secure = false },
+) {
   const parts = [
     `${name}=${encodeURIComponent(value)}`,
     `Path=${cookiePath}`,
@@ -306,6 +315,11 @@ function formatCookie(name, value, { cookiePath = "/api", sameSite = "Strict", m
     `SameSite=${sameSite}`,
     `Max-Age=${maxAge}`,
   ];
+  if (maxAge <= 0) {
+    parts.push("Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+  } else if (typeof expiresAtSec === "number" && Number.isFinite(expiresAtSec) && expiresAtSec > 0) {
+    parts.push(`Expires=${new Date(expiresAtSec * 1000).toUTCString()}`);
+  }
   if (secure) parts.push("Secure");
   return parts.join("; ");
 }
@@ -334,13 +348,22 @@ export async function createAuthService({
   basePath = "",
   trustedProxies,
   rateLimit = {},
+  sessionMaxAgeSeconds = COOKIE_MAX_AGE,
   nowFn = () => Date.now(),
 }) {
   const tokenFile = path.join(rootDir, "token");
   const protectedFile = path.join(rootDir, "protected.json");
+  const revokedSessionsFile = path.join(rootDir, "revoked-sessions.json");
   const normalizedBase = String(basePath || "").replace(/\/+$/, "");
   const apiCookiePath = `${normalizedBase}/api`;
   const trustedProxySet = parseTrustedProxies(trustedProxies);
+  const effectiveSessionMaxAge =
+    typeof sessionMaxAgeSeconds === "number" &&
+    Number.isSafeInteger(sessionMaxAgeSeconds) &&
+    sessionMaxAgeSeconds >= 60 &&
+    sessionMaxAgeSeconds <= COOKIE_MAX_AGE
+      ? sessionMaxAgeSeconds
+      : COOKIE_MAX_AGE;
 
   function isTrustedProxy(req) {
     const remote = normalizeIp(req.socket?.remoteAddress);
@@ -434,22 +457,131 @@ export async function createAuthService({
     await writeAtomic(protectedFile, JSON.stringify(list, null, 2) + "\n");
   }
 
+  // 服务端会话撤销表（sid -> expSec），持久化于 rootDir/revoked-sessions.json，定期裁剪过期条目
+  const revokedSessions = new Map();
+  try {
+    const rawRevoked = JSON.parse(await readFile(revokedSessionsFile, "utf8"));
+    if (rawRevoked && typeof rawRevoked === "object" && !Array.isArray(rawRevoked)) {
+      const nowSec = Math.floor(nowFn() / 1000);
+      for (const [sid, exp] of Object.entries(rawRevoked)) {
+        if (
+          typeof sid === "string" &&
+          /^[A-Za-z0-9_-]{16,128}$/.test(sid) &&
+          typeof exp === "number" &&
+          Number.isSafeInteger(exp) &&
+          exp > nowSec
+        ) {
+          revokedSessions.set(sid, exp);
+        }
+      }
+    }
+  } catch {
+    // 无撤销表文件时默认空集合
+  }
+
+  function pruneRevokedSessions(nowSec) {
+    for (const [sid, exp] of revokedSessions) {
+      if (exp <= nowSec) {
+        revokedSessions.delete(sid);
+      }
+    }
+    while (revokedSessions.size > MAX_REVOKED_SESSIONS) {
+      const oldestKey = revokedSessions.keys().next().value;
+      if (oldestKey === undefined) break;
+      revokedSessions.delete(oldestKey);
+    }
+  }
+
+  async function saveRevokedSessions() {
+    const obj = Object.fromEntries(revokedSessions);
+    await writeAtomic(revokedSessionsFile, JSON.stringify(obj, null, 2) + "\n");
+  }
+
+  /**
+   * 严格解析并验证管理员会话 Cookie：
+   * - 仅接受 v1 结构化签名载荷（`v1.<base64url(JSON)>.<hmac>`）；
+   * - 拒绝旧版 `admin:<ts>:<hex>` 载荷（要求重新登录签发带显式 exp/sid 的 v1 会话）；
+   * - 服务端强制校验签名、v、sub、sid、iat（拒绝超前时钟偏差）、exp（拒绝已过期及超长 TTL）及撤销状态。
+   */
+  function parseValidSessionCookie(raw) {
+    if (!raw || typeof raw !== "string") return null;
+    const payload = verifySigned(raw);
+    if (!payload || !payload.startsWith(SESSION_PAYLOAD_PREFIX)) return null;
+
+    const encodedClaims = payload.slice(SESSION_PAYLOAD_PREFIX.length);
+    if (!encodedClaims || !/^[A-Za-z0-9_-]+$/.test(encodedClaims)) return null;
+
+    let claims;
+    try {
+      const jsonText = Buffer.from(encodedClaims, "base64url").toString("utf8");
+      claims = JSON.parse(jsonText);
+    } catch {
+      return null;
+    }
+
+    if (!claims || typeof claims !== "object" || Array.isArray(claims)) return null;
+    if (claims.v !== 1 || claims.sub !== "admin") return null;
+    if (typeof claims.sid !== "string" || !/^[A-Za-z0-9_-]{16,128}$/.test(claims.sid)) return null;
+    if (
+      typeof claims.iat !== "number" ||
+      typeof claims.exp !== "number" ||
+      !Number.isSafeInteger(claims.iat) ||
+      !Number.isSafeInteger(claims.exp) ||
+      claims.iat <= 0 ||
+      claims.exp <= claims.iat
+    ) {
+      return null;
+    }
+    if (claims.exp - claims.iat > effectiveSessionMaxAge) {
+      return null;
+    }
+
+    const nowSec = Math.floor(nowFn() / 1000);
+    if (claims.iat > nowSec + SESSION_MAX_CLOCK_SKEW_SEC) {
+      return null;
+    }
+    if (nowSec >= claims.exp) {
+      return null;
+    }
+    if (revokedSessions.has(claims.sid)) {
+      return null;
+    }
+
+    return claims;
+  }
+
   function hasValidSessionCookie(req) {
     const cookies = parseCookies(req);
     const raw = cookies.get(SESSION_COOKIE);
-    if (!raw) return false;
-    const payload = verifySigned(raw);
-    return Boolean(payload && payload.startsWith("admin:"));
+    return Boolean(parseValidSessionCookie(raw));
   }
 
   function createSessionCookie(req) {
-    const payload = `admin:${Date.now()}:${crypto.randomBytes(8).toString("hex")}`;
-    return formatCookie(SESSION_COOKIE, signPayload(payload), {
+    const iat = Math.floor(nowFn() / 1000);
+    const exp = iat + effectiveSessionMaxAge;
+    const sid = crypto.randomBytes(16).toString("hex");
+    const claims = { v: 1, sub: "admin", iat, exp, sid };
+    const encoded = `${SESSION_PAYLOAD_PREFIX}${Buffer.from(JSON.stringify(claims), "utf8").toString("base64url")}`;
+    return formatCookie(SESSION_COOKIE, signPayload(encoded), {
       cookiePath: apiCookiePath,
       sameSite: "Strict",
-      maxAge: COOKIE_MAX_AGE,
+      maxAge: effectiveSessionMaxAge,
+      expiresAtSec: exp,
       secure: isHttpsRequest(req),
     });
+  }
+
+  async function revokeSessionCookie(req) {
+    const cookies = parseCookies(req);
+    const raw = cookies.get(SESSION_COOKIE);
+    const claims = parseValidSessionCookie(raw);
+    if (!claims) return false;
+    const nowSec = Math.floor(nowFn() / 1000);
+    pruneRevokedSessions(nowSec);
+    revokedSessions.set(claims.sid, claims.exp);
+    pruneRevokedSessions(nowSec);
+    await saveRevokedSessions();
+    return true;
   }
 
   function clearSessionCookie(req) {
@@ -557,17 +689,22 @@ export async function createAuthService({
     return protectedSlugs.has(slug);
   }
 
-  function canEditNote(slug, metaEntry, exists, guestId) {
+  function canEditNote(slug, metaEntry, exists, guestId, options = {}) {
     if (isProtected(slug)) return false;
-    const owner = metaEntry?.owner || "";
-    if (exists && owner && owner !== guestId) return false;
+    if (noAuth && exists) {
+      if (options.isAdmin) return true;
+      const owner = String(metaEntry?.owner || "").trim();
+      if (!owner) return false;
+      if (owner === ADMIN_OWNER || owner.startsWith(LEGACY_OWNER_PREFIX)) return false;
+      if (owner !== guestId) return false;
+    }
     return true;
   }
 
   /**
    * 校验写/删/发布/置顶权限，不通过时返回 `{ status, error, message }`，通过返回 `null`。
    */
-  function checkMutationPermission(slug, metaEntry, exists, guestId) {
+  function checkMutationPermission(slug, metaEntry, exists, guestId, options = {}) {
     if (isProtected(slug)) {
       return {
         status: 403,
@@ -575,9 +712,33 @@ export async function createAuthService({
         message: "该文章已开启只读保护，请前往设置输入 Token 解除后再修改",
       };
     }
-    const owner = metaEntry?.owner || "";
-    if (exists && owner && owner !== guestId) {
-      return { status: 403, error: "not owner", message: "无权修改他人创建的草稿" };
+    if (noAuth && exists) {
+      if (options.isAdmin) return null;
+      const owner = String(metaEntry?.owner || "").trim();
+      if (!owner) {
+        return {
+          status: 403,
+          error: "unowned_demo_note",
+          message: "该历史演示文档未绑定归属，已默认只读保护，仅管理员可修改",
+        };
+      }
+      if (owner === ADMIN_OWNER) {
+        return {
+          status: 403,
+          error: "admin_owned",
+          message: "该演示文档归管理员所有，访客不可修改",
+        };
+      }
+      if (owner.startsWith(LEGACY_OWNER_PREFIX)) {
+        return {
+          status: 403,
+          error: "legacy_owner",
+          message: "该旧版访客草稿已默认只读保护，请联系管理员导出或恢复",
+        };
+      }
+      if (owner !== guestId) {
+        return { status: 403, error: "not owner", message: "无权修改他人创建的草稿" };
+      }
     }
     return null;
   }
@@ -697,12 +858,15 @@ export async function createAuthService({
 
   return {
     noAuth,
+    ADMIN_OWNER,
+    LEGACY_OWNER_PREFIX,
     isAuthenticated,
     verifyInstanceToken,
     verifyAdminToken,
     hasAdminAccess,
     canRebuild,
     createSessionCookie,
+    revokeSessionCookie,
     clearSessionCookie,
     resolveGuest,
     isProtected,

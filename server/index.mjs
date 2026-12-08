@@ -67,6 +67,7 @@ export async function startBlogServer(overrides = {}) {
     basePath: BASE,
     trustedProxies: overrides.trustedProxies,
     rateLimit: overrides.rateLimit,
+    sessionMaxAgeSeconds: overrides.sessionMaxAgeSeconds,
     nowFn: overrides.nowFn,
   });
   const ssg = createSsgBuilder({
@@ -121,6 +122,7 @@ export async function startBlogServer(overrides = {}) {
           });
         };
 
+        const isAdmin = await auth.hasAdminAccess(req);
         const ctx = {
           req,
           res,
@@ -131,6 +133,7 @@ export async function startBlogServer(overrides = {}) {
           auth,
           ssg,
           guestId: guest.guestId,
+          isAdmin,
           buildId,
           reply,
           ensureFreshClient: (onBlocked) => {
@@ -202,6 +205,14 @@ export async function startBlogServer(overrides = {}) {
 
       return sendJson(res, 404, { error: "not found" }, { buildId });
     } catch (err) {
+      if (err?.code === "ENAMETOOLONG" || err?.code === "FILENAME_TOO_LONG") {
+        return sendJson(
+          res,
+          400,
+          { error: "filename_too_long", message: "文件名过长，请缩短名称后重试。" },
+          { buildId },
+        );
+      }
       if (err?.code === "RECOVERY_QUARANTINED") {
         console.error("[server quarantined 503]", err.message);
         return sendJson(

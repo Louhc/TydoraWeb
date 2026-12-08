@@ -46,8 +46,9 @@ export async function handlePublicSystemRoutes(ctx) {
     return true;
   }
 
-  // 登出清理 HttpOnly 会话 Cookie POST /api/auth/logout
+  // 登出：服务端撤销当前会话 sid 并清理浏览器 HttpOnly Cookie POST /api/auth/logout
   if (req.method === "POST" && seg[0] === "auth" && seg[1] === "logout" && seg.length === 2) {
+    await auth.revokeSessionCookie(req);
     reply(
       200,
       { ok: true },
