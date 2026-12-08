@@ -166,7 +166,7 @@ test("P2-2: Demo protection is strictly admin-only; guests cannot self-lock draf
     });
     assert.equal(guestUnlock.status, 403);
 
-    // 6. 管理员解除保护后：普通访客仍不可篡改（归属管理员），管理员可正常编辑
+    // 6. 管理员解除保护后：普通访客与管理员都可继续共享编辑
     const adminUnlock = await fetch(`${base}/api/notes/protect`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${prodAdminToken}` },
@@ -185,7 +185,8 @@ test("P2-2: Demo protection is strictly admin-only; guests cannot self-lock draf
         expectedDocId: edited.docId,
       }),
     });
-    assert.equal(guestAfterUnlock.status, 403, "unlocked admin-managed note must not open to arbitrary guests");
+    assert.equal(guestAfterUnlock.status, 200, "unlocked demo note remains shared-editable");
+    const guestEditedAgain = await guestAfterUnlock.json();
 
     const adminAfterUnlock = await fetch(`${base}/api/notes/box/guest-draft`, {
       method: "PUT",
@@ -193,8 +194,8 @@ test("P2-2: Demo protection is strictly admin-only; guests cannot self-lock draf
       body: JSON.stringify({
         title: "管理员更新",
         md: "admin edit ok",
-        expectedRevision: edited.revision,
-        expectedDocId: edited.docId,
+        expectedRevision: guestEditedAgain.revision,
+        expectedDocId: guestEditedAgain.docId,
       }),
     });
     assert.equal(adminAfterUnlock.status, 200, "admin can edit after unlocking");
@@ -273,9 +274,9 @@ test("P2-2: Prod mode preserves admin enable/unlock protection flow and Demo UI 
 
     // 前端 UI 门禁校验：Demo 模式下非管理员不显示「开启只读保护」/「开启保护」操作
     const sidebarSrc = await readFile(path.join(REPO_ROOT, "web", "features", "sidebar", "Sidebar.tsx"), "utf8");
-    const settingsSrc = await readFile(path.join(REPO_ROOT, "web", "features", "settings", "SettingsModal.tsx"), "utf8");
+    const rightDrawerSrc = await readFile(path.join(REPO_ROOT, "web", "features", "inspector", "RightDrawer.tsx"), "utf8");
     assert.match(sidebarSrc, /!IS_DEMO[\s\S]{0,120}开启只读保护/, "Sidebar must gate enable protection menu behind !IS_DEMO");
-    assert.match(settingsSrc, /!IS_DEMO[\s\S]{0,900}data-enable-protect="1"/, "SettingsModal must gate enable protection button behind !IS_DEMO");
+    assert.match(rightDrawerSrc, /!IS_DEMO[\s\S]{0,400}data-enable-protect="1"/, "RightDrawer must gate enable protection button behind !IS_DEMO");
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await rm(env.tmp, { recursive: true, force: true });

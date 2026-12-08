@@ -93,6 +93,8 @@ const cmTheme = EditorView.theme({
 export interface WebSourceHandle {
   insert: (t: string) => void;
   wrap: (pre: string, suf: string, ph: string) => void;
+  getSelection: () => { from: number; to: number; text: string };
+  replaceRange: (from: number, to: number, text: string) => void;
   focus: () => void;
   select: (from: number, to: number) => void;
   cursor: () => number;
@@ -195,6 +197,24 @@ const WebSourceEditor = forwardRef<WebSourceHandle, WebSourceEditorProps>(
           v.dispatch({
             changes: { from, to, insert: pre + sel + suf },
             selection: { anchor: from + pre.length, head: from + pre.length + sel.length },
+          });
+          v.focus();
+        },
+        getSelection: () => {
+          const v = viewRef.current;
+          if (!v) return { from: 0, to: 0, text: "" };
+          const { from, to } = v.state.selection.main;
+          return { from, to, text: v.state.sliceDoc(from, to) };
+        },
+        replaceRange: (from: number, to: number, text: string) => {
+          const v = viewRef.current;
+          if (!v) return;
+          const max = v.state.doc.length;
+          const safeFrom = Math.max(0, Math.min(from, max));
+          const safeTo = Math.max(safeFrom, Math.min(to, max));
+          v.dispatch({
+            changes: { from: safeFrom, to: safeTo, insert: text },
+            selection: { anchor: safeFrom + text.length },
           });
           v.focus();
         },

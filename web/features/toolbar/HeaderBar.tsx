@@ -9,7 +9,7 @@ import {
   PanelRight,
   Send,
 } from "lucide-react";
-import { BLOG_FRONTEND_URL } from "../../api/notesApi";
+import { BLOG_FRONTEND_URL, buildPostFrontendUrl } from "../../api/notesApi";
 import type { EditorMode } from "../../editor/commands";
 import type { SaveStatus } from "../../state/useAutoSave";
 
@@ -23,6 +23,7 @@ interface HeaderBarProps {
   lastSaved: string;
   readOnly: boolean;
   hasActiveNote: boolean;
+  published?: boolean;
   publishing: boolean;
   onToggleLeft: () => void;
   onToggleRight: () => void;
@@ -42,6 +43,7 @@ export default function HeaderBar({
   lastSaved,
   readOnly,
   hasActiveNote,
+  published = false,
   publishing,
   onToggleLeft,
   onToggleRight,
@@ -52,6 +54,10 @@ export default function HeaderBar({
 }: HeaderBarProps) {
   const slugParts = activeSlug ? activeSlug.split("/") : [];
   const dirPath = slugParts.length > 1 ? slugParts.slice(0, -1).join("/") : "";
+  const frontendUrl =
+    hasActiveNote && published && activeSlug
+      ? buildPostFrontendUrl(activeSlug)
+      : BLOG_FRONTEND_URL;
 
   return (
     <header className="h-11 sm:h-12 px-2 sm:px-4 flex items-center justify-between gap-1 sm:gap-2 shrink-0 z-20 bg-[var(--bg-primary)] border-b border-t-border/35 sm:border-b-0">
@@ -199,9 +205,10 @@ export default function HeaderBar({
 
         <button
           type="button"
-          onClick={() => window.open(BLOG_FRONTEND_URL, "_blank")}
-          title="打开博客前台"
-          aria-label="打开博客前台"
+          data-frontend-url={frontendUrl}
+          onClick={() => window.open(frontendUrl, "_blank")}
+          title={hasActiveNote && published ? "在博客前台查看当前文章" : "打开博客前台主页"}
+          aria-label={hasActiveNote && published ? "在博客前台查看当前文章" : "打开博客前台主页"}
           className="p-1.5 sm:px-2 sm:py-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-1.5 transition-colors cursor-pointer"
         >
           <Eye className="w-3.5 h-3.5" />
@@ -221,7 +228,7 @@ export default function HeaderBar({
         <button
           type="button"
           onClick={onToggleRight}
-          title="右侧工具栏（搜索 · 大纲 · 属性）"
+          title="右侧工具栏（搜索 · 大纲 · 文档）"
           aria-label="切换右侧栏"
           className={`p-1.5 rounded-md transition-colors cursor-pointer ${
             rightOpen

@@ -3,7 +3,7 @@ import { Info, X } from "lucide-react";
 export const DEMO_NOTICE_STORAGE_KEY = "tydora-demo-notice-dismissed";
 
 export const DEMO_NOTICE_TEXT =
-  "公开演示沙盒：所有文章和草稿均对其他访客可见。访客身份保存在当前浏览器中，有效期为 30 天。请勿存放密码、个人信息或其他敏感内容。";
+  "公开演示沙盒：所有文章和草稿均对其他访客可见，并且任何人都可以共同编辑。请勿存放密码、个人信息或其他敏感内容。";
 
 interface DemoNoticeBannerProps {
   onDismiss: () => void;

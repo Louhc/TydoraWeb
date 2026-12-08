@@ -98,12 +98,7 @@ export async function handleNoteRoutes(ctx) {
         return { conflict: createRes };
       }
 
-      if (auth.noAuth) {
-        const ownerValue = isAdmin ? auth.ADMIN_OWNER : guestId;
-        if (ownerValue) {
-          await vault.setMetaEntry(slug, { owner: ownerValue });
-        }
-      }
+      // Demo 文档不记录访客 owner，创建后立即成为共享可编辑文档。
       return { ok: true, doc: createRes.doc };
     });
 

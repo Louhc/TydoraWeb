@@ -172,7 +172,7 @@ test("P2-3: Audit, dry-run, idempotent migration, rollback on failure, backup re
   }
 });
 
-test("P2-3: Demo runtime rejects arbitrary visitors from editing unowned or legacy-owner docs even before/after migration", async () => {
+test("P2-3: Demo runtime allows all visitors to edit unowned and legacy-owner docs", async () => {
   const fx = await seedDemoFixture();
   const server = await startBlogServer({
     rootDir: fx.rootDir,
@@ -188,48 +188,48 @@ test("P2-3: Demo runtime rejects arbitrary visitors from editing unowned or lega
     const base = `http://127.0.0.1:${server.address().port}/demo`;
     const adminToken = (await readFile(path.join(fx.rootDir, "token"), "utf8")).trim();
 
-    // 1. 匿名访客拉取列表：unowned-history 与 legacy-draft-1 均必须显示 canEdit=false
+    // 1. 匿名访客拉取列表：历史 owner 元数据不再影响共享编辑权限
     const listRes = await fetch(`${base}/api/notes`);
     assert.equal(listRes.status, 200);
     const list = await listRes.json();
     const unownedItem = list.find((n) => n.slug === "unowned-history");
     const legacyItem = list.find((n) => n.slug === "legacy-draft-1");
-    assert.equal(unownedItem.canEdit, false, "unowned historical doc must NOT be editable by anonymous visitors");
-    assert.equal(legacyItem.canEdit, false, "legacy owner doc must NOT be editable by anonymous visitors");
+    assert.equal(unownedItem.canEdit, true, "unowned historical doc must be editable by anonymous visitors");
+    assert.equal(legacyItem.canEdit, true, "legacy owner doc must be editable by anonymous visitors");
 
-    // 2. 访客试图修改未迁移的 unowned-history -> 403 unowned_demo_note
+    // 2. 任意访客可以修改未迁移的历史文档
     const detailUnowned = await (await fetch(`${base}/api/notes/unowned-history`)).json();
     const editUnowned = await fetch(`${base}/api/notes/unowned-history`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        title: "抢占历史文档",
-        md: "hijacked",
+        title: "共享编辑历史文档",
+        md: "shared edit",
         expectedRevision: detailUnowned.revision,
         expectedDocId: detailUnowned.docId,
       }),
     });
-    assert.equal(editUnowned.status, 403);
-    assert.equal((await editUnowned.json()).error, "unowned_demo_note");
+    assert.equal(editUnowned.status, 200);
+    const editedUnowned = await editUnowned.json();
 
-    // 3. 访客试图伪造旧 localStorage x-guest-id 认领旧草稿 -> 403 拒绝
+    // 3. 不同访客也可以修改旧 owner 草稿，客户端伪造 owner 不参与权限判断
     const detailLegacy = await (await fetch(`${base}/api/notes/legacy-draft-1`)).json();
-    const spoofLegacy = await fetch(`${base}/api/notes/legacy-draft-1`, {
+    const sharedLegacy = await fetch(`${base}/api/notes/legacy-draft-1`, {
       method: "PUT",
       headers: {
         "content-type": "application/json",
         "x-guest-id": "guest-legacy-abc123",
       },
       body: JSON.stringify({
-        title: "伪造旧ID",
-        md: "spoofed",
+        title: "共享编辑旧草稿",
+        md: "shared legacy edit",
         expectedRevision: detailLegacy.revision,
         expectedDocId: detailLegacy.docId,
       }),
     });
-    assert.equal(spoofLegacy.status, 403);
+    assert.equal(sharedLegacy.status, 200);
 
-    // 4. 管理员携带 Bearer Token 可合法管理 unowned / legacy 文档
+    // 4. 管理员同样可合法管理这些共享文档
     const adminEdit = await fetch(`${base}/api/notes/unowned-history`, {
       method: "PUT",
       headers: {
@@ -239,8 +239,8 @@ test("P2-3: Demo runtime rejects arbitrary visitors from editing unowned or lega
       body: JSON.stringify({
         title: "管理员修复历史文档",
         md: "admin recovered",
-        expectedRevision: detailUnowned.revision,
-        expectedDocId: detailUnowned.docId,
+        expectedRevision: editedUnowned.revision,
+        expectedDocId: editedUnowned.docId,
       }),
     });
     assert.equal(adminEdit.status, 200);

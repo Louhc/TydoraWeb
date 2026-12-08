@@ -13,7 +13,14 @@ export type { SaveStatus, ServerDocVersion };
 interface UseAutoSaveOptions {
   autoSave?: boolean;
   debounceMs?: number;
-  onSaved?: (slug: string, title: string, updated: number, revision: number) => void;
+  onSaved?: (
+    slug: string,
+    title: string,
+    md: string,
+    updated: number,
+    revision: number,
+    docId?: string,
+  ) => void;
   onError?: (err: Error, slug: string) => void;
   onConflict?: (slug: string, err: ApiError) => void;
   onOutdated?: (err: ApiError) => void;
@@ -48,10 +55,10 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
       debounceMs,
       saveNote: (slug, payload, opts) => notesApi.saveNote(slug, payload, opts),
       onStatusChange: (next) => setStatus(next),
-      onSaved: (slug, title, md, updated, revision) => {
+      onSaved: (slug, title, md, updated, revision, docId) => {
         LinkIndexService.upsertNote(slug, title, md);
         TagIndexService.upsertNote(slug, title, md);
-        onSavedRef.current?.(slug, title, updated, revision);
+        onSavedRef.current?.(slug, title, md, updated, revision, docId);
         setLastSaved(formatTime(new Date(updated)));
       },
       onError: (err, slug) => {
@@ -123,6 +130,16 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
       : Promise.resolve({ ok: true, drainedSlugs: [] as string[], failedSlugs: [] as string[] });
   }, []);
 
+  const hasPendingOrInflight = useCallback((slug?: string) => {
+    return controllerRef.current ? controllerRef.current.hasPendingOrInflight(slug) : false;
+  }, []);
+
+  const markExternalSaved = useCallback((updated?: number) => {
+    if (typeof updated === "number" && Number.isFinite(updated)) {
+      setLastSaved(formatTime(new Date(updated)));
+    }
+  }, []);
+
   useEffect(() => {
     const controller = controllerRef.current!;
 
@@ -169,5 +186,7 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
     flushAndDrainForDelete,
     flushAndDrainPrefixForDelete,
     syncServerVersion,
+    hasPendingOrInflight,
+    markExternalSaved,
   };
 }

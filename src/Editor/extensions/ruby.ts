@@ -556,8 +556,17 @@ export function rubySelPadDecorations(state: any): DecorationSet | null {
   return decos.length ? DecorationSet.create(state.doc, decos) : null;
 }
 
-export const Ruby = Node.create({
+export interface RubyOptions {
+  /** 左键点击已有注音节点时的回调（传入后改为弹窗编辑，不再点击/邻近自动展开为字面量） */
+  onClick?: (info: { base: string; rt: string; pos: number }) => void;
+}
+
+export const Ruby = Node.create<RubyOptions>({
   name: "ruby",
+
+  addOptions() {
+    return { onClick: undefined };
+  },
 
   inline: true,
   group: "inline",
@@ -779,6 +788,7 @@ export const Ruby = Node.create({
              */
             mouseup: (view) => {
               mouseDown = false;
+              if (this.options.onClick) return false;
               requestAnimationFrame(() => {
                 const v = view as any;
                 if (v.isDestroyed) return;
@@ -815,6 +825,50 @@ export const Ruby = Node.create({
                 convertLiterals(v);
               });
               return false;
+            },
+            click: (view, event) => {
+              const onClick = this.options.onClick;
+              if (!onClick) return false;
+              const me = event as MouseEvent;
+              if (me.button !== 0 || me.ctrlKey || me.metaKey || me.altKey || me.shiftKey) {
+                return false;
+              }
+              const domSel = window.getSelection();
+              if (domSel && domSel.rangeCount > 0 && !domSel.isCollapsed) return false;
+              const rubyEl = (me.target as HTMLElement | null)?.closest?.("span.md-ruby") as HTMLElement | null;
+              if (!rubyEl) return false;
+
+              let rawPos: number;
+              try {
+                rawPos = view.posAtDOM(rubyEl, 0);
+              } catch {
+                return false;
+              }
+              const doc = view.state.doc;
+              const clamped = Math.max(0, Math.min(rawPos, doc.content.size));
+              const $p = doc.resolve(clamped);
+              let rubyPos: number | null = null;
+              let rubyNode: any = null;
+              if ($p.parent.type.name === "ruby") {
+                rubyPos = $p.before();
+                rubyNode = $p.parent;
+              } else if ($p.nodeAfter?.type.name === "ruby") {
+                rubyPos = clamped;
+                rubyNode = $p.nodeAfter;
+              } else if ($p.nodeBefore?.type.name === "ruby") {
+                rubyPos = clamped - $p.nodeBefore.nodeSize;
+                rubyNode = $p.nodeBefore;
+              }
+              if (rubyPos === null || !rubyNode) return false;
+
+              me.preventDefault();
+              me.stopPropagation();
+              onClick({
+                base: rubyNode.textContent ?? "",
+                rt: String(rubyNode.attrs?.rt ?? ""),
+                pos: rubyPos,
+              });
+              return true;
             },
           },
         },
@@ -916,7 +970,7 @@ export const Ruby = Node.create({
           // 重映射到字面量端点（"打一个字光标跳走"）。
           // 删除型 docChanged（退格 / 剪切）不受此限：删后光标贴边仍按旧行为展开。
           // 收起（convertLiterals）不受"不展开"之限：越出闭区间仍照常收。
-          const wantExpand = (!internal || userSel) && !(userDocChanged && inserted);
+          const wantExpand = !this.options.onClick && (!internal || userSel) && !(userDocChanged && inserted);
           const wantConvert = docChanged || selChanged || pendingLiteral;
           if (!wantExpand && !wantConvert && !docChanged) return null;
           /**

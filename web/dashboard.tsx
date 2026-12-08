@@ -16,6 +16,9 @@ import RightDrawer, { type RightDrawerTab } from "./features/inspector/RightDraw
 import SettingsModal, { type SettingsTabId } from "./features/settings/SettingsModal";
 import { DeleteModal, FindReplaceBar, ToastStack, type ToastItem } from "./features/overlays/Overlays";
 import MathDialog, { type MathDialogState } from "./features/overlays/MathDialog";
+import TableDialog, { type TableDialogState } from "./features/overlays/TableDialog";
+import RubyDialog, { type RubyDialogState } from "./features/overlays/RubyDialog";
+import LinkDialog, { type LinkDialogState } from "./features/overlays/LinkDialog";
 import { useAuth } from "./state/useAuth";
 import { useNoteStore } from "./state/useNoteStore";
 import { useSettings, type AppSettings } from "./state/useSettings";
@@ -26,6 +29,7 @@ import { useFindReplace } from "./state/useFindReplace";
 import { BLOG_FRONTEND_URL, IS_DEMO } from "./api/notesApi";
 import type { CodeTheme } from "@/themes/codeThemes";
 import {
+  runInsertLink,
   uploadAndInsertImage,
   type CommandContext,
   type EditorMode,
@@ -33,6 +37,7 @@ import {
 } from "./editor/commands";
 import { downloadTydoraFile, publishNoteDocument } from "./editor/publishHelper";
 import type { TocHeading } from "./utils/markdownMeta";
+import { toggleMarkdownTag } from "./utils/markdownTagToggle";
 import { WikiLinkAutocomplete } from "@/wikilink/WikiLinkAutocomplete";
 import { TagAutocomplete } from "@/tags/TagAutocomplete";
 
@@ -139,6 +144,13 @@ function Workspace({
   const [mathDialog, setMathDialog] = useState<MathDialogState | null>(null);
   const mathDialogRef = useRef<MathDialogState | null>(null);
   mathDialogRef.current = mathDialog;
+  const [tableDialog, setTableDialog] = useState<TableDialogState | null>(null);
+  const [rubyDialog, setRubyDialog] = useState<RubyDialogState | null>(null);
+  const rubyDialogRef = useRef<RubyDialogState | null>(null);
+  rubyDialogRef.current = rubyDialog;
+  const [linkDialog, setLinkDialog] = useState<LinkDialogState | null>(null);
+  const linkDialogRef = useRef<LinkDialogState | null>(null);
+  linkDialogRef.current = linkDialog;
 
   const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
   const editorRef = useRef<WebEditorHandle | null>(null);
@@ -180,7 +192,14 @@ function Workspace({
 
   const creating = composeDir !== null;
 
-  useEffect(() => { setCtxPos(null); setAc(null); setMathDialog(null); }, [store.activeSlug, mode, creating]);
+  useEffect(() => {
+    setCtxPos(null);
+    setAc(null);
+    setMathDialog(null);
+    setTableDialog(null);
+    setRubyDialog(null);
+    setLinkDialog(null);
+  }, [store.activeSlug, mode, creating]);
 
   // 自动补全打开期间实时追踪光标前文本：删除 # / 输入空格 / 转为标题 / 移走光标时立刻收起，继续输入时同步更新 query
   useEffect(() => {
@@ -292,11 +311,23 @@ function Workspace({
         setRightTab("search");
         layout.setRightOpen(true);
         setSearchFocusTrigger((n) => n + 1);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+        if (!creating && store.activeSlug && !store.readOnly) {
+          e.preventDefault();
+          runInsertLink({
+            mode,
+            getEditor: () => editorRef.current?.getEditor() ?? null,
+            getSource: () => sourceRef.current,
+            onToast: toast,
+          });
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [layout.setRightOpen, mode, handleChangeMode, handleSaveNow]);
+  }, [layout.setRightOpen, mode, handleChangeMode, handleSaveNow, creating, store.activeSlug, store.readOnly, toast]);
 
   // 全局搜索跳转：目标文档加载就绪后应用折叠高亮或滚到目标行
   useEffect(() => {
@@ -372,13 +403,51 @@ function Workspace({
             : undefined,
       });
     };
+    const onTableOpen = (e: Event) => {
+      const d = (e as CustomEvent).detail;
+      setTableDialog({
+        rows: typeof d?.rows === "number" ? d.rows : 3,
+        cols: typeof d?.cols === "number" ? d.cols : 3,
+        withHeaderRow: d?.withHeaderRow !== false,
+      });
+    };
+    const onRubyOpen = (e: Event) => {
+      const d = (e as CustomEvent).detail;
+      setRubyDialog({
+        base: typeof d?.base === "string" ? d.base : "",
+        rt: typeof d?.rt === "string" ? d.rt : "",
+        pos: typeof d?.pos === "number" ? d.pos : null,
+        selection:
+          d?.selection && typeof d.selection.from === "number" && typeof d.selection.to === "number"
+            ? { from: d.selection.from, to: d.selection.to }
+            : undefined,
+      });
+    };
+    const onLinkOpen = (e: Event) => {
+      const d = (e as CustomEvent).detail;
+      setLinkDialog({
+        text: typeof d?.text === "string" ? d.text : "",
+        href: typeof d?.href === "string" ? d.href : "",
+        range:
+          d?.range && typeof d.range.from === "number" && typeof d.range.to === "number"
+            ? { from: d.range.from, to: d.range.to }
+            : undefined,
+        isEdit: Boolean(d?.isEdit),
+      });
+    };
     window.addEventListener("math-dialog-open", onMathOpen);
+    window.addEventListener("table-dialog-open", onTableOpen);
+    window.addEventListener("ruby-dialog-open", onRubyOpen);
+    window.addEventListener("link-dialog-open", onLinkOpen);
     return () => {
       window.removeEventListener("wiki-link-click", onWikiClick);
       window.removeEventListener("tag-click", onTagClick);
       window.removeEventListener("wiki-link-trigger", onWikiAc);
       window.removeEventListener("tag-trigger", onTagAc);
       window.removeEventListener("math-dialog-open", onMathOpen);
+      window.removeEventListener("table-dialog-open", onTableOpen);
+      window.removeEventListener("ruby-dialog-open", onRubyOpen);
+      window.removeEventListener("link-dialog-open", onLinkOpen);
     };
   }, [store.open, store.flushSave, layout.setRightOpen, layout.isMobile, layout.closeAll]);
 
@@ -464,6 +533,192 @@ function Workspace({
     else editorRef.current?.focus();
   }, [mode]);
 
+  const handleTableConfirm = useCallback(
+    (rows: number, cols: number, withHeaderRow: boolean) => {
+      if (mode === "source") {
+        const header = `| ${Array.from({ length: cols }, (_, i) => (withHeaderRow ? `列 ${i + 1}` : " ")).join(" | ")} |`;
+        const divider = `| ${Array.from({ length: cols }, () => "---").join(" | ")} |`;
+        const bodyCount = withHeaderRow ? Math.max(1, rows - 1) : Math.max(1, rows);
+        const bodyRows = Array.from(
+          { length: bodyCount },
+          () => `| ${Array.from({ length: cols }, () => " ").join(" | ")} |`,
+        );
+        sourceRef.current?.insert(`\n${[header, divider, ...bodyRows].join("\n")}\n`);
+        setTableDialog(null);
+        sourceRef.current?.focus();
+        return;
+      }
+      const ed = editorRef.current?.getEditor();
+      if (ed && !ed.isDestroyed) {
+        ed.chain().focus().insertTable({ rows, cols, withHeaderRow }).run();
+      }
+      setTableDialog(null);
+      ed?.commands.focus();
+    },
+    [mode],
+  );
+
+  const handleTableCancel = useCallback(() => {
+    setTableDialog(null);
+    if (mode === "source") sourceRef.current?.focus();
+    else editorRef.current?.focus();
+  }, [mode]);
+
+  const handleRubyClick = useCallback((info: { base: string; rt: string; pos: number }) => {
+    setRubyDialog({
+      base: info.base,
+      rt: info.rt,
+      pos: info.pos,
+    });
+  }, []);
+
+  const handleRubyConfirm = useCallback(
+    (base: string, rt: string) => {
+      const dialog = rubyDialogRef.current;
+      if (!dialog) return;
+      if (mode === "source") {
+        const literal = `{{Ruby|${base}|${rt}}}`;
+        if (dialog.selection) {
+          sourceRef.current?.replaceRange(dialog.selection.from, dialog.selection.to, literal);
+        } else {
+          sourceRef.current?.insert(literal);
+        }
+        setRubyDialog(null);
+        sourceRef.current?.focus();
+        return;
+      }
+      const ed = editorRef.current?.getEditor();
+      if (!ed || ed.isDestroyed) {
+        setRubyDialog(null);
+        return;
+      }
+      const rubyType = ed.schema.nodes.ruby;
+      if (!rubyType) {
+        setRubyDialog(null);
+        return;
+      }
+
+      if (dialog.pos != null) {
+        const node = ed.state.doc.nodeAt(dialog.pos);
+        if (node && node.type === rubyType) {
+          const updated = rubyType.create({ rt }, ed.schema.text(base), node.marks);
+          const tr = ed.state.tr.replaceWith(dialog.pos, dialog.pos + node.nodeSize, updated);
+          ed.view.dispatch(tr);
+        }
+      } else {
+        const from = dialog.selection?.from ?? ed.state.selection.from;
+        const to = dialog.selection?.to ?? ed.state.selection.to;
+        const safeFrom = Math.max(0, Math.min(from, ed.state.doc.content.size));
+        const safeTo = Math.max(safeFrom, Math.min(to, ed.state.doc.content.size));
+        const probePos = safeFrom < safeTo ? Math.min(safeFrom + 1, ed.state.doc.content.size) : safeFrom;
+        const outerMarks = ed.state.doc
+          .resolve(probePos)
+          .marks()
+          .filter((m) => m.type.name !== "code");
+        const rubyNode = rubyType.create({ rt }, ed.schema.text(base), outerMarks);
+        const tr = ed.state.tr.replaceWith(safeFrom, safeTo, rubyNode);
+        ed.view.dispatch(tr);
+      }
+      setRubyDialog(null);
+      ed.commands.focus();
+    },
+    [mode],
+  );
+
+  const handleRubyDelete = useCallback(() => {
+    const dialog = rubyDialogRef.current;
+    const ed = editorRef.current?.getEditor();
+    if (dialog?.pos != null && ed && !ed.isDestroyed) {
+      const node = ed.state.doc.nodeAt(dialog.pos);
+      if (node && node.type.name === "ruby") {
+        const plain = node.textContent;
+        const tr = plain
+          ? ed.state.tr.replaceWith(dialog.pos, dialog.pos + node.nodeSize, ed.schema.text(plain, node.marks))
+          : ed.state.tr.delete(dialog.pos, dialog.pos + node.nodeSize);
+        ed.view.dispatch(tr);
+      }
+    }
+    setRubyDialog(null);
+    ed?.commands.focus();
+  }, []);
+
+  const handleRubyCancel = useCallback(() => {
+    setRubyDialog(null);
+    if (mode === "source") sourceRef.current?.focus();
+    else editorRef.current?.focus();
+  }, [mode]);
+
+  const handleLinkClick = useCallback((info: { text: string; href: string; from: number; to: number }) => {
+    setLinkDialog({
+      text: info.text,
+      href: info.href,
+      range: { from: info.from, to: info.to },
+      isEdit: true,
+    });
+  }, []);
+
+  const handleLinkConfirm = useCallback(
+    (text: string, href: string) => {
+      const dialog = linkDialogRef.current;
+      if (!dialog) return;
+      if (mode === "source") {
+        const mdLink = `[${text}](${href})`;
+        if (dialog.range) {
+          sourceRef.current?.replaceRange(dialog.range.from, dialog.range.to, mdLink);
+        } else {
+          sourceRef.current?.insert(mdLink);
+        }
+        setLinkDialog(null);
+        sourceRef.current?.focus();
+        return;
+      }
+      const ed = editorRef.current?.getEditor();
+      if (!ed || ed.isDestroyed) {
+        setLinkDialog(null);
+        return;
+      }
+      const linkMark = ed.schema.marks.link;
+      if (!linkMark) {
+        setLinkDialog(null);
+        return;
+      }
+      const from = dialog.range?.from ?? ed.state.selection.from;
+      const to = dialog.range?.to ?? ed.state.selection.to;
+      const safeFrom = Math.max(0, Math.min(from, ed.state.doc.content.size));
+      const safeTo = Math.max(safeFrom, Math.min(to, ed.state.doc.content.size));
+      const probePos = safeFrom < safeTo ? Math.min(safeFrom + 1, ed.state.doc.content.size) : safeFrom;
+      const keptMarks = ed.state.doc
+        .resolve(probePos)
+        .marks()
+        .filter((m) => m.type !== linkMark);
+      const nextNode = ed.schema.text(text, [...keptMarks, linkMark.create({ href })]);
+      const tr = ed.state.tr.replaceWith(safeFrom, safeTo, nextNode);
+      ed.view.dispatch(tr);
+      setLinkDialog(null);
+      ed.commands.focus();
+    },
+    [mode],
+  );
+
+  const handleLinkRemove = useCallback(() => {
+    const dialog = linkDialogRef.current;
+    const ed = editorRef.current?.getEditor();
+    if (dialog?.range && ed && !ed.isDestroyed && ed.schema.marks.link) {
+      const safeFrom = Math.max(0, Math.min(dialog.range.from, ed.state.doc.content.size));
+      const safeTo = Math.max(safeFrom, Math.min(dialog.range.to, ed.state.doc.content.size));
+      const tr = ed.state.tr.removeMark(safeFrom, safeTo, ed.schema.marks.link);
+      ed.view.dispatch(tr);
+    }
+    setLinkDialog(null);
+    ed?.commands.focus();
+  }, []);
+
+  const handleLinkCancel = useCallback(() => {
+    setLinkDialog(null);
+    if (mode === "source") sourceRef.current?.focus();
+    else editorRef.current?.focus();
+  }, [mode]);
+
   const cmdCtx = useMemo<CommandContext>(() => ({
     mode,
     getEditor: () => editorRef.current?.getEditor() ?? null,
@@ -537,26 +792,30 @@ function Workspace({
 
   const handlePublish = async () => {
     if (!store.activeSlug || publishing) return;
-    // 同步预开空白标签页，防止异步 publish 返回后被浏览器弹窗拦截
-    const previewWin = window.open("", "_blank");
     setPublishing(true);
     try {
       const res = await publishNoteDocument({ slug: store.activeSlug, flushSave: store.flushSave });
       store.markPublished(store.activeSlug);
       toast(`《${store.title || store.activeSlug}》已发布`, "success");
       const targetUrl = res.url || BLOG_FRONTEND_URL;
-      if (previewWin && !previewWin.closed) {
-        previewWin.location.href = targetUrl;
-      } else {
-        window.open(targetUrl, "_blank");
-      }
+      window.location.assign(targetUrl);
     } catch (e) {
-      if (previewWin && !previewWin.closed) previewWin.close();
       toast(`发布失败：${(e as Error).message}`, "danger");
     } finally {
       setPublishing(false);
     }
   };
+
+  const handleToggleTag = useCallback(
+    (tag: string) => {
+      if (!store.activeSlug || store.readOnly) return;
+      const res = toggleMarkdownTag(store.md, tag);
+      if (!res.changed) return;
+      store.editMd(res.md);
+      toast(res.added ? `已添加标签 #${tag}` : `已移除标签 #${tag}`, "info");
+    },
+    [store.activeSlug, store.readOnly, store.md, store.editMd, toast],
+  );
 
   const handleJumpHeading = (h: TocHeading) => {
     if (creating) return;
@@ -704,7 +963,9 @@ function Workspace({
           leftOpen={layout.leftOpen} rightOpen={layout.rightOpen} mode={mode}
           activeSlug={store.activeSlug} title={store.title}
           saveStatus={store.saveStatus} lastSaved={store.lastSaved} readOnly={store.readOnly}
-          hasActiveNote={!creating && !!store.activeSlug} publishing={publishing}
+          hasActiveNote={!creating && !!store.activeSlug}
+          published={Boolean(store.currentNote?.published)}
+          publishing={publishing}
           onToggleLeft={layout.toggleLeft} onToggleRight={layout.toggleRight} onChangeMode={handleChangeMode}
           onTitleChange={store.editTitle}
           onSaveNow={() => void handleSaveNow()}
@@ -767,16 +1028,19 @@ function Workspace({
             <span>
               {store.currentNote?.protected
                 ? "此文章已开启只读保护：可浏览，不可修改。"
-                : "他人草稿：可浏览，不可修改。"}
+                : "此文档当前不可修改。"}
             </span>
             {store.currentNote?.protected && (
               <button
                 type="button"
                 data-banner-unlock="1"
-                onClick={() => openSettings("actions")}
+                onClick={() => {
+                  setRightTab("meta");
+                  layout.setRightOpen(true);
+                }}
                 className="px-2 py-0.5 rounded bg-t-accent/15 hover:bg-t-accent/25 text-[var(--accent)] text-[10.5px] font-medium transition-colors cursor-pointer"
               >
-                前往设置输入 Token 解除
+                前往右侧文档栏输入 Token 解除
               </button>
             )}
           </div>
@@ -832,6 +1096,8 @@ function Workspace({
                 onUploadImage={handleUploadImage}
                 onContextMenu={setCtxPos}
                 onMathClick={handleMathClick}
+                onRubyClick={handleRubyClick}
+                onLinkClick={handleLinkClick}
                 onEditorReady={setActiveEditor}
               />
             ) : (
@@ -880,6 +1146,37 @@ function Workspace({
                 onCancel={handleMathCancel}
               />
             )}
+            {tableDialog && !store.readOnly && (
+              <TableDialog
+                rows={tableDialog.rows}
+                cols={tableDialog.cols}
+                withHeaderRow={tableDialog.withHeaderRow}
+                onConfirm={handleTableConfirm}
+                onCancel={handleTableCancel}
+              />
+            )}
+            {rubyDialog && (
+              <RubyDialog
+                base={rubyDialog.base}
+                rt={rubyDialog.rt}
+                canDelete={rubyDialog.pos != null}
+                readOnly={store.readOnly}
+                onConfirm={handleRubyConfirm}
+                onDelete={handleRubyDelete}
+                onCancel={handleRubyCancel}
+              />
+            )}
+            {linkDialog && (
+              <LinkDialog
+                text={linkDialog.text}
+                href={linkDialog.href}
+                isEdit={linkDialog.isEdit}
+                readOnly={store.readOnly}
+                onConfirm={handleLinkConfirm}
+                onRemove={handleLinkRemove}
+                onCancel={handleLinkCancel}
+              />
+            )}
           </>
         )}
       </main>
@@ -899,10 +1196,12 @@ function Workspace({
         currentNote={store.currentNote}
         title={store.title}
         md={store.md}
+        hasActiveNote={!creating && !!store.activeSlug}
         readOnly={store.readOnly}
         onCloseMobile={layout.closeAll}
         onTabChange={setRightTab}
         onSelectTag={setSelectedTag}
+        onToggleTag={handleToggleTag}
         onSearchQueryChange={setGlobalSearchQuery}
         onSearchTag={handleSearchTag}
         onClearSearchHighlight={handleClearGlobalSearchHighlight}
@@ -911,38 +1210,6 @@ function Workspace({
         onJumpHeading={handleJumpHeading}
         onOpenNote={handleSelectNote}
         onTogglePin={(slug, pinned) => void store.setNotePinned(slug, pinned)}
-        onOpenProtectionSettings={() => openSettings("actions")}
-        onHydrateIndexes={() => void store.hydrateUnindexedNotes()}
-      />
-      <SettingsModal
-        open={settingsOpen}
-        initialTab={settingsTab}
-        settings={settings}
-        theme={theme}
-        resolvedCodeTheme={resolvedCodeTheme}
-        notes={store.notes}
-        currentNote={store.currentNote}
-        activeSlug={store.activeSlug}
-        activeTitle={store.title}
-        activeMd={store.md}
-        hasActiveNote={!creating && !!store.activeSlug}
-        readOnly={store.readOnly}
-        showLogout={authRequired}
-        builtinTemplates={templates.builtinTemplates}
-        customTemplates={templates.customTemplates}
-        allTemplates={templates.allTemplates}
-        defaultTemplateId={templates.defaultTemplateId}
-        onCreateTemplate={templates.createTemplate}
-        onUpdateTemplate={templates.updateTemplate}
-        onDeleteTemplate={templates.deleteTemplate}
-        onSetDefaultTemplate={templates.setDefaultTemplateId}
-        onUpdateSettings={onUpdateSettings}
-        onResetSettings={() => {
-          onResetSettings();
-          toast("已恢复默认设置", "info");
-        }}
-        onThemeChange={onThemeChange}
-        onTogglePin={store.setNotePinned}
         onEnableProtection={store.enableNoteProtection}
         onUnlockProtection={store.unlockNoteProtection}
         onOpenXhs={() => {
@@ -963,6 +1230,33 @@ function Workspace({
         onRequestDelete={() => {
           if (store.activeSlug) requestDeleteSelection({ slugs: [store.activeSlug], dirs: [] });
         }}
+        onHydrateIndexes={() => void store.hydrateUnindexedNotes()}
+      />
+      <SettingsModal
+        open={settingsOpen}
+        initialTab={settingsTab}
+        settings={settings}
+        theme={theme}
+        resolvedCodeTheme={resolvedCodeTheme}
+        activeSlug={store.activeSlug}
+        activeTitle={store.title}
+        activeMd={store.md}
+        hasActiveNote={!creating && !!store.activeSlug}
+        showLogout={authRequired}
+        builtinTemplates={templates.builtinTemplates}
+        customTemplates={templates.customTemplates}
+        allTemplates={templates.allTemplates}
+        defaultTemplateId={templates.defaultTemplateId}
+        onCreateTemplate={templates.createTemplate}
+        onUpdateTemplate={templates.updateTemplate}
+        onDeleteTemplate={templates.deleteTemplate}
+        onSetDefaultTemplate={templates.setDefaultTemplateId}
+        onUpdateSettings={onUpdateSettings}
+        onResetSettings={() => {
+          onResetSettings();
+          toast("已恢复默认设置", "info");
+        }}
+        onThemeChange={onThemeChange}
         onLogout={() => void handleLogout()}
         onClose={() => setSettingsOpen(false)}
       />

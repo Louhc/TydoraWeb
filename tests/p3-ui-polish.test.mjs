@@ -33,7 +33,7 @@ async function bundleModule(entryRelPath, cacheRoot) {
   return { tmp, mod: await import(pathToFileURL(outfile).href) };
 }
 
-test("P3-1: DemoNoticeBanner renders full 30-day privacy copy without truncation and aligns with server guest cookie Max-Age", async () => {
+test("P3-1: DemoNoticeBanner explains shared editing without truncation and keeps server guest cookie Max-Age", async () => {
   const cacheRoot = path.join(REPO_ROOT, "node_modules", ".cache");
   await mkdir(cacheRoot, { recursive: true });
   const { tmp, mod } = await bundleModule("web/features/toolbar/DemoNoticeBanner.tsx", cacheRoot);
@@ -44,11 +44,11 @@ test("P3-1: DemoNoticeBanner renders full 30-day privacy copy without truncation
       React.createElement(DemoNoticeBanner, { onDismiss: () => {} }),
     );
 
-    // 1. 完整隐私与 30 天有效期文案直接可见，禁止 truncate 截断或旧版“仅当前浏览器会话”误导文案
+    // 1. 共享编辑与隐私提醒直接可见，禁止 truncate 截断或旧版会话误导文案
     assert.doesNotMatch(html, /\btruncate\b/, "Demo notice must allow wrapping on mobile and never use truncate");
     assert.match(html, /whitespace-normal\s+break-words/);
     assert.match(html, /公开演示沙盒：所有文章和草稿均对其他访客可见/);
-    assert.match(html, /有效期为\s*30\s*天/);
+    assert.match(html, /任何人都可以共同编辑/);
     assert.match(html, /请勿存放密码、个人信息或其他敏感内容/);
     assert.doesNotMatch(html, /仅当前浏览器会话/);
 

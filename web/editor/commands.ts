@@ -17,7 +17,7 @@ import {
 } from "@shared/palette";
 import { applyMarkToInlineNodes } from "@/Editor/extensions/highlight-ext";
 import { getHighlighterColor, setHighlighterColor } from "@/Editor/highlighter";
-import { suppressRubyAutoExpandOnce } from "@/Editor/extensions/ruby";
+import { findLinkRangeAt } from "@/Editor/link-source";
 import type { WebSourceHandle } from "../web-source-editor";
 import { notesApi } from "../api/notesApi";
 
@@ -92,9 +92,21 @@ export function runInlineFormat(ctx: CommandContext, kind: InlineFormatKind): vo
   applyMarkToInlineNodes(ed, kind, apply ? {} : null);
 }
 
+export function runInsertTable(_ctx: CommandContext): void {
+  window.dispatchEvent(
+    new CustomEvent("table-dialog-open", {
+      detail: { rows: 3, cols: 3, withHeaderRow: true },
+    }),
+  );
+}
+
 export function runBlockFormat(ctx: CommandContext, kind: BlockFormatKind, level?: number): void {
+  if (kind === "table") {
+    runInsertTable(ctx);
+    return;
+  }
   if (ctx.mode === "source") {
-    const map: Record<BlockFormatKind, string> = {
+    const map: Record<Exclude<BlockFormatKind, "table">, string> = {
       heading: "#".repeat(level || 2) + " ",
       paragraph: "",
       bullet: "- ",
@@ -102,7 +114,6 @@ export function runBlockFormat(ctx: CommandContext, kind: BlockFormatKind, level
       task: "- [ ] ",
       quote: "> ",
       codeblock: "```ts\n\n```",
-      table: "| 列 1 | 列 2 | 列 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |",
       hr: "\n---\n",
     };
     const snippet = map[kind];
@@ -133,9 +144,6 @@ export function runBlockFormat(ctx: CommandContext, kind: BlockFormatKind, level
       break;
     case "codeblock":
       chain.toggleCodeBlock().run();
-      break;
-    case "table":
-      chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
       break;
     case "hr":
       chain.setHorizontalRule().run();
@@ -239,21 +247,48 @@ export function clearUnderline(ctx: CommandContext): void {
 
 export function runInsertRuby(ctx: CommandContext): void {
   if (ctx.mode === "source") {
-    ctx.getSource()?.wrap("{{Ruby|", "|}}", "漢字");
+    const sel = ctx.getSource()?.getSelection() ?? { from: 0, to: 0, text: "" };
+    window.dispatchEvent(
+      new CustomEvent("ruby-dialog-open", {
+        detail: {
+          base: sel.text.trim(),
+          rt: "",
+          pos: null,
+          selection: { from: sel.from, to: sel.to },
+        },
+      }),
+    );
     return;
   }
   const ed = ctx.getEditor();
   if (!ed || ed.isDestroyed) return;
   const { from, to } = ed.state.selection;
+  const $from = ed.state.doc.resolve(from);
+  if ($from.parent.type.name === "ruby") {
+    const rubyPos = $from.before();
+    const rubyNode = $from.parent;
+    window.dispatchEvent(
+      new CustomEvent("ruby-dialog-open", {
+        detail: {
+          base: rubyNode.textContent ?? "",
+          rt: String(rubyNode.attrs?.rt ?? ""),
+          pos: rubyPos,
+        },
+      }),
+    );
+    return;
+  }
   const selected = ed.state.doc.textBetween(from, to, " ").trim();
-  const literal = `{{Ruby|${selected}|}}`;
-  const caret = selected ? from + literal.length - 2 : from + "{{Ruby|".length;
-  ed.chain()
-    .focus()
-    .insertContentAt({ from, to }, { type: "text", text: literal })
-    .setTextSelection(caret)
-    .run();
-  suppressRubyAutoExpandOnce();
+  window.dispatchEvent(
+    new CustomEvent("ruby-dialog-open", {
+      detail: {
+        base: selected,
+        rt: "",
+        pos: null,
+        selection: { from, to },
+      },
+    }),
+  );
 }
 
 export function runInsertMath(_ctx: CommandContext, block: boolean): void {
@@ -264,16 +299,71 @@ export function runInsertMath(_ctx: CommandContext, block: boolean): void {
   );
 }
 
+function extendSameHrefRun(doc: any, from: number, to: number, href: string): { from: number; to: number } {
+  const hasHref = (node: any) =>
+    Boolean(node?.isText && (node.marks ?? []).some((m: any) => m.type.name === "link" && String(m.attrs?.href ?? "") === href));
+  let start = from;
+  let end = to;
+  while (start > 0) {
+    const $p = doc.resolve(start);
+    if (!hasHref($p.nodeBefore)) break;
+    start -= $p.nodeBefore.nodeSize;
+  }
+  while (end < doc.content.size) {
+    const $p = doc.resolve(end);
+    if (!hasHref($p.nodeAfter)) break;
+    end += $p.nodeAfter.nodeSize;
+  }
+  return { from: start, to: end };
+}
+
 export function runInsertLink(ctx: CommandContext): void {
-  const href = window.prompt("链接 URL", "https://");
-  if (!href) return;
   if (ctx.mode === "source") {
-    ctx.getSource()?.wrap("[", `](${href})`, "链接文字");
+    const sel = ctx.getSource()?.getSelection() ?? { from: 0, to: 0, text: "" };
+    window.dispatchEvent(
+      new CustomEvent("link-dialog-open", {
+        detail: {
+          text: sel.text.trim(),
+          href: "",
+          range: { from: sel.from, to: sel.to },
+          isEdit: false,
+        },
+      }),
+    );
     return;
   }
   const ed = ctx.getEditor();
   if (!ed || ed.isDestroyed) return;
-  ed.chain().focus().extendMarkRange("link").setLink({ href }).run();
+  const { from, to } = ed.state.selection;
+  const existing =
+    findLinkRangeAt(ed.state.doc, from, Math.max(1, to - from)) ||
+    (from > 0 ? findLinkRangeAt(ed.state.doc, from - 1, 1) : null);
+  if (existing && (from === to || (from >= existing.from && to <= existing.to))) {
+    const run = extendSameHrefRun(ed.state.doc, existing.from, existing.to, existing.href);
+    const text = ed.state.doc.textBetween(run.from, run.to);
+    window.dispatchEvent(
+      new CustomEvent("link-dialog-open", {
+        detail: {
+          text,
+          href: existing.href,
+          range: run,
+          isEdit: true,
+        },
+      }),
+    );
+    return;
+  }
+  const selected = ed.state.doc.textBetween(from, to, " ").trim();
+  window.dispatchEvent(
+    new CustomEvent("link-dialog-open", {
+      detail: {
+        text: selected,
+        href: "",
+        range: { from, to },
+        isEdit: false,
+      },
+    }),
+  );
 }
 
 /** 上传图片到 /api/assets 并在光标处插入 Markdown 图片（严禁 base64 塞入正文） */

@@ -12,6 +12,7 @@ import {
   Highlighter,
   Image as ImageIcon,
   Italic,
+  Link2,
   List,
   ListOrdered,
   Palette,
@@ -29,6 +30,7 @@ import {
   runBlockFormat,
   runHighlightColor,
   runInlineFormat,
+  runInsertLink,
   runInsertMath,
   runInsertRuby,
   runTextColor,
@@ -98,6 +100,7 @@ interface ActiveFormats {
   italic: boolean;
   strike: boolean;
   code: boolean;
+  link: boolean;
   headingLevel: number | null;
   bullet: boolean;
   ordered: boolean;
@@ -114,6 +117,7 @@ const EMPTY_ACTIVE: ActiveFormats = {
   italic: false,
   strike: false,
   code: false,
+  link: false,
   headingLevel: null,
   bullet: false,
   ordered: false,
@@ -139,6 +143,7 @@ function readActiveFormats(ed: Editor | null): ActiveFormats {
     italic: ed.isActive("italic"),
     strike: ed.isActive("strike"),
     code: ed.isActive("code"),
+    link: ed.isActive("link"),
     headingLevel,
     bullet: ed.isActive("bulletList"),
     ordered: ed.isActive("orderedList"),
@@ -157,6 +162,7 @@ function isSameActiveFormats(a: ActiveFormats, b: ActiveFormats): boolean {
     a.italic === b.italic &&
     a.strike === b.strike &&
     a.code === b.code &&
+    a.link === b.link &&
     a.headingLevel === b.headingLevel &&
     a.bullet === b.bullet &&
     a.ordered === b.ordered &&
@@ -470,6 +476,14 @@ export default function FormatToolbar({
         active={active.codeblock}
         onHoverTip={setTooltip}
         onClick={() => runBlockFormat(cmdCtx, "codeblock")}
+      />
+      <ToolBtn
+        icon={Link2}
+        tip="超链接"
+        shortcut="⌘K"
+        active={active.link}
+        onHoverTip={setTooltip}
+        onClick={() => runInsertLink(cmdCtx)}
       />
       <ToolBtn
         icon={Table2}

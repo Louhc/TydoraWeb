@@ -361,20 +361,20 @@ test("A2: flushAndDrainForDelete preserves unsaved edits when DELETE returns 403
       ctrl.schedule("keep-on-403", "原文", "删除前刚写的重要内容");
       assert.equal(ctrl.getUnsavedPayload("keep-on-403")?.md, "删除前刚写的重要内容");
 
-      // 删除流程：先 flushAndDrainForDelete，再发起 DELETE（这里用无权限访客模拟 DELETE 返回 403）
+      // 删除流程：先 flushAndDrainForDelete，再由共享 Demo 访客发起 DELETE
       const prep = await ctrl.flushAndDrainForDelete(["keep-on-403"]);
       assert.equal(prep.ok, true);
 
-      const del403 = await fetch(`${base}/api/notes/keep-on-403`, {
+      const delShared = await fetch(`${base}/api/notes/keep-on-403`, {
         method: "DELETE",
       });
-      assert.equal(del403.status, 403);
-      // DELETE 失败：不清除版本号，仅 releaseDrain
+      assert.equal(delShared.status, 200);
+      // DELETE 成功：共享 Demo 不按访客身份拒绝删除
       ctrl.releaseDrain("keep-on-403");
 
-      // 验证服务端内容已是最新未丢失，且本地版本号已同步至 revision=2
-      const after = await (await fetch(`${base}/api/notes/keep-on-403`, { headers: { cookie: cookieA } })).json();
-      assert.equal(after.md, "删除前刚写的重要内容", "pending edit must be persisted rather than lost on 403 DELETE");
+      // 验证删除已生效，且本地版本号仍保留到 revision=2 供控制器完成清理
+      const after = await fetch(`${base}/api/notes/keep-on-403`, { headers: { cookie: cookieA } });
+      assert.equal(after.status, 404);
       assert.equal(ctrl.getKnownVersion("keep-on-403")?.revision, 2);
       ctrl.dispose();
     } finally {

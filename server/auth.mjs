@@ -689,16 +689,9 @@ export async function createAuthService({
     return protectedSlugs.has(slug);
   }
 
-  function canEditNote(slug, metaEntry, exists, guestId, options = {}) {
-    if (isProtected(slug)) return false;
-    if (noAuth && exists) {
-      if (options.isAdmin) return true;
-      const owner = String(metaEntry?.owner || "").trim();
-      if (!owner) return false;
-      if (owner === ADMIN_OWNER || owner.startsWith(LEGACY_OWNER_PREFIX)) return false;
-      if (owner !== guestId) return false;
-    }
-    return true;
+  function canEditNote(slug, _metaEntry, _exists, _guestId, _options = {}) {
+    // Demo 是共享编辑沙盒：文档不归属于任何访客，只有显式只读保护会阻止编辑。
+    return !isProtected(slug);
   }
 
   /**
@@ -712,34 +705,7 @@ export async function createAuthService({
         message: "该文章已开启只读保护，请前往设置输入 Token 解除后再修改",
       };
     }
-    if (noAuth && exists) {
-      if (options.isAdmin) return null;
-      const owner = String(metaEntry?.owner || "").trim();
-      if (!owner) {
-        return {
-          status: 403,
-          error: "unowned_demo_note",
-          message: "该历史演示文档未绑定归属，已默认只读保护，仅管理员可修改",
-        };
-      }
-      if (owner === ADMIN_OWNER) {
-        return {
-          status: 403,
-          error: "admin_owned",
-          message: "该演示文档归管理员所有，访客不可修改",
-        };
-      }
-      if (owner.startsWith(LEGACY_OWNER_PREFIX)) {
-        return {
-          status: 403,
-          error: "legacy_owner",
-          message: "该旧版访客草稿已默认只读保护，请联系管理员导出或恢复",
-        };
-      }
-      if (owner !== guestId) {
-        return { status: 403, error: "not owner", message: "无权修改他人创建的草稿" };
-      }
-    }
+    // Demo 不采用文档所有权模型：所有访客共享编辑，只有显式只读保护例外。
     return null;
   }
 

@@ -62,6 +62,7 @@ import {
   pmPosToMdOffset,
 } from "@/Editor/markdown-position-map";
 import type { ModeSyncAnchor } from "./editor/commands";
+import { isSafeNavigableHref } from "./features/overlays/LinkDialog";
 import { DARK_CODE_VARS } from "./state/useTheme";
 
 export const CODE_THEME_VARS = DARK_CODE_VARS;
@@ -118,6 +119,8 @@ const MixedListSplit = Extension.create({
 
 export function buildWebExtensions(opts?: {
   onMathClick?: (node: any, pos: number) => void;
+  onRubyClick?: (info: { base: string; rt: string; pos: number }) => void;
+  onLinkClick?: (info: { text: string; href: string; from: number; to: number }) => void;
 }) {
   return [
     StarterKit.configure({
@@ -269,18 +272,22 @@ export function buildWebExtensions(opts?: {
       html: true,
       breaks: true,
       transformPastedText: true,
-      transformCopiedText: true,
+      transformCopiedText: false,
     }),
     StripStyle,
     HardBreakCleanup,
-    LinkSource,
+    LinkSource.configure({
+      onClick: opts?.onLinkClick,
+    }),
     Callout,
     MathExtension.configure({
       onClick: (node: any, pos: number) => {
         opts?.onMathClick?.(node, pos);
       },
     }),
-    Ruby,
+    Ruby.configure({
+      onClick: opts?.onRubyClick,
+    }),
     RubyMeasure,
     Underline,
     TemplateError,
@@ -326,6 +333,8 @@ interface WebEditorProps {
   onUploadImage?: (file: File) => Promise<string | null>;
   onContextMenu?: (pos: { x: number; y: number }) => void;
   onMathClick?: (info: { latex: string; block: boolean; pos: number }) => void;
+  onRubyClick?: (info: { base: string; rt: string; pos: number }) => void;
+  onLinkClick?: (info: { text: string; href: string; from: number; to: number }) => void;
   onEditorReady?: (editor: Editor | null) => void;
 }
 
@@ -355,6 +364,8 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     onUploadImage,
     onContextMenu,
     onMathClick,
+    onRubyClick,
+    onLinkClick,
     onEditorReady,
   },
   ref,
@@ -367,6 +378,10 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
   editableRef.current = editable;
   const onMathClickRef = useRef(onMathClick);
   onMathClickRef.current = onMathClick;
+  const onRubyClickRef = useRef(onRubyClick);
+  onRubyClickRef.current = onRubyClick;
+  const onLinkClickRef = useRef(onLinkClick);
+  onLinkClickRef.current = onLinkClick;
   const existingNotesRef = useRef(existingNotes);
   existingNotesRef.current = existingNotes;
 
@@ -386,9 +401,31 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
           pos,
         });
       },
+      onRubyClick: (info) => {
+        onRubyClickRef.current?.(info);
+      },
+      onLinkClick: (info) => {
+        onLinkClickRef.current?.(info);
+      },
     }),
     content: value,
     editorProps: {
+      clipboardTextSerializer: (slice) =>
+        slice.content.textBetween(0, slice.content.size, "\n\n", (leafNode) => {
+          switch (leafNode.type.name) {
+            case "hardBreak":
+              return "\n";
+            case "tag":
+              return leafNode.attrs?.tag ? `#${String(leafNode.attrs.tag)}` : "";
+            case "wikiLink":
+              return String(leafNode.attrs?.alias || leafNode.attrs?.target || "");
+            case "inlineMath":
+            case "blockMath":
+              return String(leafNode.attrs?.latex || "");
+            default:
+              return "";
+          }
+        }),
       transformPastedText: (text, _plain, view) => {
         const $from = view.state.selection.$from;
         const inCode =
@@ -466,14 +503,21 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     wkStorage.listeners?.forEach((fn: () => void) => fn());
   }, [editor, existingNotes]);
 
-  // 外部受控更新（例如查找替换）同步回 TipTap 且不回环触发 onChange
+  // 外部受控更新（例如查找替换、多标签页同步、侧栏增删标签）同步回 TipTap 且不回环触发 onChange
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     if (value === lastEmittedRef.current) return;
     const current = (editor.storage as any).markdown?.getMarkdown?.() as string | undefined;
     if (current !== value) {
+      const scroller = scrollerRef.current;
+      const savedScrollTop = scroller?.scrollTop ?? 0;
       lastEmittedRef.current = value;
       editor.commands.setContent(value, { emitUpdate: false });
+      if (scroller) {
+        requestAnimationFrame(() => {
+          if (scrollerRef.current) scrollerRef.current.scrollTop = savedScrollTop;
+        });
+      }
     }
   }, [editor, value]);
 
@@ -752,6 +796,14 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
   );
 
   const handleContextMenu = (e: React.MouseEvent) => {
+    const anchor = (e.target as HTMLElement | null)?.closest?.("a:not(.wiki-link)") as HTMLAnchorElement | null;
+    const rawHref = anchor?.getAttribute("href")?.trim() || "";
+    if (anchor && isSafeNavigableHref(rawHref)) {
+      e.preventDefault();
+      e.stopPropagation();
+      window.open(rawHref, "_blank", "noopener,noreferrer");
+      return;
+    }
     if (!editable || !onContextMenu) return;
     e.preventDefault();
     onContextMenu({ x: e.clientX, y: e.clientY });

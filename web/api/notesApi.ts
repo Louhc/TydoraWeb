@@ -16,6 +16,18 @@ export const API_BASE = IS_DEMO ? "/demo/api" : "/api";
 export const ASSETS_BASE = IS_DEMO ? "/demo/assets" : "/assets";
 export const BLOG_FRONTEND_URL = IS_DEMO ? "/demo/" : "/";
 
+/** 构造已发布文章的前台 URL（与服务端 postHref 逐段 encodeURIComponent 保持一致） */
+export function buildPostFrontendUrl(slug: string): string {
+  const clean = slug.trim();
+  if (!clean) return BLOG_FRONTEND_URL;
+  const prefix = BLOG_FRONTEND_URL.replace(/\/+$/, "");
+  const encoded = clean
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+  return `${prefix}/${encoded}.html`;
+}
+
 // 图片 /assets/ 前缀显示层映射（与 WebEditor renderHTML 约定保持一致）
 if (typeof window !== "undefined") {
   (window as unknown as { __blogAssetsBase?: string }).__blogAssetsBase = ASSETS_BASE;

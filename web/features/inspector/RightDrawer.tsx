@@ -1,20 +1,27 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
-  ArrowUpRight,
+  AlertCircle,
+  Check,
   Clock,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
   FileText,
   Hash,
-  Info,
-  Link2,
+  Images,
+  KeyRound,
   ListTree,
   Lock,
   Pin,
   Search,
+  ShieldCheck,
+  Trash2,
+  Unlock,
   X,
 } from "lucide-react";
-import type { NoteSummary } from "../../api/notesApi";
+import { IS_DEMO, type NoteSummary } from "../../api/notesApi";
 import { SIDE_MIN_W, type PullState } from "../../state/useSidebarLayout";
-import { LinkIndexService } from "@/wikilink/LinkIndexService";
 import { TagIndexService } from "@/tags/TagIndexService";
 import {
   countMarkdownWords,
@@ -26,8 +33,6 @@ import GlobalSearchPanel from "./GlobalSearchPanel";
 
 export type RightDrawerTab = "search" | "toc" | "meta";
 
-const subscribeLinks = (cb: () => void) => LinkIndexService.subscribe(cb);
-const getLinksVersion = () => LinkIndexService.getVersion();
 const subscribeTags = (cb: () => void) => TagIndexService.subscribe(cb);
 const getTagsVersion = () => TagIndexService.getVersion();
 
@@ -46,10 +51,12 @@ interface RightDrawerProps {
   currentNote: NoteSummary | undefined;
   title: string;
   md: string;
+  hasActiveNote: boolean;
   readOnly: boolean;
   onCloseMobile?: () => void;
   onTabChange: (tab: RightDrawerTab) => void;
   onSelectTag: (tag: string | null) => void;
+  onToggleTag: (tag: string) => void;
   onSearchQueryChange: (q: string) => void;
   onSearchTag: (tag: string) => void;
   onClearSearchHighlight: () => void;
@@ -58,13 +65,18 @@ interface RightDrawerProps {
   onJumpHeading: (heading: TocHeading) => void;
   onOpenNote: (slug: string) => void;
   onTogglePin?: (slug: string, pinned: boolean) => void;
-  onOpenProtectionSettings?: () => void;
+  onEnableProtection?: (slug: string, token?: string) => Promise<{ ok: boolean; error?: string }>;
+  onUnlockProtection?: (slug: string, token: string) => Promise<{ ok: boolean; error?: string }>;
+  onOpenXhs?: () => void;
+  onExport?: () => void;
+  onCopySource?: () => void;
+  onRequestDelete?: () => void;
   onHydrateIndexes: () => void;
 }
 
 /**
- * 右侧辅助工作栏（三分栏导航：搜索 / 大纲 / 属性）：
- * 原「更多」（外观主题、文档导出与操作、退出登录）已统一迁移至左下角工作台设置。
+ * 右侧辅助工作栏（三分栏导航：搜索 / 大纲 / 文档）：
+ * 集中承载当前文档的属性（含是否只读与只读保护管理）、标签增删及文档导出/源码/删除操作。
  */
 export default function RightDrawer({
   open,
@@ -79,12 +91,13 @@ export default function RightDrawer({
   notes,
   activeSlug,
   currentNote,
-  title,
   md,
+  hasActiveNote,
   readOnly,
   onCloseMobile,
   onTabChange,
   onSelectTag,
+  onToggleTag,
   onSearchQueryChange,
   onSearchTag,
   onClearSearchHighlight,
@@ -93,14 +106,40 @@ export default function RightDrawer({
   onJumpHeading,
   onOpenNote,
   onTogglePin,
-  onOpenProtectionSettings,
+  onEnableProtection,
+  onUnlockProtection,
+  onOpenXhs,
+  onExport,
+  onCopySource,
+  onRequestDelete,
   onHydrateIndexes,
 }: RightDrawerProps) {
-  const linkVersion = useSyncExternalStore(subscribeLinks, getLinksVersion);
   const tagVersion = useSyncExternalStore(subscribeTags, getTagsVersion);
   const [showAllTags, setShowAllTags] = useState(false);
+  const [unlockSlug, setUnlockSlug] = useState("");
+  const [unlockToken, setUnlockToken] = useState("");
+  const [showUnlockToken, setShowUnlockToken] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlockBusy, setUnlockBusy] = useState(false);
 
-  // 打开「属性」或「搜索」面板时按需补齐标签/双链索引
+  const protectedNotes = useMemo(() => notes.filter((n) => n.protected), [notes]);
+
+  // 自动选中当前打开的受保护文章，否则选中第一篇受保护文章
+  useEffect(() => {
+    if (protectedNotes.length === 0) {
+      setUnlockSlug("");
+      setUnlockError(null);
+      return;
+    }
+    if (activeSlug && protectedNotes.some((n) => n.slug === activeSlug)) {
+      setUnlockSlug(activeSlug);
+      return;
+    }
+    if (protectedNotes.some((n) => n.slug === unlockSlug)) return;
+    setUnlockSlug(protectedNotes[0].slug);
+  }, [protectedNotes, activeSlug, unlockSlug]);
+
+  // 打开「文档」或「搜索」面板时按需补齐标签索引
   useEffect(() => {
     if (open && (tab === "meta" || tab === "search")) {
       onHydrateIndexes();
@@ -110,23 +149,12 @@ export default function RightDrawer({
   const toc = useMemo(() => extractTocFromMarkdown(md), [md]);
   const wordCount = useMemo(() => countMarkdownWords(md), [md]);
 
-  const backlinks = useMemo(() => {
-    void linkVersion;
-    if (!activeSlug) return [];
-    const candidates = [title, activeSlug, activeSlug.split("/").pop() || ""].filter(Boolean);
-    return LinkIndexService.findFilesReferencing(candidates).filter((s) => s !== activeSlug);
-  }, [activeSlug, title, linkVersion]);
-
-  const outlinks = useMemo(() => {
-    void linkVersion;
-    if (!activeSlug) return [];
-    return Array.from(new Set(LinkIndexService.getOutlinks(activeSlug)));
-  }, [activeSlug, linkVersion]);
-
   const currentTags = useMemo(() => {
     void tagVersion;
     return activeSlug ? TagIndexService.getFileTags(activeSlug) : [];
   }, [activeSlug, tagVersion]);
+
+  const currentTagSet = useMemo(() => new Set(currentTags), [currentTags]);
 
   const allTags = useMemo(() => {
     void tagVersion;
@@ -140,6 +168,21 @@ export default function RightDrawer({
 
   const resolveNoteByName = (name: string): NoteSummary | undefined =>
     notes.find((n) => n.slug === name || n.title === name || n.slug.endsWith(`/${name}`));
+
+  const handleUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unlockSlug || unlockBusy || !onUnlockProtection) return;
+    setUnlockBusy(true);
+    setUnlockError(null);
+    const res = await onUnlockProtection(unlockSlug, unlockToken);
+    setUnlockBusy(false);
+    if (res.ok) {
+      setUnlockToken("");
+      setUnlockError(null);
+    } else {
+      setUnlockError(res.error || "管理密钥不正确，无法解除只读保护");
+    }
+  };
 
   const isResizing = !isMobile && pulling?.side === "right";
   const computedWidth = open ? (isResizing ? pullWidth : width) : 0;
@@ -177,7 +220,7 @@ export default function RightDrawer({
             [
               ["search", "搜索", Search, "全局搜索 (⌘⇧F)"],
               ["toc", "大纲", ListTree, "文档大纲"],
-              ["meta", "属性", Info, "属性、双链与标签"],
+              ["meta", "文档", FileText, "文档属性、标签与操作"],
             ] as const
           ).map(([k, label, Icon, tip]) => {
             const active = tab === k;
@@ -251,7 +294,7 @@ export default function RightDrawer({
           )
         ) : (
           <div className="space-y-5 text-xs">
-            {/* 1. 文章属性 */}
+            {/* 1. 文章属性（含是否只读与只读保护入口） */}
             <section className="space-y-2.5">
               <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
                 文章属性
@@ -282,6 +325,38 @@ export default function RightDrawer({
                   >
                     {currentNote?.published ? "已发布" : "草稿"}
                   </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[var(--text-secondary)] flex items-center gap-1 shrink-0">
+                    <Lock className="w-3 h-3" />
+                    是否只读
+                  </span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {currentNote?.protected ? (
+                      <span className="px-1.5 py-0.5 rounded bg-t-accent/15 text-[var(--accent)] text-[10.5px] font-medium inline-flex items-center gap-1">
+                        <ShieldCheck className="w-3 h-3 shrink-0" />
+                        <span>是（只读保护）</span>
+                      </span>
+                    ) : readOnly ? (
+                      <span className="px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[var(--text-secondary)] text-[10.5px] font-medium">
+                        是（他人草稿）
+                      </span>
+                    ) : (
+                      <>
+                        <span className="text-[11px] text-[var(--text-primary)]">否</span>
+                        {!IS_DEMO && hasActiveNote && onEnableProtection && (
+                          <button
+                            type="button"
+                            data-enable-protect="1"
+                            onClick={() => void onEnableProtection(activeSlug)}
+                            className="px-2 py-0.5 rounded text-[10.5px] font-medium bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+                          >
+                            开启保护
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-[var(--text-secondary)] flex items-center gap-1">
@@ -324,92 +399,96 @@ export default function RightDrawer({
                     </span>
                   )}
                 </div>
-                {readOnly && (
-                  <div className="pt-1.5 mt-1 border-t border-t-border/40 flex items-center justify-between gap-1.5 text-[11px] text-[var(--accent)]">
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      <Lock className="w-3 h-3 shrink-0" />
-                      <span className="truncate">
-                        {currentNote?.protected ? "只读保护文档" : "他人只读草稿"}
-                      </span>
-                    </span>
-                    {currentNote?.protected && onOpenProtectionSettings && (
+              </div>
+
+              {protectedNotes.length > 0 && onUnlockProtection && (
+                <form
+                  onSubmit={(e) => void handleUnlockSubmit(e)}
+                  className="rounded-lg bg-t-bg/60 border border-t-border/45 p-3 space-y-2.5"
+                  noValidate
+                >
+                  <div className="text-[11px] font-medium text-[var(--text-secondary)] flex items-center gap-1.5">
+                    <Unlock className="w-3 h-3 text-[var(--accent)] shrink-0" />
+                    <span>解除只读保护（管理密钥）</span>
+                  </div>
+                  {protectedNotes.length > 1 && (
+                    <select
+                      data-unlock-select="1"
+                      aria-label="选择受保护文章"
+                      value={unlockSlug}
+                      onChange={(e) => {
+                        setUnlockSlug(e.target.value);
+                        setUnlockError(null);
+                      }}
+                      className="w-full h-8 px-2 rounded-md bg-[var(--bg-secondary)] border border-t-border/60 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] cursor-pointer"
+                    >
+                      {protectedNotes.map((n) => (
+                        <option key={n.slug} value={n.slug}>
+                          {n.title || n.slug}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <div className="flex items-center gap-1.5">
+                    <div
+                      className={`flex-1 min-w-0 flex items-center gap-1.5 h-8 px-2 rounded-md bg-[var(--bg-secondary)] border transition-colors ${
+                        unlockError
+                          ? "border-t-danger/70"
+                          : "border-t-border/60 focus-within:border-[var(--accent)]"
+                      }`}
+                    >
+                      <KeyRound className="w-3 h-3 text-[var(--text-tertiary)] shrink-0" />
+                      <input
+                        data-unlock-token-input="1"
+                        type={showUnlockToken ? "text" : "password"}
+                        value={unlockToken}
+                        onChange={(e) => {
+                          setUnlockToken(e.target.value);
+                          if (unlockError) setUnlockError(null);
+                        }}
+                        autoComplete="off"
+                        spellCheck={false}
+                        disabled={unlockBusy}
+                        placeholder="输入管理 Token"
+                        className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[11px] font-mono text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-tertiary)]"
+                      />
                       <button
                         type="button"
-                        onClick={onOpenProtectionSettings}
-                        className="text-[10.5px] underline underline-offset-2 hover:opacity-80 shrink-0 cursor-pointer"
+                        onClick={() => setShowUnlockToken((v) => !v)}
+                        aria-label={showUnlockToken ? "隐藏密钥" : "显示密钥"}
+                        className="p-0.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer"
                       >
-                        去设置解除
+                        {showUnlockToken ? (
+                          <EyeOff className="w-3 h-3" />
+                        ) : (
+                          <Eye className="w-3 h-3" />
+                        )}
                       </button>
-                    )}
+                    </div>
+                    <button
+                      type="submit"
+                      data-unlock-submit="1"
+                      disabled={unlockBusy || !unlockSlug || !unlockToken.trim()}
+                      className="h-8 px-2.5 rounded-md bg-[var(--accent)] text-[var(--bg-secondary)] text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-40 disabled:pointer-events-none shrink-0"
+                    >
+                      <span>{unlockBusy ? "验证中" : "解除"}</span>
+                    </button>
                   </div>
-                )}
-              </div>
+                  {unlockError && (
+                    <div
+                      role="alert"
+                      data-unlock-error="1"
+                      className="flex items-center gap-1 text-[11px] text-[var(--danger)]"
+                    >
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{unlockError}</span>
+                    </div>
+                  )}
+                </form>
+              )}
             </section>
 
-            {/* 2. 反向链接与出链 */}
-            <section className="space-y-2">
-              <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider flex items-center gap-1.5">
-                <Link2 className="w-3.5 h-3.5" />
-                <span>双向链接</span>
-              </div>
-
-              <div className="space-y-1">
-                <div className="text-[11px] text-[var(--text-secondary)]">
-                  反链（引用本篇 · {backlinks.length}）
-                </div>
-                {backlinks.length === 0 ? (
-                  <div className="text-[11px] text-[var(--text-tertiary)] pl-1">暂无反链</div>
-                ) : (
-                  <div className="space-y-0.5">
-                    {backlinks.map((slug) => {
-                      const note = resolveNoteByName(slug);
-                      return (
-                        <button
-                          key={slug}
-                          type="button"
-                          onClick={() => onOpenNote(note?.slug ?? slug)}
-                          className="w-full text-left px-2 py-1.5 rounded-md text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between gap-1.5 cursor-pointer"
-                        >
-                          <span className="truncate">{note?.title || slug}</span>
-                          <ArrowUpRight className="w-3 h-3 shrink-0 text-[var(--text-tertiary)]" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-1 pt-1">
-                <div className="text-[11px] text-[var(--text-secondary)]">
-                  出链（本篇引用 · {outlinks.length}）
-                </div>
-                {outlinks.length === 0 ? (
-                  <div className="text-[11px] text-[var(--text-tertiary)] pl-1">暂无出链</div>
-                ) : (
-                  <div className="space-y-0.5">
-                    {outlinks.map((target) => {
-                      const note = resolveNoteByName(target);
-                      return (
-                        <button
-                          key={target}
-                          type="button"
-                          disabled={!note}
-                          onClick={() => note && onOpenNote(note.slug)}
-                          className="w-full text-left px-2 py-1.5 rounded-md text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-between gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-default"
-                        >
-                          <span className="truncate">{note?.title || target}</span>
-                          {note && (
-                            <ArrowUpRight className="w-3 h-3 shrink-0 text-[var(--text-tertiary)]" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </section>
-
-            {/* 3. 标签 */}
+            {/* 2. 标签（展开全部标签后，点击直接为当前文档增加/去除标签） */}
             <section className="space-y-2">
               <div className="flex items-center justify-between">
                 <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider flex items-center gap-1.5">
@@ -419,6 +498,7 @@ export default function RightDrawer({
                 {allTags.length > 0 && (
                   <button
                     type="button"
+                    data-tags-toggle-all="1"
                     onClick={() => {
                       setShowAllTags((v) => !v);
                       onSelectTag(null);
@@ -430,7 +510,50 @@ export default function RightDrawer({
                 )}
               </div>
 
-              {selectedTag ? (
+              {showAllTags ? (
+                allTags.length === 0 ? (
+                  <div className="text-[11px] text-[var(--text-tertiary)] pl-1">全库暂无标签</div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className="text-[10.5px] text-[var(--text-tertiary)] pl-0.5">
+                      {readOnly || !hasActiveNote
+                        ? "当前文档不可编辑，无法增删标签"
+                        : "点击标签为当前文档添加或移除"}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {allTags.map((tag) => {
+                        const attached = currentTagSet.has(tag);
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            data-all-tag={tag}
+                            aria-pressed={attached}
+                            disabled={readOnly || !hasActiveNote}
+                            title={
+                              readOnly || !hasActiveNote
+                                ? "当前文档不可编辑"
+                                : attached
+                                  ? `点击从本篇移除 #${tag}`
+                                  : `点击为本篇添加 #${tag}`
+                            }
+                            onClick={() => onToggleTag(tag)}
+                            className={`px-2 py-0.5 rounded-full text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                              attached
+                                ? "bg-t-accent/15 text-[var(--accent)] ring-1 ring-t-accent/45 font-medium"
+                                : "bg-t-bg/70 text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)]"
+                            }`}
+                          >
+                            {attached && <Check className="w-2.5 h-2.5 shrink-0" />}
+                            <span>#{tag}</span>
+                            <span className="opacity-60">{TagIndexService.getTagCount(tag)}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )
+              ) : selectedTag ? (
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium text-[var(--accent)] truncate">
@@ -473,13 +596,11 @@ export default function RightDrawer({
                     </div>
                   )}
                 </div>
-              ) : (showAllTags ? allTags : currentTags).length === 0 ? (
-                <div className="text-[11px] text-[var(--text-tertiary)] pl-1">
-                  {showAllTags ? "全库暂无标签" : "本篇暂无标签"}
-                </div>
+              ) : currentTags.length === 0 ? (
+                <div className="text-[11px] text-[var(--text-tertiary)] pl-1">本篇暂无标签</div>
               ) : (
                 <div className="flex flex-wrap gap-1.5">
-                  {(showAllTags ? allTags : currentTags).map((tag) => (
+                  {currentTags.map((tag) => (
                     <button
                       key={tag}
                       type="button"
@@ -487,13 +608,64 @@ export default function RightDrawer({
                       className="px-2 py-0.5 rounded-full text-[11px] bg-t-bg/70 text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                     >
                       #{tag}
-                      {showAllTags && (
-                        <span className="ml-1 opacity-60">{TagIndexService.getTagCount(tag)}</span>
-                      )}
                     </button>
                   ))}
                 </div>
               )}
+            </section>
+
+            {/* 3. 文档操作（原设置「文档与账号」中的文档操作迁移至此） */}
+            <section className="space-y-2">
+              <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
+                文档操作
+              </div>
+              <div className="rounded-lg bg-t-bg/60 p-1.5 space-y-0.5">
+                {onOpenXhs && (
+                  <button
+                    type="button"
+                    disabled={!hasActiveNote}
+                    onClick={onOpenXhs}
+                    className="w-full text-left px-2.5 py-2 rounded-md text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                  >
+                    <Images className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                    <span>导出为小红书卡片</span>
+                  </button>
+                )}
+                {onExport && (
+                  <button
+                    type="button"
+                    disabled={!hasActiveNote}
+                    onClick={onExport}
+                    className="w-full text-left px-2.5 py-2 rounded-md text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
+                    <span>导出 .tydora 源文件</span>
+                  </button>
+                )}
+                {onCopySource && (
+                  <button
+                    type="button"
+                    disabled={!hasActiveNote}
+                    onClick={onCopySource}
+                    className="w-full text-left px-2.5 py-2 rounded-md text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
+                    <span>复制 Markdown 源码</span>
+                  </button>
+                )}
+                {onRequestDelete && (
+                  <button
+                    type="button"
+                    disabled={readOnly || !hasActiveNote}
+                    onClick={onRequestDelete}
+                    title={readOnly ? "当前文章为只读保护文档，不可删除" : "删除当前文章"}
+                    className="w-full text-left px-2.5 py-2 rounded-md text-xs text-[var(--danger)] hover:bg-t-danger/12 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>删除当前文章</span>
+                  </button>
+                )}
+              </div>
             </section>
           </div>
         )}

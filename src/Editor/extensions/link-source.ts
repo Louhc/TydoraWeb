@@ -279,8 +279,16 @@ function collapseLiterals(view: any, range?: { from: number; to: number }, force
   if (!range) hasLiteral = kept > 0;
 }
 
-export const LinkSource = Node.create({
+export interface LinkSourceOptions {
+  /** 左键点击已有超链接时的回调（传入后改为弹窗编辑，不再点击展开为字面量） */
+  onClick?: (info: { text: string; href: string; from: number; to: number }) => void;
+}
+
+export const LinkSource = Node.create<LinkSourceOptions>({
   name: "linkSource",
+  addOptions() {
+    return { onClick: undefined };
+  },
   group: "inline",
   inline: true,
   content: "text*",
@@ -343,6 +351,7 @@ export const LinkSource = Node.create({
             mousedown: (view, event) => {
               const me = event as MouseEvent;
               composingHere = false;
+              if (this.options.onClick) return false;
               if (me.button !== 0 || me.ctrlKey || me.metaKey || me.altKey) return false;
               // 点击已展开的字面量：不再收起，交由 ProseMirror 把光标移到目标点击位置；
               // 仅当光标离开超链接字面量范围时，由 view.update 中的 collapseLiterals 自动收起。
@@ -388,6 +397,40 @@ export const LinkSource = Node.create({
                 return false;
               }
               me.preventDefault();
+              return true;
+            },
+            click: (view, event) => {
+              const onClick = this.options.onClick;
+              if (!onClick) return false;
+              const me = event as MouseEvent;
+              if (me.button !== 0 || me.ctrlKey || me.metaKey || me.altKey || me.shiftKey) {
+                return false;
+              }
+              const domSel = window.getSelection();
+              if (domSel && domSel.rangeCount > 0 && !domSel.isCollapsed) return false;
+              const anchor = (me.target as HTMLElement | null)?.closest?.("a") as HTMLAnchorElement | null;
+              if (!anchor || anchor.classList.contains("wiki-link")) return false;
+              const hrefAttr = anchor.getAttribute("href");
+              if (!hrefAttr || hrefAttr === "#") return false;
+
+              let pos: number;
+              try {
+                pos = view.posAtDOM(anchor, 0);
+              } catch {
+                return false;
+              }
+              const seeded = findLinkRangeAt(
+                view.state.doc,
+                pos,
+                (anchor.textContent ?? "").length || 1,
+              );
+              if (!seeded) return false;
+              const run = extendRun(view.state.doc, seeded.from, seeded.to, seeded.href);
+              const text = view.state.doc.textBetween(run.from, run.to);
+
+              me.preventDefault();
+              me.stopPropagation();
+              onClick({ text, href: seeded.href, from: run.from, to: run.to });
               return true;
             },
           },

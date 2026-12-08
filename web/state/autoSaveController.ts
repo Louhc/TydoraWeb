@@ -28,7 +28,14 @@ export interface AutoSaveControllerOptions {
     options?: { keepalive?: boolean },
   ) => Promise<SaveNoteResponse>;
   onStatusChange?: (status: SaveStatus) => void;
-  onSaved?: (slug: string, title: string, md: string, updated: number, revision: number) => void;
+  onSaved?: (
+    slug: string,
+    title: string,
+    md: string,
+    updated: number,
+    revision: number,
+    docId?: string,
+  ) => void;
   onError?: (err: Error, slug: string) => void;
   onConflict?: (slug: string, err: AutoSaveApiErrorLike) => void;
   onOutdated?: (err: AutoSaveApiErrorLike) => void;
@@ -227,7 +234,7 @@ export function createAutoSaveController(options: AutoSaveControllerOptions) {
             docId: nextDocId,
             updated: nextUpdated,
           });
-          options.onSaved?.(slug, payload.title, payload.md, nextUpdated, nextRevision);
+          options.onSaved?.(slug, payload.title, payload.md, nextUpdated, nextRevision, nextDocId);
         }
       } catch (rawErr) {
         // 正在 drain / 卸载时的异常不视为未处理故障

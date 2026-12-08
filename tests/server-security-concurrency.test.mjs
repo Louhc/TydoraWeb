@@ -86,14 +86,14 @@ test("Demo mode: per-slug mutex prevents concurrent expectedUpdated overwrite, e
     const historyFiles = await readdir(path.join(env.rootDir, ".history", "race-doc"));
     assert.ok(historyFiles.length >= 1, "must record pre-write history snapshot");
 
-    // 3. Guest B 列表不可见明文 owner，且无法冒充 Guest A 修改文章
+    // 3. 列表不可见明文 owner，且共享 Demo 不依赖访客身份做文档授权
     const listRes = await fetch(`${base}/api/notes`);
     assert.equal(listRes.status, 200);
     const list = await listRes.json();
     const item = list.find((n) => n.slug === "race-doc");
     assert.ok(item);
     assert.equal("owner" in item, false, "GET /api/notes must not expose plaintext owner");
-    assert.equal(item.canEdit, false, "another guest must see canEdit=false");
+    assert.equal(item.canEdit, true, "shared demo note must be editable by every guest");
 
     const spoofRes = await fetch(`${base}/api/notes/race-doc`, {
       method: "PUT",
@@ -104,7 +104,7 @@ test("Demo mode: per-slug mutex prevents concurrent expectedUpdated overwrite, e
       },
       body: JSON.stringify({ title: "被篡改", md: "恶意覆盖" }),
     });
-    assert.equal(spoofRes.status, 403, "forged guest header/cookie must be rejected with 403");
+    assert.equal(spoofRes.status, 428, "optimistic locking still requires a revision, independent of guest identity");
 
     // 4. POST /api/rebuild 拒绝外部反代请求，允许本机直连
     const extRebuild = await fetch(`${base}/api/rebuild`, {

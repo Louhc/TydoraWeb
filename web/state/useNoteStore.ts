@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, BLOG_FRONTEND_URL, CLIENT_BUILD_ID, isReadOnlyNote, notesApi, type NoteSummary } from "../api/notesApi";
 import { useAutoSave } from "./useAutoSave";
+import { createTabSyncBus, type TabSyncBus } from "./tabSync";
 import {
   hydrateTreeMarkersFromServer,
   remapFolded,
@@ -82,11 +83,57 @@ export function useNoteStore({
     return false;
   }, []);
 
-  const handleSavedMeta = useCallback((slug: string, savedTitle: string, updated: number) => {
-    setNotes((prev) =>
-      prev.map((n) => (n.slug === slug ? { ...n, title: savedTitle || slug, updated } : n)),
-    );
+  const tabSyncRef = useRef<TabSyncBus | null>(null);
+  if (!tabSyncRef.current) {
+    tabSyncRef.current = createTabSyncBus();
+  }
+  const editBroadcastTimerRef = useRef<number | null>(null);
+
+  const scheduleEditBroadcast = useCallback((slug: string, nextTitle: string, nextMd: string) => {
+    if (typeof window === "undefined" || !slug) return;
+    if (editBroadcastTimerRef.current !== null) {
+      window.clearTimeout(editBroadcastTimerRef.current);
+    }
+    editBroadcastTimerRef.current = window.setTimeout(() => {
+      editBroadcastTimerRef.current = null;
+      tabSyncRef.current?.post({
+        type: "doc-edit",
+        slug,
+        title: nextTitle,
+        md: nextMd,
+        sentAt: Date.now(),
+      });
+    }, 80);
   }, []);
+
+  const handleSavedMeta = useCallback(
+    (
+      slug: string,
+      savedTitle: string,
+      savedMd: string,
+      updated: number,
+      revision: number,
+      docId?: string,
+    ) => {
+      setNotes((prev) =>
+        prev.map((n) => (n.slug === slug ? { ...n, title: savedTitle || slug, updated } : n)),
+      );
+      if (editBroadcastTimerRef.current !== null) {
+        window.clearTimeout(editBroadcastTimerRef.current);
+        editBroadcastTimerRef.current = null;
+      }
+      tabSyncRef.current?.post({
+        type: "doc-saved",
+        slug,
+        title: savedTitle,
+        md: savedMd,
+        updated,
+        revision,
+        docId,
+      });
+    },
+    [],
+  );
 
   const handleConflict = useCallback((slug: string, err: ApiError) => {
     setConflictSlug(slug);
@@ -110,6 +157,8 @@ export function useNoteStore({
     flushAndDrainForDelete,
     flushAndDrainPrefixForDelete,
     syncServerVersion,
+    hasPendingOrInflight,
+    markExternalSaved,
   } = useAutoSave({
     autoSave,
     onSaved: handleSavedMeta,
@@ -203,6 +252,100 @@ export function useNoteStore({
     onToastRef.current("已重新加载服务端最新版本", "info");
   }, [open]);
 
+  // 多标签页同文档实时同步：接收其他标签页的编辑、保存、元信息与目录树变更
+  useEffect(() => {
+    if (!enabled) return;
+    const bus = tabSyncRef.current;
+    if (!bus) return;
+    const unsub = bus.subscribe((msg) => {
+      if (msg.type === "doc-edit") {
+        setNotes((prev) =>
+          prev.map((n) => (n.slug === msg.slug ? { ...n, title: msg.title || msg.slug } : n)),
+        );
+        if (msg.slug === activeSlugRef.current && !hasPendingOrInflight(msg.slug)) {
+          if (msg.title !== titleRef.current) setTitle(msg.title);
+          if (msg.md !== mdRef.current) setMd(msg.md);
+          if (conflictSlugRef.current === msg.slug) setConflictSlug(null);
+          LinkIndexService.upsertNote(msg.slug, msg.title, msg.md);
+          TagIndexService.upsertNote(msg.slug, msg.title, msg.md);
+        }
+        return;
+      }
+
+      if (msg.type === "doc-saved") {
+        setNotes((prev) =>
+          prev.map((n) =>
+            n.slug === msg.slug
+              ? { ...n, title: msg.title || msg.slug, updated: msg.updated }
+              : n,
+          ),
+        );
+        LinkIndexService.upsertNote(msg.slug, msg.title, msg.md);
+        TagIndexService.upsertNote(msg.slug, msg.title, msg.md);
+        if (!hasPendingOrInflight(msg.slug)) {
+          syncServerVersion(msg.slug, {
+            revision: msg.revision,
+            docId: msg.docId,
+            updated: msg.updated,
+          });
+          if (msg.slug === activeSlugRef.current) {
+            if (msg.title !== titleRef.current) setTitle(msg.title);
+            if (msg.md !== mdRef.current) setMd(msg.md);
+            if (conflictSlugRef.current === msg.slug) setConflictSlug(null);
+            markExternalSaved(msg.updated);
+          }
+        }
+        return;
+      }
+
+      if (msg.type === "note-meta") {
+        setNotes((prev) =>
+          prev.map((n) => (n.slug === msg.slug ? { ...n, ...msg.patch } : n)),
+        );
+        return;
+      }
+
+      if (msg.type === "tree-changed") {
+        if (msg.renamed && msg.renamed.from === activeSlugRef.current) {
+          setActiveSlug(msg.renamed.to);
+          if (msg.renamed.title !== undefined) setTitle(msg.renamed.title);
+        }
+        refreshTreeData()
+          .then(({ list, dirs }) => {
+            setNotes(list);
+            setFolders(dirs);
+            if (msg.deletedSlugs?.includes(activeSlugRef.current)) {
+              if (list[0]) {
+                void open(list[0].slug, { skipFlush: true });
+              } else {
+                setActiveSlug("");
+                setTitle("");
+                setMd("");
+                setCreated(undefined);
+              }
+            }
+          })
+          .catch(() => {
+            // 忽略网络抖动
+          });
+      }
+    });
+    return () => {
+      unsub();
+    };
+  }, [enabled, hasPendingOrInflight, markExternalSaved, open, refreshTreeData, syncServerVersion]);
+
+  useEffect(() => {
+    return () => {
+      if (editBroadcastTimerRef.current !== null) {
+        window.clearTimeout(editBroadcastTimerRef.current);
+        editBroadcastTimerRef.current = null;
+      }
+      tabSyncRef.current?.dispose();
+      tabSyncRef.current = null;
+    };
+  }, []);
+
   // 首次加载列表（仅注册文件名，不拉全库正文）；未鉴权时不发请求
   useEffect(() => {
     if (!enabled) {
@@ -264,12 +407,16 @@ export function useNoteStore({
       const slug = activeSlugRef.current;
       if (isSlugDeleting(slug)) return;
       setMd(nextMd);
+      if (slug) {
+        TagIndexService.upsertNote(slug, titleRef.current, nextMd);
+      }
       if (readOnlyRef.current || !slug || clientOutdatedRef.current || conflictSlugRef.current === slug) {
         return;
       }
       scheduleSave(slug, titleRef.current, nextMd);
+      scheduleEditBroadcast(slug, titleRef.current, nextMd);
     },
-    [isSlugDeleting, scheduleSave],
+    [isSlugDeleting, scheduleEditBroadcast, scheduleSave],
   );
 
   const editTitle = useCallback(
@@ -282,8 +429,9 @@ export function useNoteStore({
         return;
       }
       scheduleSave(slug, nextTitle, mdRef.current);
+      scheduleEditBroadcast(slug, nextTitle, mdRef.current);
     },
-    [isSlugDeleting, scheduleSave],
+    [isSlugDeleting, scheduleEditBroadcast, scheduleSave],
   );
 
   const createNote = useCallback(
@@ -309,6 +457,7 @@ export function useNoteStore({
         const { list, dirs } = await refreshTreeData();
         setNotes(list);
         setFolders(dirs);
+        tabSyncRef.current?.post({ type: "tree-changed", reason: "create" });
         await open(clean, { skipFlush: true });
         onToastRef.current(`已创建《${resolvedTitle}》`, "info");
         return true;
@@ -388,6 +537,7 @@ export function useNoteStore({
         const remaining = notesRef.current.filter((n) => !deletedSet.has(n.slug));
         setNotes(remaining);
         notesApi.listFolders().then(setFolders).catch(() => {});
+        tabSyncRef.current?.post({ type: "tree-changed", reason: "delete", deletedSlugs: deleted });
         if (deletedSet.has(activeSlugRef.current)) {
           if (remaining[0]) {
             await open(remaining[0].slug, { skipFlush: true });
@@ -508,6 +658,11 @@ export function useNoteStore({
         const { list, dirs } = await refreshTreeData();
         setNotes(list);
         setFolders(dirs);
+        tabSyncRef.current?.post({
+          type: "tree-changed",
+          reason: "rename",
+          renamed: { from: fromSlug, to: res.slug, title: res.title },
+        });
         if (isActive) {
           setActiveSlug(res.slug);
           setTitle(res.title);
@@ -640,13 +795,16 @@ export function useNoteStore({
     setNotes((prev) =>
       prev.map((n) => (n.slug === slug ? { ...n, published, updated: now } : n)),
     );
+    tabSyncRef.current?.post({
+      type: "note-meta",
+      slug,
+      patch: { published, updated: now },
+    });
   }, []);
 
   const publishNoteBySlug = useCallback(
     async (slug: string) => {
       if (!slug) return;
-      // 在用户点击的同步调用栈内先打开新标签页，避免异步发布完成后被浏览器拦截弹窗
-      const previewWin = window.open("", "_blank");
       if (activeSlugRef.current === slug) {
         await flushSave();
       }
@@ -656,13 +814,8 @@ export function useNoteStore({
         const target = notesRef.current.find((n) => n.slug === slug);
         onToastRef.current(`《${target?.title || slug}》已发布`, "success");
         const targetUrl = res.url || BLOG_FRONTEND_URL;
-        if (previewWin && !previewWin.closed) {
-          previewWin.location.href = targetUrl;
-        } else {
-          window.open(targetUrl, "_blank");
-        }
+        window.location.assign(targetUrl);
       } catch (e) {
-        if (previewWin && !previewWin.closed) previewWin.close();
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
         onToastRef.current(`发布失败：${(e as Error).message}`, "danger");
       }
@@ -695,6 +848,11 @@ export function useNoteStore({
           n.slug === slug ? { ...n, pinned: res.pinned, pinnedAt: res.pinnedAt || 0 } : n,
         ),
       );
+      tabSyncRef.current?.post({
+        type: "note-meta",
+        slug,
+        patch: { pinned: res.pinned, pinnedAt: res.pinnedAt || 0 },
+      });
       const target = notesRef.current.find((n) => n.slug === slug);
       if (res.pinned) {
         onToastRef.current(
@@ -727,6 +885,11 @@ export function useNoteStore({
             n.slug === slug ? { ...n, protected: true, canEdit: false, owner: "" } : n,
           ),
         );
+        tabSyncRef.current?.post({
+          type: "note-meta",
+          slug,
+          patch: { protected: true, canEdit: false, owner: "" },
+        });
         const target = notesRef.current.find((n) => n.slug === slug);
         onToastRef.current(`《${target?.title || slug}》已开启只读保护`, "info");
         return { ok: true };
@@ -752,6 +915,11 @@ export function useNoteStore({
             n.slug === slug ? { ...n, protected: false, canEdit: true, owner: "" } : n,
           ),
         );
+        tabSyncRef.current?.post({
+          type: "note-meta",
+          slug,
+          patch: { protected: false, canEdit: true, owner: "" },
+        });
         const target = notesRef.current.find((n) => n.slug === slug);
         onToastRef.current(`《${target?.title || slug}》已解除只读保护`, "success");
         return { ok: true };

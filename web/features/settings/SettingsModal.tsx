@@ -1,36 +1,24 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  AlertCircle,
   Check,
-  Copy,
-  Download,
   ExternalLink,
-  Eye,
-  EyeOff,
   FilePlus2,
-  FileText,
-  Images,
   Info,
-  KeyRound,
   Keyboard,
   LayoutTemplate,
-  Lock,
   LogOut,
   Palette,
   PenLine,
   Pencil,
-  Pin,
   Plus,
   RotateCcw,
   Search,
   Settings,
   ShieldCheck,
-  SlidersHorizontal,
   Trash2,
-  Unlock,
   X,
 } from "lucide-react";
-import { BLOG_FRONTEND_URL, CLIENT_BUILD_ID, IS_DEMO, type NoteSummary } from "../../api/notesApi";
+import { BLOG_FRONTEND_URL, CLIENT_BUILD_ID, IS_DEMO } from "../../api/notesApi";
 import { THEME_OPTIONS, type ThemeId } from "../../state/useTheme";
 import {
   CODE_FONT_PRESETS,
@@ -60,13 +48,10 @@ interface SettingsModalProps {
   settings: AppSettings;
   theme: ThemeId;
   resolvedCodeTheme: CodeTheme;
-  notes: NoteSummary[];
-  currentNote: NoteSummary | undefined;
   activeSlug: string;
   activeTitle: string;
   activeMd: string;
   hasActiveNote: boolean;
-  readOnly: boolean;
   showLogout: boolean;
   builtinTemplates: ReadonlyArray<ArticleTemplate>;
   customTemplates: ReadonlyArray<ArticleTemplate>;
@@ -79,13 +64,6 @@ interface SettingsModalProps {
   onUpdateTemplate: (id: string, patch: { label: string; desc?: string; md: string }) => Promise<boolean>;
   onDeleteTemplate: (id: string) => Promise<boolean>;
   onSetDefaultTemplate: (id: string) => Promise<void>;
-  onTogglePin: (slug: string, pinned: boolean) => Promise<boolean>;
-  onEnableProtection: (slug: string, token?: string) => Promise<{ ok: boolean; error?: string }>;
-  onUnlockProtection: (slug: string, token: string) => Promise<{ ok: boolean; error?: string }>;
-  onOpenXhs: () => void;
-  onExport: () => void;
-  onCopySource: () => void;
-  onRequestDelete: () => void;
   onLogout: () => void;
   onClose: () => void;
 }
@@ -124,29 +102,18 @@ const NAV_ITEMS: ReadonlyArray<NavDef> = [
   },
   {
     id: "actions",
-    label: "文档与账号",
-    icon: SlidersHorizontal,
+    label: "账号",
+    icon: ShieldCheck,
     keywords: [
-      "更多",
-      "文档",
-      "操作",
-      "置顶",
-      "pin",
-      "只读",
-      "保护",
-      "锁定",
-      "解除",
-      "token",
-      "密钥",
-      "导出",
-      "卡片",
-      "小红书",
-      "tydora",
-      "复制源码",
-      "删除",
       "账号",
+      "安全",
+      "登录",
       "退出登录",
       "logout",
+      "密钥",
+      "token",
+      "访客",
+      "演示",
     ],
   },
   {
@@ -418,13 +385,10 @@ export default function SettingsModal({
   settings,
   theme,
   resolvedCodeTheme,
-  notes,
-  currentNote,
   activeSlug,
   activeTitle,
   activeMd,
   hasActiveNote,
-  readOnly,
   showLogout,
   builtinTemplates,
   customTemplates,
@@ -437,71 +401,25 @@ export default function SettingsModal({
   onUpdateTemplate,
   onDeleteTemplate,
   onSetDefaultTemplate,
-  onTogglePin,
-  onEnableProtection,
-  onUnlockProtection,
-  onOpenXhs,
-  onExport,
-  onCopySource,
-  onRequestDelete,
   onLogout,
   onClose,
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
   const [navSearch, setNavSearch] = useState("");
   const [shortcutFilter, setShortcutFilter] = useState("");
-  const [unlockSlug, setUnlockSlug] = useState("");
-  const [unlockToken, setUnlockToken] = useState("");
-  const [showUnlockToken, setShowUnlockToken] = useState(false);
-  const [unlockError, setUnlockError] = useState<string | null>(null);
-  const [unlockBusy, setUnlockBusy] = useState(false);
   const [tplDraft, setTplDraft] = useState<
     | { mode: "create"; label: string; desc: string; md: string }
     | { mode: "edit"; id: string; label: string; desc: string; md: string }
     | null
   >(null);
 
-  const protectedNotes = useMemo(() => notes.filter((n) => n.protected), [notes]);
-
   useEffect(() => {
     if (!open) return;
     setActiveTab(initialTab);
     setNavSearch("");
     setShortcutFilter("");
-    setUnlockToken("");
-    setShowUnlockToken(false);
-    setUnlockError(null);
     setTplDraft(null);
   }, [open, initialTab]);
-
-  // 自动选中当前打开的受保护文章，否则选中第一篇受保护文章
-  useEffect(() => {
-    if (protectedNotes.length === 0) {
-      setUnlockSlug("");
-      return;
-    }
-    if (protectedNotes.some((n) => n.slug === unlockSlug)) return;
-    if (activeSlug && protectedNotes.some((n) => n.slug === activeSlug)) {
-      setUnlockSlug(activeSlug);
-    } else {
-      setUnlockSlug(protectedNotes[0].slug);
-    }
-  }, [protectedNotes, activeSlug, unlockSlug]);
-
-  const handleUnlockSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!unlockSlug || unlockBusy) return;
-    setUnlockBusy(true);
-    setUnlockError(null);
-    const res = await onUnlockProtection(unlockSlug, unlockToken);
-    setUnlockBusy(false);
-    if (res.ok) {
-      setUnlockToken("");
-      setUnlockError(null);
-    } else {
-      setUnlockError(res.error || "管理密钥不正确，无法解除只读保护");
-    }
-  };
 
   useEffect(() => {
     if (!open) return;
@@ -1269,298 +1187,27 @@ export default function SettingsModal({
 
             {activeTab === "actions" && (
               <>
-                <SettingsCard title="当前文章">
-                  <div className="px-4 py-3 flex items-center gap-2.5">
-                    <FileText className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold text-[var(--text-primary)] truncate flex items-center gap-1.5">
-                        <span className="truncate">
-                          {hasActiveNote ? activeTitle || activeSlug : "当前未打开文章"}
-                        </span>
-                        {hasActiveNote && currentNote?.pinned && (
-                          <span className="px-1.5 py-0.5 rounded bg-t-accent/15 text-[var(--accent)] text-[10px] font-medium inline-flex items-center gap-0.5 shrink-0">
-                            <Pin className="w-2.5 h-2.5" />
-                            <span>置顶</span>
-                          </span>
-                        )}
-                        {hasActiveNote && currentNote?.protected && (
-                          <span className="px-1.5 py-0.5 rounded bg-t-panel text-[var(--text-secondary)] border border-t-border/60 text-[10px] font-medium inline-flex items-center gap-0.5 shrink-0">
-                            <Lock className="w-2.5 h-2.5" />
-                            <span>只读保护</span>
-                          </span>
-                        )}
-                      </div>
-                      {hasActiveNote && (
-                        <div className="text-[11px] font-mono text-[var(--text-tertiary)] truncate mt-0.5">
-                          {activeSlug}.tydora
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </SettingsCard>
-
-                <SettingsCard title="博客置顶与只读保护">
+                <SettingsCard title="账号状态">
                   <SettingsRow
-                    title="置顶到博客首页"
+                    title={IS_DEMO ? "公开演示模式（免登录）" : "管理员会话"}
                     desc={
-                      !hasActiveNote
-                        ? "请先打开一篇文章"
-                        : readOnly
-                          ? "当前文章为只读保护状态，无法修改置顶设置"
-                          : currentNote?.published
-                            ? "开启后将在博客首页顶部独立置顶展示"
-                            : "可提前标记置顶，发布到博客后立即生效"
+                      IS_DEMO
+                        ? "当前处于演示沙盒环境，无需登录；浏览器 HttpOnly Cookie 会在 30 天内保持你的访客归属身份。"
+                        : showLogout
+                          ? "当前浏览器已通过管理员密钥认证并签发 HttpOnly 会话。"
+                          : "当前实例未启用登录鉴权。"
                     }
                     control={
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={Boolean(currentNote?.pinned)}
-                        aria-label="置顶到博客首页"
-                        disabled={!hasActiveNote || readOnly}
-                        onClick={() =>
-                          hasActiveNote &&
-                          void onTogglePin(activeSlug, !currentNote?.pinned)
-                        }
-                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${
-                          currentNote?.pinned ? "bg-[var(--accent)]" : "bg-[var(--border)]"
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-3.5 w-3.5 rounded-full bg-[var(--bg-primary)] shadow transition-transform ${
-                            currentNote?.pinned ? "translate-x-[18px]" : "translate-x-[3px]"
-                          }`}
-                        />
-                      </button>
+                      <span className="px-2.5 py-1 rounded-lg bg-t-accent/14 text-[var(--accent)] text-[11px] font-medium inline-flex items-center gap-1">
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>{IS_DEMO ? "访客演示" : showLogout ? "已登录" : "免鉴权"}</span>
+                      </span>
                     }
                   />
-                  {(!IS_DEMO || currentNote?.protected) && (
-                    <SettingsRow
-                      title="只读保护当前文章"
-                      desc={
-                        currentNote?.protected
-                          ? "已开启只读保护：禁止编辑、移动、删除或修改发布状态；需在下方输入管理 Token 解除"
-                          : "开启后文章将被锁定为只读，防止误编辑或被访客篡改，仅可在此设置页输入 Token 解除"
-                      }
-                      control={
-                        currentNote?.protected ? (
-                          <span className="px-2.5 py-1 rounded-lg bg-t-accent/14 text-[var(--accent)] text-[11px] font-medium inline-flex items-center gap-1">
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>已保护</span>
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            data-enable-protect="1"
-                            disabled={!hasActiveNote || readOnly}
-                            onClick={() => hasActiveNote && void onEnableProtection(activeSlug)}
-                            className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-accent/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                          >
-                            <Lock className="w-3.5 h-3.5 text-[var(--accent)]" />
-                            <span>开启保护</span>
-                          </button>
-                        )
-                      }
-                    />
-                  )}
-                  {IS_DEMO && !currentNote?.protected && (
-                    <SettingsRow
-                      title="只读保护（仅管理员）"
-                      desc="公开演示环境下普通访客不可开启只读保护，以免草稿被锁定；管理员可通过管理密钥控制保护状态"
-                      control={
-                        <span className="px-2.5 py-1 rounded-lg bg-[var(--bg-secondary)] border border-t-border/50 text-[11px] text-[var(--text-tertiary)] inline-flex items-center gap-1">
-                          <Lock className="w-3 h-3" />
-                          <span>管理员功能</span>
-                        </span>
-                      }
-                    />
-                  )}
-                </SettingsCard>
-
-                <SettingsCard title="解除只读保护（需输入管理 Token）">
-                  {protectedNotes.length === 0 ? (
-                    <div className="px-4 py-3.5 text-xs text-[var(--text-tertiary)] flex items-center gap-2">
-                      <ShieldCheck className="w-4 h-4 opacity-60 shrink-0" />
-                      <span>当前没有开启只读保护的文章</span>
-                    </div>
-                  ) : (
-                    <form
-                      onSubmit={(e) => void handleUnlockSubmit(e)}
-                      className="p-4 space-y-3"
-                      noValidate
-                    >
-                      <div className="space-y-1.5">
-                        <label
-                          htmlFor="tydora-unlock-select"
-                          className="block text-[11px] font-medium text-[var(--text-secondary)]"
-                        >
-                          选择受保护文章（共 {protectedNotes.length} 篇）
-                        </label>
-                        <select
-                          id="tydora-unlock-select"
-                          data-unlock-select="1"
-                          value={unlockSlug}
-                          onChange={(e) => {
-                            setUnlockSlug(e.target.value);
-                            setUnlockError(null);
-                          }}
-                          className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] cursor-pointer"
-                        >
-                          {protectedNotes.map((n) => (
-                            <option key={n.slug} value={n.slug}>
-                              {n.title || n.slug}（{n.slug}）
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label
-                          htmlFor="tydora-unlock-token"
-                          className="block text-[11px] font-medium text-[var(--text-secondary)]"
-                        >
-                          管理密钥（Token）
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <div
-                            className={`flex-1 min-w-0 flex items-center gap-2 h-9 px-2.5 rounded-lg bg-[var(--bg-secondary)] border transition-colors ${
-                              unlockError
-                                ? "border-t-danger/70"
-                                : "border-t-border/60 focus-within:border-[var(--accent)]"
-                            }`}
-                          >
-                            <KeyRound className="w-3.5 h-3.5 text-[var(--text-tertiary)] shrink-0" />
-                            <input
-                              id="tydora-unlock-token"
-                              data-unlock-token-input="1"
-                              type={showUnlockToken ? "text" : "password"}
-                              value={unlockToken}
-                              onChange={(e) => {
-                                setUnlockToken(e.target.value);
-                                if (unlockError) setUnlockError(null);
-                              }}
-                              autoComplete="off"
-                              spellCheck={false}
-                              disabled={unlockBusy}
-                              placeholder="输入管理 Token 以解除只读保护"
-                              className="flex-1 min-w-0 bg-transparent border-0 outline-none text-xs font-mono text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-tertiary)]"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setShowUnlockToken((v) => !v)}
-                              aria-label={showUnlockToken ? "隐藏密钥" : "显示密钥"}
-                              className="p-0.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer"
-                            >
-                              {showUnlockToken ? (
-                                <EyeOff className="w-3.5 h-3.5" />
-                              ) : (
-                                <Eye className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          </div>
-                          <button
-                            type="submit"
-                            data-unlock-submit="1"
-                            disabled={unlockBusy || !unlockSlug || !unlockToken.trim()}
-                            className="h-9 px-3.5 rounded-lg bg-[var(--accent)] text-[var(--bg-secondary)] text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-40 disabled:pointer-events-none shrink-0"
-                          >
-                            <Unlock className="w-3.5 h-3.5" />
-                            <span>{unlockBusy ? "验证中..." : "解除保护"}</span>
-                          </button>
-                        </div>
-                        {unlockError && (
-                          <div
-                            role="alert"
-                            data-unlock-error="1"
-                            className="flex items-center gap-1.5 text-[11px] text-[var(--danger)] pt-0.5"
-                          >
-                            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                            <span>{unlockError}</span>
-                          </div>
-                        )}
-                      </div>
-                    </form>
-                  )}
-                </SettingsCard>
-
-                <SettingsCard title="文档操作">
-                  <SettingsRow
-                    title="导出为小红书卡片"
-                    desc="将当前文章排版为多页长图卡片预览与导出"
-                    control={
-                      <button
-                        type="button"
-                        disabled={!hasActiveNote}
-                        onClick={() => {
-                          onClose();
-                          onOpenXhs();
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-accent/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                      >
-                        <Images className="w-3.5 h-3.5 text-[var(--accent)]" />
-                        <span>导出卡片</span>
-                      </button>
-                    }
-                  />
-                  <SettingsRow
-                    title="导出 .tydora 源文件"
-                    desc="下载包含前置元信息与完整 Markdown 的 .tydora 文件"
-                    control={
-                      <button
-                        type="button"
-                        disabled={!hasActiveNote}
-                        onClick={onExport}
-                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-accent/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                      >
-                        <Download className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                        <span>下载文件</span>
-                      </button>
-                    }
-                  />
-                  <SettingsRow
-                    title="复制 Markdown 源码"
-                    desc="复制当前文章纯正文 Markdown 到剪贴板"
-                    control={
-                      <button
-                        type="button"
-                        disabled={!hasActiveNote}
-                        onClick={onCopySource}
-                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-accent/60 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                      >
-                        <Copy className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                        <span>复制源码</span>
-                      </button>
-                    }
-                  />
-                  <SettingsRow
-                    title="删除当前文章"
-                    desc={
-                      readOnly
-                        ? "当前文章为只读保护文档，不可删除"
-                        : "同时移除服务端 .tydora 源文件与已发布的静态页面"
-                    }
-                    control={
-                      <button
-                        type="button"
-                        disabled={readOnly || !hasActiveNote}
-                        onClick={() => {
-                          onClose();
-                          onRequestDelete();
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-t-danger/12 border border-t-danger/40 text-xs text-[var(--danger)] hover:bg-[var(--danger)] hover:text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>删除文章</span>
-                      </button>
-                    }
-                  />
-                </SettingsCard>
-
-                {showLogout && (
-                  <SettingsCard title="账号安全">
+                  {showLogout && (
                     <SettingsRow
                       title="退出登录"
-                      desc="清除当前浏览器保存的管理密钥并返回登录页"
+                      desc="清除当前浏览器会话并返回登录页"
                       control={
                         <button
                           type="button"
@@ -1575,8 +1222,8 @@ export default function SettingsModal({
                         </button>
                       }
                     />
-                  </SettingsCard>
-                )}
+                  )}
+                </SettingsCard>
               </>
             )}
 

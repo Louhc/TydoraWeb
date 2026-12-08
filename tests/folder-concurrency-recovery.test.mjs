@@ -469,6 +469,14 @@ test("A3: journal records entry before unlink so target-written + source-unlink-
     });
     assert.equal(c2.status, 201);
 
+    // 写入一条元数据（置顶），确保 meta.json 存在并在回滚前后可校验一致性
+    const pinRes = await fetch(`${base}/api/notes/pin`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookieA },
+      body: JSON.stringify({ slug: "j-src/first", pinned: true }),
+    });
+    assert.equal(pinRes.status, 200);
+
     const metaBefore = await readFile(path.join(env.rootDir, "meta.json"), "utf8");
 
     // 场景 1: 第一个文档目标已写成功，随后源 unlink 失败 -> 必须回滚删除目标文件、保留源文档与一致的 meta.json
