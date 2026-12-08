@@ -56,6 +56,8 @@ export async function startBlogServer(overrides = {}) {
     staticDir: STATIC,
     assetsDir: ASSETS,
     hooks: overrides.vaultHooks,
+    fsOps: overrides.vaultFsOps,
+    platform: overrides.platform,
     nowFn: overrides.nowFn,
   });
   const auth = await createAuthService({

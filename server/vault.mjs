@@ -122,36 +122,120 @@ export const EXT_TO_MIME = {
   avif: "image/avif",
 };
 
-async function fsyncDirBestEffort(dirPath) {
-  let fh;
+const DEFAULT_FS_OPS = Object.freeze({
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  rmdir,
+  stat,
+  unlink,
+  writeFile,
+});
+
+const WIN32_DIR_SYNC_UNSUPPORTED = new Set([
+  "EPERM",
+  "EISDIR",
+  "EINVAL",
+  "EBADF",
+  "ENOTSUP",
+  "EOPNOTSUPP",
+]);
+const POSIX_DIR_SYNC_UNSUPPORTED = new Set(["EINVAL", "ENOSYS", "ENOTSUP", "EOPNOTSUPP"]);
+
+/**
+ * 严格区分“平台/文件系统不支持目录 fd fsync”与真实磁盘 I/O 错误（如 EIO / ENOSPC / EACCES / EROFS）：
+ * - Linux/POSIX 生产环境仅放行明确表示不支持目录 fsync 的错误码，EIO 等真实持久化错误一律向上传播；
+ * - Windows 本地文件系统不支持对目录句柄 fsync，仅放行明确不支持的平台错误码，EIO/EACCES 同样向上传播；
+ * - 文件句柄关闭异常不再静默吞掉。
+ */
+async function syncDirStrict(dirPath, { fsOps = DEFAULT_FS_OPS, platform = process.platform } = {}) {
+  let fh = null;
+  let primaryErr = null;
   try {
-    fh = await open(dirPath, "r");
+    fh = await fsOps.open(dirPath, "r");
     await fh.sync();
-  } catch {
-    // Windows 或部分文件系统不支持目录 fd fsync，安全降级
+  } catch (err) {
+    const unsupported =
+      platform === "win32" ? WIN32_DIR_SYNC_UNSUPPORTED : POSIX_DIR_SYNC_UNSUPPORTED;
+    if (!err?.code || !unsupported.has(err.code)) {
+      primaryErr = err;
+    }
   } finally {
-    await fh?.close().catch(() => {});
+    if (fh) {
+      try {
+        await fh.close();
+      } catch (closeErr) {
+        if (!primaryErr) {
+          primaryErr = closeErr;
+        }
+      }
+    }
+  }
+  if (primaryErr) {
+    throw primaryErr;
   }
 }
 
-async function writeAtomic(targetPath, content, { durable = false } = {}) {
+/**
+ * 统一安全读取 UTF-8 文件：
+ * - 仅 `ENOENT` 返回 `{ exists: false, content: null }`；
+ * - `EACCES`、`EIO`、`EISDIR` 等所有其他错误必须原样向上传播，绝不误判为“文件不存在”。
+ */
+async function readUtf8Strict(filePath, { fsOps = DEFAULT_FS_OPS } = {}) {
+  try {
+    const content = await fsOps.readFile(filePath, "utf8");
+    return { exists: true, content };
+  } catch (err) {
+    if (err?.code === "ENOENT") {
+      return { exists: false, content: null };
+    }
+    throw err;
+  }
+}
+
+async function writeAtomicWithFs(
+  targetPath,
+  content,
+  { durable = false, fsOps = DEFAULT_FS_OPS, platform = process.platform } = {},
+) {
   const dir = path.dirname(targetPath);
-  await mkdir(dir, { recursive: true });
+  await fsOps.mkdir(dir, { recursive: true });
   const tmp = `${targetPath}.${crypto.randomBytes(4).toString("hex")}.tmp`;
   if (durable) {
-    const fh = await open(tmp, "w");
+    let fh = null;
+    let writeErr = null;
     try {
+      fh = await fsOps.open(tmp, "w");
       await fh.writeFile(content);
       await fh.sync();
+    } catch (err) {
+      writeErr = err;
     } finally {
-      await fh.close();
+      if (fh) {
+        try {
+          await fh.close();
+        } catch (closeErr) {
+          if (!writeErr) writeErr = closeErr;
+        }
+      }
     }
-    await rename(tmp, targetPath);
-    await fsyncDirBestEffort(dir);
+    if (writeErr) {
+      await fsOps.unlink(tmp).catch(() => {});
+      throw writeErr;
+    }
+    await fsOps.rename(tmp, targetPath);
+    await syncDirStrict(dir, { fsOps, platform });
     return;
   }
-  await writeFile(tmp, content);
-  await rename(tmp, targetPath);
+  await fsOps.writeFile(tmp, content);
+  await fsOps.rename(tmp, targetPath);
+}
+
+async function writeAtomic(targetPath, content, { durable = false } = {}) {
+  return writeAtomicWithFs(targetPath, content, { durable });
 }
 
 function historyTimestamp() {
@@ -185,7 +269,21 @@ function isPlainMetaEqual(actualEntry, expectedEntry) {
   return true;
 }
 
-export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = null, nowFn = () => Date.now() }) {
+export async function createVaultStore({
+  rootDir,
+  staticDir,
+  assetsDir,
+  hooks = null,
+  fsOps: customFsOps = null,
+  platform = process.platform,
+  nowFn = () => Date.now(),
+}) {
+  const fsOps = customFsOps ? { ...DEFAULT_FS_OPS, ...customFsOps } : DEFAULT_FS_OPS;
+  const syncDir = (dirPath) => syncDirStrict(dirPath, { fsOps, platform });
+  const readFileStrict = (filePath) => readUtf8Strict(filePath, { fsOps });
+  const writeAtomicBound = (targetPath, content, opts = {}) =>
+    writeAtomicWithFs(targetPath, content, { ...opts, fsOps, platform });
+
   const vaultDir = path.join(rootDir, "vault");
   const historyDir = path.join(rootDir, ".history");
   const trashDir = path.join(rootDir, ".trash");
@@ -194,12 +292,31 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
   const markersFile = path.join(rootDir, "tree-markers.json");
   const templatesFile = path.join(rootDir, "templates.json");
 
-  await mkdir(vaultDir, { recursive: true });
-  await mkdir(historyDir, { recursive: true });
-  await mkdir(trashDir, { recursive: true });
-  await mkdir(journalDir, { recursive: true });
-  await mkdir(staticDir, { recursive: true });
-  await mkdir(assetsDir, { recursive: true });
+  await fsOps.mkdir(vaultDir, { recursive: true });
+  await fsOps.mkdir(historyDir, { recursive: true });
+  await fsOps.mkdir(trashDir, { recursive: true });
+  await fsOps.mkdir(staticDir, { recursive: true });
+  await fsOps.mkdir(assetsDir, { recursive: true });
+
+  let journalDirInitErr = null;
+  try {
+    const jStat = await fsOps.stat(journalDir);
+    if (!jStat.isDirectory()) {
+      const notDir = new Error(`ENOTDIR: ${journalDir} is not a directory`);
+      notDir.code = "ENOTDIR";
+      journalDirInitErr = notDir;
+    }
+  } catch (err) {
+    if (err?.code === "ENOENT") {
+      try {
+        await fsOps.mkdir(journalDir, { recursive: true });
+      } catch (mkErr) {
+        journalDirInitErr = mkErr;
+      }
+    } else {
+      journalDirInitErr = err;
+    }
+  }
 
   const namespaceMutex = createKeyedMutex();
   const metaMutex = createKeyedMutex();
@@ -299,7 +416,14 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
   }
 
   function resolveHistorySnapshotPath(relPath) {
-    if (typeof relPath !== "string" || !relPath.trim() || relPath.includes("..") || relPath.includes("\\")) {
+    if (
+      typeof relPath !== "string" ||
+      !relPath.trim() ||
+      relPath.includes("..") ||
+      relPath.includes("\\") ||
+      /[\x00-\x1f]/.test(relPath) ||
+      !relPath.endsWith(TYDORA_EXT)
+    ) {
       return null;
     }
     const clean = relPath.replace(/^\/+/, "");
@@ -368,12 +492,40 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
     }
   }
 
+  // 严格加载 meta.json：区分首次不存在(ENOENT)与读取失败(EIO/EACCES)/JSON损坏/非法结构，绝不静默重置为空对象
   let meta = {};
+  const metaState = { ok: true, existed: false, error: null };
   try {
-    const loaded = JSON.parse(await readFile(metaFile, "utf8"));
-    if (loaded && typeof loaded === "object") meta = loaded;
-  } catch {
-    meta = {};
+    const metaRead = await readFileStrict(metaFile);
+    if (metaRead.exists) {
+      metaState.existed = true;
+      let parsedMeta;
+      try {
+        parsedMeta = JSON.parse(metaRead.content);
+      } catch (jsonErr) {
+        metaState.ok = false;
+        metaState.error = `meta.json JSON parse error: ${jsonErr?.message || jsonErr}`;
+      }
+      if (metaState.ok) {
+        if (!parsedMeta || typeof parsedMeta !== "object" || Array.isArray(parsedMeta)) {
+          metaState.ok = false;
+          metaState.error = "meta.json root must be a plain JSON object (got non-object or array)";
+        } else {
+          meta = parsedMeta;
+        }
+      }
+    }
+  } catch (ioErr) {
+    metaState.ok = false;
+    metaState.existed = true;
+    metaState.error = `failed to read meta.json (${ioErr?.code || "ERR"}): ${ioErr?.message || ioErr}`;
+  }
+
+  if (!metaState.ok) {
+    markQuarantined({
+      journalPath: metaFile,
+      reason: metaState.error,
+    });
   }
 
   function normalizeMarkerList(raw) {
@@ -402,6 +554,7 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
   }
 
   async function saveTreeMarkers(next) {
+    if (globalQuarantine) assertNotQuarantined();
     treeMarkers = {
       folded: normalizeMarkerList(next?.folded),
       starred: normalizeMarkerList(next?.starred),
@@ -470,6 +623,7 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
   }
 
   async function saveTemplates(next) {
+    if (globalQuarantine) assertNotQuarantined();
     const templates = normalizeTemplateList(next?.templates);
     const rawDef =
       typeof next?.defaultTemplateId === "string" && next.defaultTemplateId.trim()
@@ -520,13 +674,13 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
   async function saveHistorySnapshot(slug, rawContent, suffix = "", { durable = false } = {}) {
     if (!rawContent || !isValidSlug(slug)) return null;
     const dir = historyDirOf(slug);
-    await mkdir(dir, { recursive: true });
+    await fsOps.mkdir(dir, { recursive: true });
     const tag = suffix ? `-${suffix}` : "";
     const sha256 = fullSha256(rawContent);
     const uniqueSuffix = durable ? `-${crypto.randomBytes(3).toString("hex")}` : "";
     const fileName = `${historyTimestamp()}-${sha256.slice(0, 8)}${uniqueSuffix}${tag}${TYDORA_EXT}`;
     const fullPath = path.join(dir, fileName);
-    await writeAtomic(fullPath, rawContent, { durable });
+    await writeAtomicBound(fullPath, rawContent, { durable });
 
     try {
       const files = (await readdir(dir))
@@ -1050,7 +1204,7 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
           let currentStatus = "started";
           async function persistJournal(status, extra = {}) {
             currentStatus = status;
-            await writeAtomic(
+            await writeAtomicBound(
               journalPath,
               JSON.stringify(
                 {
@@ -1091,19 +1245,26 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
             await persistJournal("started");
             await invokeHook("folderRenameAfterJournalStarted", { txId, fromDir, toDir, journalPath });
 
-            // 阶段 2：创建目标目录并立即持久化 in_progress
+            // 阶段 2：创建目标目录、同步父目录并立即持久化 in_progress
+            const syncedCreatedParents = new Set();
             for (const dirToEnsure of createdTargetDirs) {
-              await mkdir(folderPathOf(dirToEnsure), { recursive: true });
+              const fullDir = folderPathOf(dirToEnsure);
+              await fsOps.mkdir(fullDir, { recursive: true });
+              const parentDir = path.dirname(fullDir);
+              if (!syncedCreatedParents.has(parentDir)) {
+                await syncDir(parentDir);
+                syncedCreatedParents.add(parentDir);
+              }
             }
             await persistJournal("in_progress");
             await invokeHook("folderRenameAfterMkdir", { txId, fromDir, toDir, createdTargetDirs });
 
-            // 阶段 3：逐篇持久化移动（每一步落盘后立即持久化 journal 状态）
+            // 阶段 3：逐篇持久化移动（每一步落盘与目录同步后立即持久化 journal 状态）
             for (let i = 0; i < preparedEntries.length; i++) {
               const entry = preparedEntries[i];
               await invokeHook("folderRenameDoc", { from: entry.from, to: entry.to, index: i, txId });
 
-              await writeAtomic(docPathOf(entry.to), entry.serializedTarget, { durable: true });
+              await writeAtomicBound(docPathOf(entry.to), entry.serializedTarget, { durable: true });
               entry.targetWritten = true;
               await persistJournal("in_progress");
               await invokeHook("folderRenameAfterTargetWrite", {
@@ -1119,8 +1280,8 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
                 index: i,
                 txId,
               });
-              await unlink(docPathOf(entry.from));
-              await fsyncDirBestEffort(path.dirname(docPathOf(entry.from)));
+              await fsOps.unlink(docPathOf(entry.from));
+              await syncDir(path.dirname(docPathOf(entry.from)));
               await invokeHook("folderRenameAfterSourceUnlinkBeforePersist", {
                 from: entry.from,
                 to: entry.to,
@@ -1148,7 +1309,7 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
                 if (v === null) delete meta[k];
                 else meta[k] = { ...v };
               }
-              await writeAtomic(metaFile, JSON.stringify(meta, null, 2), { durable: true });
+              await writeAtomicBound(metaFile, JSON.stringify(meta, null, 2), { durable: true });
             });
             await invokeHook("folderRenameAfterMetaWriteBeforeCommitted", { txId, fromDir, toDir });
 
@@ -1156,18 +1317,31 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
             await persistJournal("committed");
             await invokeHook("folderRenameAfterCommittedBeforeCleanup", { txId, fromDir, toDir });
 
-            // 阶段 6：提交后幂等清理（tombstone + 仅 rmdir 空源目录 + 删除 journal）
+            // 阶段 6：提交后幂等清理（tombstone + rmdir 空源目录 + 同步父目录 + 仅持久化成功后删除 journal）
             for (const entry of preparedEntries) {
               recordTombstone(entry.from, entry.docId);
               clearTombstone(entry.to);
             }
 
+            const syncedSrcParents = new Set();
             for (const srcDir of sourceSubDirs) {
-              await rmdir(folderPathOf(srcDir)).catch((rmErr) => {
+              const fullSrc = folderPathOf(srcDir);
+              let removed = false;
+              try {
+                await fsOps.rmdir(fullSrc);
+                removed = true;
+              } catch (rmErr) {
                 if (rmErr?.code !== "ENOENT" && rmErr?.code !== "ENOTEMPTY") {
-                  console.warn(`[folder rename] failed to rmdir ${srcDir}:`, rmErr?.message || rmErr);
+                  throw rmErr;
                 }
-              });
+              }
+              if (removed) {
+                const parentDir = path.dirname(fullSrc);
+                if (!syncedSrcParents.has(parentDir)) {
+                  await syncDir(parentDir);
+                  syncedSrcParents.add(parentDir);
+                }
+              }
             }
             await invokeHook("folderRenameAfterDirCleanupBeforeJournalUnlink", {
               txId,
@@ -1177,8 +1351,8 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
             });
 
             try {
-              await unlink(journalPath);
-              await fsyncDirBestEffort(journalDir);
+              await fsOps.unlink(journalPath);
+              await syncDir(journalDir);
             } catch (unlinkErr) {
               if (unlinkErr?.code !== "ENOENT") {
                 console.error(
@@ -1203,49 +1377,49 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
               throw err;
             }
 
-            // 未提交事务运行时回滚：逆序恢复源文档、按 SHA-256 校验清理目标文件、还原 meta.json，禁止静默吞错
+            // 未提交事务运行时回滚：严格按安全读取 + SHA-256 校验 + 目录持久化顺序回滚，禁止静默吞错
             const rollbackErrors = [];
 
             for (let i = preparedEntries.length - 1; i >= 0; i--) {
               const entry = preparedEntries[i];
-              const sourceStillExists = await docExists(entry.from);
-              if (entry.sourceRemoved || !sourceStillExists) {
-                try {
+              try {
+                const srcRead = await readFileStrict(docPathOf(entry.from));
+                if (entry.sourceRemoved || !srcRead.exists) {
                   await invokeHook("folderRenameRollbackRestore", {
                     from: entry.from,
                     to: entry.to,
                     index: i,
                   });
-                  await writeAtomic(docPathOf(entry.from), entry.rawContent, { durable: true });
+                  await writeAtomicBound(docPathOf(entry.from), entry.rawContent, { durable: true });
                   entry.sourceRemoved = false;
-                } catch (rbErr) {
+                }
+              } catch (rbErr) {
+                rollbackErrors.push({
+                  step: "restore_source",
+                  slug: entry.from,
+                  error: String(rbErr?.message || rbErr),
+                });
+              }
+
+              try {
+                const targetRead = await readFileStrict(docPathOf(entry.to));
+                if (targetRead.exists && fullSha256(targetRead.content) === entry.targetSha256) {
+                  await invokeHook("folderRenameRollbackCleanup", {
+                    from: entry.from,
+                    to: entry.to,
+                    index: i,
+                  });
+                  await fsOps.unlink(docPathOf(entry.to));
+                  await syncDir(path.dirname(docPathOf(entry.to)));
+                  entry.targetWritten = false;
+                }
+              } catch (rbErr) {
+                if (rbErr?.code !== "ENOENT") {
                   rollbackErrors.push({
-                    step: "restore_source",
-                    slug: entry.from,
+                    step: "remove_target",
+                    slug: entry.to,
                     error: String(rbErr?.message || rbErr),
                   });
-                }
-              }
-              if (entry.targetWritten || (await docExists(entry.to))) {
-                try {
-                  const targetRaw = await readFile(docPathOf(entry.to), "utf8").catch(() => null);
-                  if (targetRaw !== null && fullSha256(targetRaw) === entry.targetSha256) {
-                    await invokeHook("folderRenameRollbackCleanup", {
-                      from: entry.from,
-                      to: entry.to,
-                      index: i,
-                    });
-                    await unlink(docPathOf(entry.to));
-                    entry.targetWritten = false;
-                  }
-                } catch (rbErr) {
-                  if (rbErr?.code !== "ENOENT") {
-                    rollbackErrors.push({
-                      step: "remove_target",
-                      slug: entry.to,
-                      error: String(rbErr?.message || rbErr),
-                    });
-                  }
                 }
               }
             }
@@ -1257,7 +1431,7 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
                   else meta[k] = v;
                 }
                 await invokeHook("folderRenameRollbackMeta", { fromDir, toDir });
-                await writeAtomic(metaFile, JSON.stringify(meta, null, 2), { durable: true });
+                await writeAtomicBound(metaFile, JSON.stringify(meta, null, 2), { durable: true });
               });
             } catch (rbErr) {
               rollbackErrors.push({
@@ -1266,10 +1440,27 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
               });
             }
 
-            // 按路径深度逆序仅清理本次新建的空目录，绝不误删目标路径原有文件
+            // 按路径深度逆序仅清理本次新建的空目录并同步父目录，绝不误删目标路径原有文件
             const sortedCreated = [...createdTargetDirs].sort((a, b) => b.length - a.length);
+            const syncedCleanupParents = new Set();
             for (const d of sortedCreated) {
-              await rmdir(folderPathOf(d)).catch(() => {});
+              const fullDir = folderPathOf(d);
+              try {
+                await fsOps.rmdir(fullDir);
+                const parentDir = path.dirname(fullDir);
+                if (!syncedCleanupParents.has(parentDir)) {
+                  await syncDir(parentDir);
+                  syncedCleanupParents.add(parentDir);
+                }
+              } catch (rmErr) {
+                if (rmErr?.code !== "ENOENT" && rmErr?.code !== "ENOTEMPTY") {
+                  rollbackErrors.push({
+                    step: "remove_created_dir",
+                    dir: d,
+                    error: String(rmErr?.message || rmErr),
+                  });
+                }
+              }
             }
 
             if (rollbackErrors.length > 0) {
@@ -1301,10 +1492,10 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
               throw combined;
             }
 
-            // 回滚完全成功，删除临时 journal（若删除失败记录明确错误日志）
+            // 仅在全部回滚与目录同步均成功后，才删除临时 journal
             try {
-              await unlink(journalPath);
-              await fsyncDirBestEffort(journalDir);
+              await fsOps.unlink(journalPath);
+              await syncDir(journalDir);
             } catch (unlinkErr) {
               if (unlinkErr?.code !== "ENOENT") {
                 console.error(
@@ -1321,14 +1512,21 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
   }
 
   /**
-   * 校验单个持久化 journal 的 schema、路径与必需字段完整性。
+   * 校验单个持久化 journal 的 schema、路径归属前缀、唯一性与必需字段完整性：
+   * - 阻断恶意 journal 指向事务目录之外的文件或目录；
+   * - 拒绝重复/相互覆盖的 from/to 路径；
+   * - 拒绝非法 txId 或路径穿越的 historySnapshotRelPath。
    */
   function validateFolderRenameJournal(data) {
-    if (!data || typeof data !== "object") return "journal root is not an object";
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return "journal root is not a plain object";
+    }
     if (data.schemaVersion !== JOURNAL_SCHEMA_VERSION) {
       return `unsupported schemaVersion=${String(data.schemaVersion)}`;
     }
-    if (typeof data.txId !== "string" || !data.txId.trim()) return "missing txId";
+    if (typeof data.txId !== "string" || !/^[a-zA-Z0-9_-]{8,64}$/.test(data.txId.trim())) {
+      return "invalid txId";
+    }
     if (data.type !== "folder_rename") return `unsupported journal type=${String(data.type)}`;
     if (!VALID_JOURNAL_STATUSES.has(data.status)) return `invalid status=${String(data.status)}`;
     if (!isValidSlug(data.fromDir) || !isValidSlug(data.toDir)) return "invalid fromDir/toDir";
@@ -1336,12 +1534,24 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
       return "invalid directory move relation";
     }
     if (!Array.isArray(data.entries) || data.entries.length === 0) return "missing or empty entries";
-    if (!Array.isArray(data.createdTargetDirs) || !data.createdTargetDirs.every((d) => isValidSlug(d))) {
+
+    const allowedTargetAncestors = new Set(ancestorsAndSelf(data.toDir));
+    if (
+      !Array.isArray(data.createdTargetDirs) ||
+      !data.createdTargetDirs.every(
+        (d) =>
+          isValidSlug(d) &&
+          (allowedTargetAncestors.has(d) || d.startsWith(`${data.toDir}/`)),
+      )
+    ) {
       return "invalid createdTargetDirs";
     }
     if (
       data.sourceSubDirs !== undefined &&
-      (!Array.isArray(data.sourceSubDirs) || !data.sourceSubDirs.every((d) => isValidSlug(d)))
+      (!Array.isArray(data.sourceSubDirs) ||
+        !data.sourceSubDirs.every(
+          (d) => isValidSlug(d) && (d === data.fromDir || d.startsWith(`${data.fromDir}/`)),
+        ))
     ) {
       return "invalid sourceSubDirs";
     }
@@ -1351,10 +1561,26 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
     if (!data.metaTarget || typeof data.metaTarget !== "object" || Array.isArray(data.metaTarget)) {
       return "missing metaTarget";
     }
+
+    const seenFrom = new Set();
+    const seenTo = new Set();
     for (let i = 0; i < data.entries.length; i++) {
       const e = data.entries[i];
-      if (!e || typeof e !== "object") return `entry[${i}] is not an object`;
+      if (!e || typeof e !== "object" || Array.isArray(e)) return `entry[${i}] is not an object`;
       if (!isValidSlug(e.from) || !isValidSlug(e.to)) return `entry[${i}] has invalid from/to slug`;
+      if (!e.from.startsWith(`${data.fromDir}/`)) {
+        return `entry[${i}].from outside fromDir`;
+      }
+      const expectedTo = `${data.toDir}${e.from.slice(data.fromDir.length)}`;
+      if (e.to !== expectedTo) {
+        return `entry[${i}].to does not match fromDir->toDir mapping`;
+      }
+      if (e.from === e.to || seenFrom.has(e.from) || seenTo.has(e.to)) {
+        return `entry[${i}] has duplicate or self-overlapping path`;
+      }
+      seenFrom.add(e.from);
+      seenTo.add(e.to);
+
       if (typeof e.docId !== "string" || !e.docId.trim()) return `entry[${i}] missing docId`;
       if (!isSha256Hex(e.sourceSha256) || !isSha256Hex(e.targetSha256)) {
         return `entry[${i}] missing valid sha256 checksums`;
@@ -1366,31 +1592,67 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
         return `entry[${i}] historySnapshotSha256 mismatch`;
       }
     }
+    for (const toSlug of seenTo) {
+      if (seenFrom.has(toSlug)) {
+        return "entries from/to sets overlap";
+      }
+    }
     return null;
   }
 
   /**
    * 启动阶段自动扫描并恢复 `.journal/` 中全部遗留文件夹事务（在服务开始接收任何请求前执行）：
-   * - 幂等、可重入、崩溃后可继续恢复；
-   * - 仅按 SHA-256 归属校验处理属于本事务的文件，绝不误删/覆盖无关或目标原有用户数据；
-   * - 损坏或缺少恢复依据的 journal 绝不静默跳过或删除，直接隔离受影响路径并输出明确错误日志。
+   * - P0-1：绝不吞掉 journalDir 初始化或 readdir 的 EACCES/EIO/ENOTDIR 错误（失败立即进入全局写隔离）；
+   * - P0-2：对 source / target / history snapshot 统一使用 readFileStrict（仅 ENOENT 视为不存在，EIO/EACCES 立即隔离并保留现场）；
+   * - P0-3：当 meta.json 加载异常或结构非法时绝不执行任何覆盖写入，保持全局隔离并保留全部 journal；
+   * - P0-4：恢复中的文件写入、unlink、rmdir 与 meta 写入均严格同步目录后再删除 journal。
    */
   async function recoverPendingJournals() {
-    const files = (await readdir(journalDir).catch(() => []))
-      .filter((f) => f.endsWith(".json"))
-      .sort();
+    if (journalDirInitErr) {
+      markQuarantined({
+        journalPath: journalDir,
+        reason: `journal directory unavailable (${journalDirInitErr?.code || "ERR"}): ${journalDirInitErr?.message || journalDirInitErr}`,
+      });
+      return;
+    }
+
+    let rawFiles;
+    try {
+      rawFiles = await fsOps.readdir(journalDir);
+    } catch (dirErr) {
+      markQuarantined({
+        journalPath: journalDir,
+        reason: `failed to read journal directory (${dirErr?.code || "ERR"}): ${dirErr?.message || dirErr}`,
+      });
+      return;
+    }
+
+    const files = rawFiles.filter((f) => f.endsWith(".json")).sort();
+
+    // 若 meta.json 本身损坏/不可读，绝不允许任何事务回滚或前滚覆盖 meta.json
+    if (!metaState.ok) {
+      for (const fileName of files) {
+        markQuarantined({
+          journalPath: path.join(journalDir, fileName),
+          reason: `pending journal blocked because meta.json is untrusted: ${metaState.error}`,
+        });
+      }
+      return;
+    }
 
     for (const fileName of files) {
       const journalPath = path.join(journalDir, fileName);
       let rawText;
       let journal;
       try {
-        rawText = await readFile(journalPath, "utf8");
+        const jRead = await readFileStrict(journalPath);
+        if (!jRead.exists) continue;
+        rawText = jRead.content;
         journal = JSON.parse(rawText);
       } catch (parseErr) {
         markQuarantined({
           journalPath,
-          reason: `unparseable journal JSON: ${parseErr?.message || parseErr}`,
+          reason: `unreadable or unparseable journal JSON (${parseErr?.code || "PARSE"}): ${parseErr?.message || parseErr}`,
         });
         continue;
       }
@@ -1412,28 +1674,79 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
       }
 
       const allAffectedSlugs = journal.entries.flatMap((e) => [e.from, e.to]);
+      // 多 journal 防互相覆盖：若任一涉及路径已被前序损坏/失败 journal 隔离，不得继续操作
+      if (
+        isPathQuarantined(journal.fromDir) ||
+        isPathQuarantined(journal.toDir) ||
+        allAffectedSlugs.some((s) => isPathQuarantined(s))
+      ) {
+        markQuarantined({
+          journalPath,
+          reason: "blocked by previously quarantined overlapping transaction",
+          txId: journal.txId,
+          fromDir: journal.fromDir,
+          toDir: journal.toDir,
+          slugs: allAffectedSlugs,
+        });
+        continue;
+      }
+
+      // 若 meta.json 缺失但事务备份期望存在非空元数据，不能凭空假定 meta 为空
+      const backupHasNonNullMeta = Object.values(journal.metaBackup).some((v) => v !== null);
+      if (!metaState.existed && backupHasNonNullMeta) {
+        markQuarantined({
+          journalPath,
+          reason: "meta.json is missing while pending journal expects existing metadata entries",
+          txId: journal.txId,
+          fromDir: journal.fromDir,
+          toDir: journal.toDir,
+          slugs: allAffectedSlugs,
+        });
+        continue;
+      }
+
       const sourceSubDirs =
         Array.isArray(journal.sourceSubDirs) && journal.sourceSubDirs.length > 0
           ? [...journal.sourceSubDirs].sort((a, b) => b.length - a.length)
           : [journal.fromDir];
 
-      // 探查磁盘真实状态（绝不盲信内存中尚未持久化的标志位）
+      // 阶段 1：严格全量探查磁盘真实状态（仅 ENOENT 视为不存在；EIO/EACCES 立即停止并隔离保留现场）
       const entryStates = [];
+      let probeErr = null;
       for (const entry of journal.entries) {
-        const srcRaw = await readFile(docPathOf(entry.from), "utf8").catch(() => null);
-        const dstRaw = await readFile(docPathOf(entry.to), "utf8").catch(() => null);
-        const snapFull = resolveHistorySnapshotPath(entry.historySnapshotRelPath);
-        const snapRaw = snapFull ? await readFile(snapFull, "utf8").catch(() => null) : null;
+        try {
+          const srcRead = await readFileStrict(docPathOf(entry.from));
+          const dstRead = await readFileStrict(docPathOf(entry.to));
+          const snapFull = resolveHistorySnapshotPath(entry.historySnapshotRelPath);
+          const snapRead = snapFull
+            ? await readFileStrict(snapFull)
+            : { exists: false, content: null };
 
-        entryStates.push({
-          entry,
-          srcExists: srcRaw !== null,
-          srcMatches: srcRaw !== null && fullSha256(srcRaw) === entry.sourceSha256,
-          dstExists: dstRaw !== null,
-          dstMatches: dstRaw !== null && fullSha256(dstRaw) === entry.targetSha256,
-          snapRaw,
-          snapMatches: snapRaw !== null && fullSha256(snapRaw) === entry.sourceSha256,
+          entryStates.push({
+            entry,
+            srcExists: srcRead.exists,
+            srcMatches: srcRead.exists && fullSha256(srcRead.content) === entry.sourceSha256,
+            dstExists: dstRead.exists,
+            dstMatches: dstRead.exists && fullSha256(dstRead.content) === entry.targetSha256,
+            snapRaw: snapRead.content,
+            snapMatches: snapRead.exists && fullSha256(snapRead.content) === entry.sourceSha256,
+          });
+        } catch (ioErr) {
+          probeErr = ioErr;
+          break;
+        }
+      }
+
+      if (probeErr) {
+        markQuarantined({
+          journalPath,
+          reason: `failed to probe transaction files (${probeErr?.code || "ERR"}): ${probeErr?.message || probeErr}`,
+          txId: journal.txId,
+          fromDir: journal.fromDir,
+          toDir: journal.toDir,
+          slugs: allAffectedSlugs,
         });
+        continue;
       }
 
       const allTargetsVerified = entryStates.every((st) => st.dstMatches);
@@ -1484,7 +1797,9 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
         try {
           if (journal.status !== "committed") {
             const committedObj = { ...journal, status: "committed", updatedAt: nowFn() };
-            await writeAtomic(journalPath, JSON.stringify(committedObj, null, 2), { durable: true });
+            await writeAtomicBound(journalPath, JSON.stringify(committedObj, null, 2), {
+              durable: true,
+            });
           }
 
           // 幂等对齐 meta.json（仅更新本事务涉及的键，绝不触碰无关元数据）
@@ -1498,30 +1813,56 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
               }
             }
             if (changed) {
-              await writeAtomic(metaFile, JSON.stringify(meta, null, 2), { durable: true });
+              await writeAtomicBound(metaFile, JSON.stringify(meta, null, 2), { durable: true });
             }
           });
 
-          // 仅删除 SHA-256 确认属于本事务的残留源文件
+          // 仅删除 SHA-256 确认属于本事务的残留源文件并同步目录
+          const syncedSrcUnlinkDirs = new Set();
           for (const st of entryStates) {
             if (st.srcExists && st.srcMatches) {
-              await unlink(docPathOf(st.entry.from));
+              const srcFull = docPathOf(st.entry.from);
+              await fsOps.unlink(srcFull);
+              const parentDir = path.dirname(srcFull);
+              if (!syncedSrcUnlinkDirs.has(parentDir)) {
+                await syncDir(parentDir);
+                syncedSrcUnlinkDirs.add(parentDir);
+              }
             }
             recordTombstone(st.entry.from, st.entry.docId);
             clearTombstone(st.entry.to);
           }
 
-          // 仅 rmdir 空源目录，绝不误删不相关文件
+          // 仅 rmdir 空源目录并同步父目录，绝不误删不相关文件
+          const syncedSrcParents = new Set();
           for (const srcDir of sourceSubDirs) {
-            await rmdir(folderPathOf(srcDir)).catch((rmErr) => {
+            const fullSrc = folderPathOf(srcDir);
+            let removed = false;
+            try {
+              await fsOps.rmdir(fullSrc);
+              removed = true;
+            } catch (rmErr) {
               if (rmErr?.code !== "ENOENT" && rmErr?.code !== "ENOTEMPTY") {
                 throw rmErr;
               }
-            });
+            }
+            if (removed) {
+              const parentDir = path.dirname(fullSrc);
+              if (!syncedSrcParents.has(parentDir)) {
+                await syncDir(parentDir);
+                syncedSrcParents.add(parentDir);
+              }
+            }
           }
 
-          await unlink(journalPath);
-          await fsyncDirBestEffort(journalDir);
+          await invokeHook("recoveryCommitBeforeJournalUnlink", {
+            txId: journal.txId,
+            fromDir: journal.fromDir,
+            toDir: journal.toDir,
+            journalPath,
+          });
+          await fsOps.unlink(journalPath);
+          await syncDir(journalDir);
 
           recoveryReport.recovered.push({
             txId: journal.txId,
@@ -1572,22 +1913,39 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
       }
 
       try {
-        // 1. 逆序恢复缺失的源文档（来自 SHA-256 验证通过的持久化 .history 快照）
+        // 1. 逆序恢复缺失的源文档（来自 SHA-256 验证通过的持久化 .history 快照，带文件与目录 fsync）
         for (let i = entryStates.length - 1; i >= 0; i--) {
           const st = entryStates[i];
           if (!st.srcExists) {
-            await writeAtomic(docPathOf(st.entry.from), st.snapRaw, { durable: true });
+            await writeAtomicBound(docPathOf(st.entry.from), st.snapRaw, { durable: true });
           }
         }
+        await invokeHook("recoveryRollbackAfterSourceRestore", {
+          txId: journal.txId,
+          fromDir: journal.fromDir,
+          toDir: journal.toDir,
+        });
 
-        // 2. 仅删除 SHA-256 严格匹配 targetSha256 的本事务目标文件，绝不误删目标位置原有/不相关用户文件
+        // 2. 仅删除 SHA-256 严格匹配 targetSha256 的本事务目标文件并同步目标目录，绝不误删不相关用户文件
+        const syncedDstUnlinkDirs = new Set();
         for (let i = entryStates.length - 1; i >= 0; i--) {
           const st = entryStates[i];
           if (st.dstExists && st.dstMatches) {
-            await unlink(docPathOf(st.entry.to));
+            const dstFull = docPathOf(st.entry.to);
+            await fsOps.unlink(dstFull);
+            const parentDir = path.dirname(dstFull);
+            if (!syncedDstUnlinkDirs.has(parentDir)) {
+              await syncDir(parentDir);
+              syncedDstUnlinkDirs.add(parentDir);
+            }
           }
           clearTombstone(st.entry.from);
         }
+        await invokeHook("recoveryRollbackAfterTargetCleanup", {
+          txId: journal.txId,
+          fromDir: journal.fromDir,
+          toDir: journal.toDir,
+        });
 
         // 3. 幂等恢复 meta.json（仅覆盖 metaBackup 中的键，保留所有无关文档的 meta）
         await withMetaLock(async () => {
@@ -1600,22 +1958,47 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
             }
           }
           if (changed) {
-            await writeAtomic(metaFile, JSON.stringify(meta, null, 2), { durable: true });
+            await writeAtomicBound(metaFile, JSON.stringify(meta, null, 2), { durable: true });
           }
         });
+        await invokeHook("recoveryRollbackAfterMetaRestore", {
+          txId: journal.txId,
+          fromDir: journal.fromDir,
+          toDir: journal.toDir,
+        });
 
-        // 4. 按深度逆序仅 rmdir 本事务新建的空目录
+        // 4. 按深度逆序仅 rmdir 本事务新建的空目录并同步父目录
         const sortedCreated = [...journal.createdTargetDirs].sort((a, b) => b.length - a.length);
+        const syncedCleanupParents = new Set();
         for (const d of sortedCreated) {
-          await rmdir(folderPathOf(d)).catch((rmErr) => {
+          const fullDir = folderPathOf(d);
+          let removed = false;
+          try {
+            await fsOps.rmdir(fullDir);
+            removed = true;
+          } catch (rmErr) {
             if (rmErr?.code !== "ENOENT" && rmErr?.code !== "ENOTEMPTY") {
               throw rmErr;
             }
-          });
+          }
+          if (removed) {
+            const parentDir = path.dirname(fullDir);
+            if (!syncedCleanupParents.has(parentDir)) {
+              await syncDir(parentDir);
+              syncedCleanupParents.add(parentDir);
+            }
+          }
         }
+        await invokeHook("recoveryRollbackAfterDirCleanup", {
+          txId: journal.txId,
+          fromDir: journal.fromDir,
+          toDir: journal.toDir,
+          journalPath,
+        });
 
-        await unlink(journalPath);
-        await fsyncDirBestEffort(journalDir);
+        // 5. 所有持久化变更均落盘同步完成后，才删除 journal 并同步 journalDir
+        await fsOps.unlink(journalPath);
+        await syncDir(journalDir);
 
         recoveryReport.recovered.push({
           txId: journal.txId,
@@ -1885,6 +2268,7 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
   }
 
   async function saveImageAsset(buffer, contentType, originalFilename) {
+    if (globalQuarantine) assertNotQuarantined();
     const ct = String(contentType || "").split(";")[0].trim().toLowerCase();
     const extFromName = path.extname(String(originalFilename || "")).slice(1).toLowerCase();
     // 仅允许 MIME_TO_EXT 中的安全位图格式（显式拒绝 svg）
@@ -1974,6 +2358,8 @@ export async function createVaultStore({ rootDir, staticDir, assetsDir, hooks = 
     listNotes,
     saveImageAsset,
     readImageAsset,
-    writeAtomic,
+    writeAtomic: writeAtomicBound,
+    syncDir,
+    readFileStrict,
   };
 }
