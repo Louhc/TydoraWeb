@@ -39,11 +39,18 @@ for (let i = 0; i < 40; i++) {
   await sleep(200);
 }
 const H = { "content-type": "application/json", "x-client-version": buildId };
-await fetch(`${BASE}/api/notes/wiki-target`, { method: "PUT", headers: H, body: JSON.stringify({ title: "wiki目标", md: "# wiki目标\n" }) });
-await fetch(`${BASE}/api/notes/shell-audit`, { method: "PUT", headers: H, body: JSON.stringify({ title: "壳审计", md: MD }) });
-await fetch(`${BASE}/api/publish`, { method: "POST", headers: H, body: JSON.stringify({ slug: "wiki-target" }) });
-await fetch(`${BASE}/api/publish`, { method: "POST", headers: H, body: JSON.stringify({ slug: "shell-audit" }) });
-await fetch(`${BASE}/api/rebuild`, { method: "POST", headers: H });
+let cookie = "";
+const jar = async (url, opts = {}) => {
+  const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), ...(cookie ? { cookie } : {}) } });
+  const sc = r.headers.get("set-cookie");
+  if (sc) cookie = sc.split(";")[0];
+  return r;
+};
+await jar(`${BASE}/api/notes`, { method: "POST", headers: H, body: JSON.stringify({ slug: "wiki-target", title: "wiki目标", md: "# wiki目标\n" }) });
+await jar(`${BASE}/api/notes`, { method: "POST", headers: H, body: JSON.stringify({ slug: "shell-audit", title: "壳审计", md: MD }) });
+await jar(`${BASE}/api/publish`, { method: "POST", headers: H, body: JSON.stringify({ slug: "wiki-target" }) });
+await jar(`${BASE}/api/publish`, { method: "POST", headers: H, body: JSON.stringify({ slug: "shell-audit" }) });
+await jar(`${BASE}/api/rebuild`, { method: "POST", headers: H });
 
 const mk = await (await fetch("http://127.0.0.1:9222/json/new?about:blank", { method: "PUT" })).json();
 const ws = new WebSocket(mk.webSocketDebuggerUrl);

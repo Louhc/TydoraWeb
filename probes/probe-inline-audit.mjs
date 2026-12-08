@@ -41,9 +41,16 @@ for (let i = 0; i < 40; i++) {
   try { const r = await fetch(`${BASE}/api/version`); if (r.ok) { buildId = (await r.json()).buildId || "dev"; break; } } catch {}
   await sleep(200);
 }
-await fetch(`${BASE}/api/notes/inline-audit`, { method: "PUT", headers: { "content-type": "application/json", "x-client-version": buildId }, body: JSON.stringify({ title: "行内审计", md: MD }) });
-await fetch(`${BASE}/api/publish`, { method: "POST", headers: { "content-type": "application/json", "x-client-version": buildId }, body: JSON.stringify({ slug: "inline-audit" }) });
-await fetch(`${BASE}/api/rebuild`, { method: "POST", headers: { "x-client-version": buildId } });
+let cookie = "";
+const jar = async (url, opts = {}) => {
+  const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), ...(cookie ? { cookie } : {}) } });
+  const sc = r.headers.get("set-cookie");
+  if (sc) cookie = sc.split(";")[0];
+  return r;
+};
+await jar(`${BASE}/api/notes`, { method: "POST", headers: { "content-type": "application/json", "x-client-version": buildId }, body: JSON.stringify({ slug: "inline-audit", title: "行内审计", md: MD }) });
+await jar(`${BASE}/api/publish`, { method: "POST", headers: { "content-type": "application/json", "x-client-version": buildId }, body: JSON.stringify({ slug: "inline-audit" }) });
+await jar(`${BASE}/api/rebuild`, { method: "POST", headers: { "x-client-version": buildId } });
 
 const mk = await (await fetch("http://127.0.0.1:9222/json/new?about:blank", { method: "PUT" })).json();
 const ws = new WebSocket(mk.webSocketDebuggerUrl);
@@ -102,7 +109,7 @@ check("E3 反链两mode判据一致", (ed[2]?.err ? 1 : 0) === (blog[2]?.err ? 1
 check("E5 ==简写包ruby两mode一致", (ed[4]?.text.includes("==") ? 1 : 0) === (blog[4]?.text.includes("==") ? 1 : 0), `editor=${ed[4]?.text.slice(0, 30)}`);
 check("E6 ==纯文本即时渲染高亮", ed[5]?.mark, ed[5]?.text.slice(0, 40));
 check("E7 行内代码豁免", ed[6]?.code && ed[6]?.text.includes("{{Ruby|code|コード}}"));
-check("E8 坏参数两mode判据一致", (ed[7]?.err ? 1 : 0) === (blog[7]?.err ? 1 : 0), `editor=${ed[7]?.text.slice(0, 40)} err=${ed[7]?.err} | blog=${blog[7]?.text.slice(0, 40)}`);
+check("E8 坏参数两mode判据一致", (ed[7]?.err ? 1 : 0) === (blog[7]?.err ? 1 : 0), `editor=${ed[7]?.text.slice(0, 40)} err=${ed[7]?.err} | blog=${blog[7]?.text.slice(0, 40)} blogHtml=${blog[7]?.html}`);
 check("E12 围栏豁免", epre && epre.includes("{{Ruby|fence|フェンス}}"));
 check("E13 代码内==豁免", ed[11]?.code && ed[11]?.text.includes("==code-hl=="), ed[11]?.text.slice(0, 40));
 check("E14 围栏内==豁免", epre && epre.includes("==fence-hl=="));

@@ -54,9 +54,16 @@ for (let i = 0; i < 40; i++) {
   try { const r = await fetch(`${BASE}/api/version`); if (r.ok) { buildId = (await r.json()).buildId || "dev"; break; } } catch {}
   await sleep(200);
 }
-await fetch(`${BASE}/api/notes/edge-audit`, { method: "PUT", headers: { "content-type": "application/json", "x-client-version": buildId }, body: JSON.stringify({ title: "边缘审计", md: MD }) });
-await fetch(`${BASE}/api/publish`, { method: "POST", headers: { "content-type": "application/json", "x-client-version": buildId }, body: JSON.stringify({ slug: "edge-audit" }) });
-await fetch(`${BASE}/api/rebuild`, { method: "POST", headers: { "x-client-version": buildId } });
+let cookie = "";
+const jar = async (url, opts = {}) => {
+  const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), ...(cookie ? { cookie } : {}) } });
+  const sc = r.headers.get("set-cookie");
+  if (sc) cookie = sc.split(";")[0];
+  return r;
+};
+await jar(`${BASE}/api/notes`, { method: "POST", headers: { "content-type": "application/json", "x-client-version": buildId }, body: JSON.stringify({ slug: "edge-audit", title: "边缘审计", md: MD }) });
+await jar(`${BASE}/api/publish`, { method: "POST", headers: { "content-type": "application/json", "x-client-version": buildId }, body: JSON.stringify({ slug: "edge-audit" }) });
+await jar(`${BASE}/api/rebuild`, { method: "POST", headers: { "x-client-version": buildId } });
 
 const mk = await (await fetch("http://127.0.0.1:9222/json/new?about:blank", { method: "PUT" })).json();
 const ws = new WebSocket(mk.webSocketDebuggerUrl);

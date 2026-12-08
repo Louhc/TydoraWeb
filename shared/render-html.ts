@@ -235,7 +235,7 @@ function renderTydoraTemplatesInText(text: string): string {
           }
           case "Ruby": {
             // 严格要求两段（本体|读音）且不含额外分隔符或未翻转的嵌套模板，否则返回 null 退回错误块
-            const parsed = parseRubyInner(inner);
+            const parsed = parseRubyInner(match.inner);
             if (!parsed) return null;
             return `<ruby class="md-ruby">${escHtml(parsed.base)}<rp>(</rp><rt>${escHtml(parsed.rt)}</rt><rp>)</rp></ruby>`;
           }
@@ -510,7 +510,16 @@ const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
     img: ["src", "alt", "title", "width", "height", "loading", "decoding", "class"],
     div: ["class", "data-lang"],
     mark: ["class", "data-color", "style"],
-    span: ["class", "data-color", "data-font", "data-style", "data-width", "style"],
+    span: [
+      "class",
+      "data-color",
+      "data-font",
+      "data-style",
+      "data-width",
+      "data-template-error",
+      "data-reason",
+      "style",
+    ],
     p: ["class", "style"],
     th: ["colspan", "rowspan", "align", "style"],
     td: ["colspan", "rowspan", "align", "style"],

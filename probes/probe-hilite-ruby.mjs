@@ -26,9 +26,16 @@ for (let i = 0; i < 40; i++) {
   await sleep(200);
 }
 const md = "# 高亮Ruby\n\n多色：{{Hilite|yellow|{{Ruby|満喫|まんきつ}}}}\n\n普通：<mark>{{Ruby|制御|せいぎょ}}</mark>\n\n简写：=={{Ruby|普通|ふつう}}==\n";
-await fetch(`${BASE}/api/notes/hilite-ruby`, { method: "PUT", headers: { "content-type": "application/json", "x-client-version": buildId }, body: JSON.stringify({ title: "高亮Ruby", md }) });
-await fetch(`${BASE}/api/publish`, { method: "POST", headers: { "content-type": "application/json", "x-client-version": buildId }, body: JSON.stringify({ slug: "hilite-ruby" }) });
-await fetch(`${BASE}/api/rebuild`, { method: "POST", headers: { "x-client-version": buildId } });
+let cookie = "";
+const jar = async (url, opts = {}) => {
+  const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), ...(cookie ? { cookie } : {}) } });
+  const sc = r.headers.get("set-cookie");
+  if (sc) cookie = sc.split(";")[0];
+  return r;
+};
+await jar(`${BASE}/api/notes`, { method: "POST", headers: { "content-type": "application/json", "x-client-version": buildId }, body: JSON.stringify({ slug: "hilite-ruby", title: "高亮Ruby", md }) });
+await jar(`${BASE}/api/publish`, { method: "POST", headers: { "content-type": "application/json", "x-client-version": buildId }, body: JSON.stringify({ slug: "hilite-ruby" }) });
+await jar(`${BASE}/api/rebuild`, { method: "POST", headers: { "x-client-version": buildId } });
 
 const mk = await (await fetch("http://127.0.0.1:9222/json/new?about:blank", { method: "PUT" })).json();
 const ws = new WebSocket(mk.webSocketDebuggerUrl);

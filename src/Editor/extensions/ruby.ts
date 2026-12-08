@@ -214,8 +214,18 @@ function buildConvertTr(state: any, range?: { from: number; to: number }): any |
   state.doc.nodesBetween(
     range ? range.from : 0,
     range ? range.to : state.doc.content.size,
-    (node: any, pos: number) => {
+    (node: any, pos: number, parent: any) => {
       if (!node.isText || !node.text) return;
+      const pName = parent?.type?.name;
+      if (
+        pName === "templateError" ||
+        pName === "ruby" ||
+        pName === "codeBlock" ||
+        pName === "code_block" ||
+        pName === "frontmatter"
+      ) {
+        return;
+      }
       if (node.marks?.some((mk: any) => mk.type.name === "code")) return;
       re.lastIndex = 0;
       let m: RegExpExecArray | null;

@@ -247,7 +247,7 @@ export function runInsertRuby(ctx: CommandContext): void {
   const { from, to } = ed.state.selection;
   const selected = ed.state.doc.textBetween(from, to, " ").trim();
   const literal = `{{Ruby|${selected}|}}`;
-  const caret = from + literal.length - 2;
+  const caret = selected ? from + literal.length - 2 : from + "{{Ruby|".length;
   ed.chain()
     .focus()
     .insertContentAt({ from, to }, { type: "text", text: literal })

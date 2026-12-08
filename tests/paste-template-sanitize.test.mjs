@@ -6,6 +6,7 @@ import {
   isValidTemplateSource,
   renderTydoraMarkdown,
   stripCssImportant,
+  templateErrorHtml,
 } from "../server/dist/shared.mjs";
 
 const SAMPLE_PALETTE = [
@@ -57,4 +58,29 @@ test("renderTydoraMarkdown hydrates fallback <span data-font> with quoted font s
   const { html } = renderTydoraMarkdown('<span data-font="&quot;PingFang SC&quot;, sans-serif">文字</span>');
   assert.match(html, /font-family:/);
   assert.match(html, /文字/);
+});
+
+test("templateErrorHtml distinguishes nested template vs malformed Ruby parameters", () => {
+  assert.match(
+    templateErrorHtml("{{Ruby|満喫|}}", "Ruby"),
+    /data-reason="⚠ 错误：模板写法无法解析"/,
+  );
+  assert.match(
+    templateErrorHtml("{{Ruby|a|b|c}}", "Ruby"),
+    /data-reason="⚠ 错误：模板写法无法解析"/,
+  );
+  assert.match(
+    templateErrorHtml("{{Ruby|{{Ruby|a|b}}|c}}", "Ruby"),
+    /data-reason="⚠ 错误：本体里不能再放模板"/,
+  );
+});
+
+test("renderTydoraMarkdown preserves data-template-error and data-reason after AST sanitization", () => {
+  const { html: malformed } = renderTydoraMarkdown("{{Ruby|a|b|c}}");
+  assert.match(malformed, /<span\b[^>]*data-template-error/);
+  assert.match(malformed, /data-reason="⚠ 错误：模板写法无法解析"/);
+
+  const { html: nested } = renderTydoraMarkdown("{{Ruby|{{Ruby|a|b}}|c}}");
+  assert.match(nested, /<span\b[^>]*data-template-error/);
+  assert.match(nested, /data-reason="⚠ 错误：本体里不能再放模板"/);
 });

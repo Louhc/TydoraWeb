@@ -322,12 +322,18 @@ function flipRubyBaseTemplate(m: TemplateMatch): string | null {
   const baseRaw = m.inner.slice(0, sep.index).trim();
   const rest = m.inner.slice(sep.index + 1);
   const innerTmpl = matchTemplateAt(baseRaw, 0);
-  if (!innerTmpl || innerTmpl.end !== baseRaw.length) return null;
+  if (!innerTmpl || innerTmpl.end !== baseRaw.length || innerTmpl.name === "Ruby") return null;
   const rt = rest.trim();
   if (!rt || findTopLevelSeparator(rt)) return null;
   const { param, content } = splitFirstParam(innerTmpl.inner);
   if (!content) return null;
   return `{{${innerTmpl.name}${sep.char}${param}${sep.char}{{Ruby${sep.char}${content}${sep.char}${rt}}}}}`;
+}
+
+function templateErrorReason(raw: string, name: string): string {
+  return name === "Ruby" && raw.includes("{{", 4)
+    ? "⚠ 错误：本体里不能再放模板"
+    : "⚠ 错误：模板写法无法解析";
 }
 
 function matchTemplateErrorAt(text: string, pos: number): { html: string; end: number } | null {
@@ -339,10 +345,7 @@ function matchTemplateErrorAt(text: string, pos: number): { html: string; end: n
   const endsAtNewline = newlineIdx >= 0 && (closeIdx < 0 || newlineIdx < closeIdx);
   const end = endsAtNewline ? newlineIdx : closeIdx >= 0 ? closeIdx + 2 : text.length;
   const raw = text.slice(pos, end);
-  const reason =
-    head[1] === "Ruby" && raw.includes("{{", 4)
-      ? "⚠ 错误：本体里不能再放模板"
-      : "⚠ 错误：模板写法无法解析";
+  const reason = templateErrorReason(raw, head[1]);
   const safe = raw.replace(/\u0001/g, "|").replace(/&/g, "&amp;").replace(/</g, "&lt;");
   return { html: `<span data-template-error data-reason="${reason}">${safe}</span>`, end };
 }
@@ -470,14 +473,13 @@ export function rewriteTemplates(
       i = m.end;
       continue;
     }
-    const rendered = render(m, rewriteTemplates(m.inner, render, options));
+    const innerForRender =
+      m.name === "Ruby" ? m.inner : rewriteTemplates(m.inner, render, options);
+    const rendered = render(m, innerForRender);
     if (rendered === null) {
       const raw = text.slice(m.start, m.end);
       if (emitErrors && !isValidTemplateMasked(raw)) {
-        const reason =
-          m.name === "Ruby" && m.inner.includes("{{")
-            ? "⚠ 错误：本体里不能再放模板"
-            : "⚠ 错误：模板写法无法解析";
+        const reason = templateErrorReason(raw, m.name);
         const safe = raw.replace(/\u0001/g, "|").replace(/&/g, "&amp;").replace(/</g, "&lt;");
         out += `<span data-template-error data-reason="${reason}">${safe}</span>`;
       } else {
@@ -494,7 +496,7 @@ export function rewriteTemplates(
 
 /** 错误块 HTML */
 export function templateErrorHtml(raw: string, name: TemplateName): string {
-  const reason = name === "Ruby" ? "⚠ 错误：本体里不能再放模板" : "⚠ 错误：模板写法无法解析";
+  const reason = templateErrorReason(raw, name);
   const safe = raw.replace(/\u0001/g, "|").replace(/&/g, "&amp;").replace(/</g, "&lt;");
   return `<span data-template-error data-reason="${reason}">${safe}</span>`;
 }

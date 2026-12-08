@@ -137,6 +137,8 @@ export const TemplateLive = Extension.create({
       rubyEditing?: (start: number, end: number) => boolean,
       /** 顶层扫描才给：判断某行内代码 `` `...` `` 光标是否正停在其内部编辑（如先打 `` 再左移输入） */
       inlineCodeEditing?: (start: number, end: number) => boolean,
+      /** 顶层扫描才给：判断某未完成/暂不合法的模板光标是否正停在其内部编辑（如 Ruby 按钮插入的 `{{Ruby|満喫|}}`），是则暂不固化为错误块 */
+      templateEditing?: (start: number, end: number) => boolean,
     ): { frag: Fragment; ruby: boolean; code: boolean; spans: Array<{ from: number; to: number; size: number }> } | null => {
       const pieces: any[] = [];
       // 已转换字面量的原文区间 → 替换后节点尺寸：供调用方语义重置光标
@@ -202,6 +204,13 @@ export const TemplateLive = Extension.create({
           continue;
         }
         const raw = s.slice(m.start, m.end);
+        // 光标仍在未完成/暂不合法模板内部编辑（如点 Ruby 按钮刚插入的 {{Ruby|満喫|}} / {{Ruby||}}，
+        // 或展开后删空读音准备重写、或在 {{Font||}} 内补参数）→ 保持活字面量，不提前固化为错误块。
+        // 一旦光标离开或停在闭合右端（如完整键入/粘贴 {{Ruby|a|b|c}}），立刻按统一判据转错误块。
+        if (templateEditing && templateEditing(m.start, m.end) && !isValidTemplateSource(raw)) {
+          i = m.end;
+          continue;
+        }
         let frag: Fragment | null = null;
         if (m.name === "Ruby") {
           // 展开编辑中的字面量（光标闭区间贴着/在里面，且旧文档已有同文）不收，
@@ -356,6 +365,11 @@ export const TemplateLive = Extension.create({
             // 光标到达闭合反引号右端（sel.head === to）或移出区间后立刻收拢为行内代码。
             return sel.head > from && sel.head < to;
           };
+          const templateEditingAt = (from: number, to: number): boolean => {
+            const sel = newState.selection;
+            if (!sel.empty) return false;
+            return sel.head > from && sel.head < to;
+          };
           const splitBlocks = new Set(blockSplits.map((b) => b.blockPos));
           for (const [blockPos, block] of blocks) {
             // 本 pass 先做块级拆分；拆出的前后文本块下一 pass 再做行内转换
@@ -372,6 +386,7 @@ export const TemplateLive = Extension.create({
                   node.marks,
                   (start, end) => rubyEditingAt(pos + start, pos + end),
                   (start, end) => inlineCodeEditingAt(pos + start, pos + end),
+                  (start, end) => templateEditingAt(pos + start, pos + end),
                 );
                 if (!conv) return;
                 madeRuby = madeRuby || conv.ruby;
