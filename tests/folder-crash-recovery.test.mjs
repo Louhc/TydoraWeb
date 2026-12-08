@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { mkdtemp, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { createVaultStore } from "../server/vault.mjs";
 import { startBlogServer } from "../server/index.mjs";
 
@@ -68,6 +68,53 @@ async function listJournalFiles(env) {
   return files.filter((f) => f.endsWith(".json")).sort();
 }
 
+async function readPendingJournal(env) {
+  const files = await listJournalFiles(env);
+  assert.equal(files.length, 1, "expected exactly one pending journal");
+  const journalPath = path.join(env.rootDir, ".journal", files[0]);
+  return { journalPath, journal: JSON.parse(await readFile(journalPath, "utf8")) };
+}
+
+async function listRenameMarkers(env, relativeDir = "") {
+  const fullDir = path.join(env.rootDir, "vault", relativeDir);
+  let entries;
+  try {
+    entries = await readdir(fullDir, { withFileTypes: true });
+  } catch (err) {
+    if (err?.code === "ENOENT") return [];
+    throw err;
+  }
+  const markers = entries
+    .filter((entry) => entry.isFile() && entry.name.startsWith(".tydora-rename-") && entry.name.endsWith(".owner"))
+    .map((entry) => path.join(relativeDir, entry.name));
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      markers.push(...await listRenameMarkers(env, path.join(relativeDir, entry.name)));
+    }
+  }
+  return markers.sort();
+}
+
+async function installLegacyV2Journal(env, { withMarkers = true } = {}) {
+  const { journalPath, journal } = await readPendingJournal(env);
+  assert.equal(journal.schemaVersion, 3);
+  if (withMarkers) {
+    for (const dir of [...journal.createdTargetDirs, ...journal.sourceSubDirs]) {
+      await writeFile(
+        path.join(env.rootDir, "vault", dir, `.tydora-rename-${journal.txId}.owner`),
+        journal.txId,
+        "utf8",
+      );
+    }
+  }
+  const legacy = { ...journal, schemaVersion: 2 };
+  delete legacy.directoryOwnership;
+  delete legacy.directoryOwnershipComplete;
+  delete legacy.legacyMarkerCleanupPending;
+  await writeFile(journalPath, JSON.stringify(legacy, null, 2));
+  return { journalPath, journal: legacy };
+}
+
 test("Crash Recovery A: process crashes after target file write and before source unlink -> restart rolls back cleanly with no duplicates", async () => {
   const env = await createTempEnv();
   try {
@@ -92,7 +139,9 @@ test("Crash Recovery A: process crashes after target file write and before sourc
     const crashedJournalObj = JSON.parse(
       await readFile(path.join(env.rootDir, ".journal", crashedJournals[0]), "utf8"),
     );
-    assert.equal(crashedJournalObj.schemaVersion, 2);
+    assert.equal(crashedJournalObj.schemaVersion, 3);
+    assert.equal(crashedJournalObj.directoryOwnershipComplete, true);
+    assert.ok(crashedJournalObj.directoryOwnership.some((r) => r.role === "createdTargetDir" && r.dev && r.ino));
     assert.equal(crashedJournalObj.status, "in_progress");
     assert.equal(crashedJournalObj.entries[0].targetWritten, true);
     assert.equal(crashedJournalObj.entries[0].sourceRemoved, false);
@@ -600,5 +649,649 @@ test("Crash Recovery state transitions: crash at started, after mkdir, and at co
     } finally {
       await rm(env.tmp, { recursive: true, force: true });
     }
+  }
+});
+
+
+for (const stage of [
+  {
+    label: "P1-C Test A: crash after ownership verification and before rmdir",
+    hook: "folderRenameAfterDirOwnershipVerifiedBeforeRmdir",
+    directoryRemoved: false,
+  },
+  {
+    label: "P1-C Test B: crash after rmdir and before parent fsync",
+    hook: "folderRenameAfterDirRmdirBeforeParentSync",
+    directoryRemoved: true,
+  },
+  {
+    label: "P1-C Test C: crash after parent fsync and before journal unlink",
+    hook: "folderRenameAfterDirCleanupBeforeJournalUnlink",
+    directoryRemoved: true,
+  },
+]) {
+  test(`${stage.label}; restart finishes committed cleanup idempotently`, async () => {
+    const env = await createTempEnv();
+    try {
+      const id = stage.directoryRemoved ? (stage.hook.includes("Journal") ? "c" : "b") : "a";
+      const fromDir = `p1c-${id}-src`;
+      const toDir = `p1c-${id}-dst`;
+      await seedFolder(env, [
+        { slug: `${fromDir}/doc`, title: "P1-C", body: `body-${id}`, meta: { owner: "p1c", published: true } },
+      ]);
+      const child = runCrashWorker(env, { fromDir, toDir, crashHook: stage.hook });
+      assert.equal(child.status, 77, `${stage.label}: stderr=${child.stderr}`);
+
+      const { journal } = await readPendingJournal(env);
+      assert.equal(journal.schemaVersion, 3);
+      assert.equal(journal.status, "committed");
+      const sourceRecord = journal.directoryOwnership.find(
+        (record) => record.path === fromDir && record.role === "sourceDir",
+      );
+      assert.equal(sourceRecord.state, "present");
+      assert.match(sourceRecord.dev, /^(0|[1-9][0-9]*)$/);
+      assert.match(sourceRecord.ino, /^(0|[1-9][0-9]*)$/);
+
+      const sourceFull = path.join(env.rootDir, "vault", fromDir);
+      if (stage.directoryRemoved) {
+        await assert.rejects(() => lstat(sourceFull), (err) => err?.code === "ENOENT");
+      } else {
+        const current = await lstat(sourceFull, { bigint: true });
+        assert.equal(current.dev.toString(), sourceRecord.dev);
+        assert.equal(current.ino.toString(), sourceRecord.ino);
+      }
+
+      let unexpectedRmdirCalls = 0;
+      const recovered = await createVaultStore({
+        rootDir: env.rootDir,
+        staticDir: env.staticDir,
+        assetsDir: env.assetsDir,
+        ...(stage.directoryRemoved ? {
+          fsOps: {
+            rmdir: async () => {
+              unexpectedRmdirCalls++;
+              throw new Error("already removed directory must not be removed again");
+            },
+          },
+        } : {}),
+      });
+      const report = recovered.getRecoveryReport();
+      assert.equal(report.quarantined.length, 0, JSON.stringify(report.quarantined));
+      assert.equal(report.recovered.length, 1);
+      assert.equal(report.recovered[0].action, "committed_cleanup");
+      assert.equal((await recovered.readDoc(`${toDir}/doc`)).body, `body-${id}`);
+      assert.equal(await recovered.folderExists(fromDir), false);
+      assert.equal((await listJournalFiles(env)).length, 0);
+      assert.equal(unexpectedRmdirCalls, 0, "missing directories must be skipped without a second rmdir");
+    } finally {
+      await rm(env.tmp, { recursive: true, force: true });
+    }
+  });
+}
+
+test("P1-C fail-closed: crash after mkdir/lstat but before target identity persistence quarantines the unproven directory", async () => {
+  const env = await createTempEnv();
+  try {
+    await seedFolder(env, [{ slug: "p1c-window-src/doc", title: "Doc", body: "original", meta: { owner: "window" } }]);
+    const child = runCrashWorker(env, {
+      fromDir: "p1c-window-src",
+      toDir: "p1c-window-dst",
+      crashHook: "folderRenameAfterDirIdentityBeforePersist",
+    });
+    assert.equal(child.status, 77, child.stderr);
+    const { journal } = await readPendingJournal(env);
+    assert.equal(journal.status, "started");
+    assert.equal(journal.directoryOwnershipComplete, false);
+    assert.equal(journal.directoryOwnership.some((r) => r.role === "createdTargetDir"), false);
+    assert.equal(await lstat(path.join(env.rootDir, "vault", "p1c-window-dst")).then((st) => st.isDirectory()), true);
+
+    const recovered = await createVaultStore({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+    });
+    assert.equal(recovered.getRecoveryReport().quarantined.length, 1);
+    assert.match(recovered.getRecoveryReport().quarantined[0].reason, /before its identity was persisted/);
+    assert.equal((await listJournalFiles(env)).length, 1);
+    assert.equal(await recovered.folderExists("p1c-window-dst"), true);
+    assert.equal((await recovered.readDoc("p1c-window-src/doc")).body, "original");
+  } finally {
+    await rm(env.tmp, { recursive: true, force: true });
+  }
+});
+
+test("P1-C Test D: runtime rollback restores documents/meta and leaves no source or target marker", async () => {
+  const env = await createTempEnv();
+  try {
+    const seeded = await seedFolder(env, [
+      { slug: "p1c-rb-src/one", title: "One", body: "one-original", meta: { owner: "rb", published: true } },
+      { slug: "p1c-rb-src/nested/two", title: "Two", body: "two-original", meta: { owner: "rb", pinned: true } },
+    ]);
+    const metaBefore = await readFile(path.join(env.rootDir, "meta.json"), "utf8");
+    let failRename = true;
+    const vault = await createVaultStore({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+      hooks: {
+        folderRenameBeforeUnlink: async ({ index }) => {
+          if (failRename && index === 0) {
+            const err = new Error("EACCES: forced runtime rollback");
+            err.code = "EACCES";
+            throw err;
+          }
+        },
+      },
+    });
+    await assert.rejects(
+      () => vault.renameFolderBatch("p1c-rb-src", "p1c-rb-dst"),
+      (err) => err?.code === "EACCES",
+    );
+    failRename = false;
+    assert.equal(vault.getRecoveryReport().quarantined.length, 0);
+    assert.equal(await vault.folderExists("p1c-rb-src"), true);
+    assert.equal(await vault.folderExists("p1c-rb-src/nested"), true);
+    assert.equal(await vault.folderExists("p1c-rb-dst"), false);
+    assert.deepEqual(await listRenameMarkers(env), []);
+    assert.equal(await readFile(path.join(env.rootDir, "meta.json"), "utf8"), metaBefore);
+    for (const [slug, original] of Object.entries(seeded)) {
+      assert.equal((await vault.readDoc(slug)).body, original.body);
+      assert.equal((await vault.readDoc(slug)).docId, original.docId);
+    }
+    assert.equal((await listJournalFiles(env)).length, 0);
+
+    const restarted = await createVaultStore({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+    });
+    assert.equal(restarted.getRecoveryReport().quarantined.length, 0);
+    assert.equal(restarted.getRecoveryReport().recovered.length, 0);
+    assert.deepEqual(await listRenameMarkers(env), []);
+    assert.equal(await readFile(path.join(env.rootDir, "meta.json"), "utf8"), metaBefore);
+  } finally {
+    await rm(env.tmp, { recursive: true, force: true });
+  }
+});
+
+test("P1-C Test E: crash, rollback recovery, and a second rename complete without residual transaction state", async () => {
+  const env = await createTempEnv();
+  try {
+    const seeded = await seedFolder(env, [
+      { slug: "p1c-twice-src/doc", title: "Doc", body: "twice-original", meta: { owner: "twice", published: true } },
+    ]);
+    const child = runCrashWorker(env, {
+      fromDir: "p1c-twice-src",
+      toDir: "p1c-twice-tmp",
+      crashHook: "folderRenameAfterSourceUnlinkBeforePersist",
+      crashIndex: 0,
+    });
+    assert.equal(child.status, 77, child.stderr);
+    const recovered = await createVaultStore({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+    });
+    assert.equal(recovered.getRecoveryReport().quarantined.length, 0);
+    assert.equal((await recovered.readDoc("p1c-twice-src/doc")).docId, seeded["p1c-twice-src/doc"].docId);
+    assert.deepEqual(await listRenameMarkers(env), []);
+
+    const second = await recovered.renameFolderBatch("p1c-twice-src", "p1c-twice-final");
+    assert.equal(second.status, 200);
+    assert.equal(await recovered.docExists("p1c-twice-src/doc"), false);
+    assert.equal(await recovered.folderExists("p1c-twice-src"), false);
+    assert.equal((await recovered.readDoc("p1c-twice-final/doc")).body, "twice-original");
+    assert.equal((await readMetaJson(env))["p1c-twice-final/doc"]?.published, true);
+    assert.deepEqual(await listRenameMarkers(env), []);
+    assert.equal((await listJournalFiles(env)).length, 0);
+
+    const restarted = await createVaultStore({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+    });
+    assert.equal(restarted.getRecoveryReport().quarantined.length, 0);
+    assert.equal(restarted.getRecoveryReport().recovered.length, 0);
+    assert.deepEqual(await listRenameMarkers(env), []);
+  } finally {
+    await rm(env.tmp, { recursive: true, force: true });
+  }
+});
+
+test("P1-C Test F: forged directory sets, identities, duplicates and traversal quarantine without touching any file", async () => {
+  const cases = [
+    {
+      label: "outside createdTargetDirs",
+      mutate: async (journal, env) => {
+        const dir = "outside-empty";
+        const st = await lstat(path.join(env.rootDir, "vault", dir), { bigint: true });
+        journal.createdTargetDirs.push(dir);
+        journal.directoryOwnership.push({ path: dir, role: "createdTargetDir", state: "present", dev: st.dev.toString(), ino: st.ino.toString() });
+      },
+    },
+    {
+      label: "outside sourceSubDirs",
+      mutate: async (journal, env) => {
+        const dir = "outside-empty";
+        const st = await lstat(path.join(env.rootDir, "vault", dir), { bigint: true });
+        journal.sourceSubDirs.push(dir);
+        journal.directoryOwnership.push({ path: dir, role: "sourceDir", state: "present", dev: st.dev.toString(), ino: st.ino.toString() });
+      },
+    },
+    {
+      label: "modified identity",
+      mutate: async (journal) => {
+        const record = journal.directoryOwnership.find((item) => item.role === "createdTargetDir");
+        record.dev = (BigInt(record.dev) + 1n).toString();
+      },
+    },
+    {
+      label: "duplicate path",
+      mutate: async (journal) => {
+        const record = journal.directoryOwnership.find((item) => item.role === "createdTargetDir");
+        journal.createdTargetDirs.push(record.path);
+        journal.directoryOwnership.push({ ...record });
+      },
+    },
+    {
+      label: "path traversal",
+      mutate: async (journal) => {
+        const record = journal.directoryOwnership.find((item) => item.role === "createdTargetDir");
+        journal.createdTargetDirs[0] = "../outside-empty";
+        record.path = "../outside-empty";
+      },
+    },
+    {
+      label: "equivalent non-canonical path",
+      mutate: async (journal) => {
+        const record = journal.directoryOwnership.find((item) => item.role === "createdTargetDir");
+        journal.createdTargetDirs[0] = "p1c-forge-dst/./";
+        record.path = "p1c-forge-dst/./";
+      },
+    },
+  ];
+
+  for (const tc of cases) {
+    const env = await createTempEnv();
+    try {
+      await seedFolder(env, [
+        { slug: "p1c-forge-src/doc", title: "Doc", body: "source-precious", meta: { owner: "src" } },
+        { slug: "outside/secret", title: "Secret", body: "outside-precious", meta: { owner: "outside", published: true } },
+      ]);
+      await mkdir(path.join(env.rootDir, "vault", "outside-empty"));
+      const child = runCrashWorker(env, {
+        fromDir: "p1c-forge-src",
+        toDir: "p1c-forge-dst",
+        crashHook: "folderRenameAfterTargetWrite",
+        crashIndex: 0,
+      });
+      assert.equal(child.status, 77, `${tc.label}: ${child.stderr}`);
+      const { journalPath, journal } = await readPendingJournal(env);
+      await tc.mutate(journal, env);
+      await writeFile(journalPath, JSON.stringify(journal, null, 2));
+      const sourceRaw = await readFile(path.join(env.rootDir, "vault", "p1c-forge-src", "doc.tydora"), "utf8");
+      const targetRaw = await readFile(path.join(env.rootDir, "vault", "p1c-forge-dst", "doc.tydora"), "utf8");
+      const outsideRaw = await readFile(path.join(env.rootDir, "vault", "outside", "secret.tydora"), "utf8");
+      const metaRaw = await readFile(path.join(env.rootDir, "meta.json"), "utf8");
+
+      const recovered = await createVaultStore({
+        rootDir: env.rootDir,
+        staticDir: env.staticDir,
+        assetsDir: env.assetsDir,
+      });
+      const report = recovered.getRecoveryReport();
+      assert.equal(report.quarantined.length, 1, `${tc.label}: must quarantine`);
+      assert.equal(report.recovered.length, 0, tc.label);
+      assert.equal((await listJournalFiles(env)).length, 1, `${tc.label}: journal must remain`);
+      assert.equal(await readFile(path.join(env.rootDir, "vault", "p1c-forge-src", "doc.tydora"), "utf8"), sourceRaw, tc.label);
+      assert.equal(await readFile(path.join(env.rootDir, "vault", "p1c-forge-dst", "doc.tydora"), "utf8"), targetRaw, tc.label);
+      assert.equal(await readFile(path.join(env.rootDir, "vault", "outside", "secret.tydora"), "utf8"), outsideRaw, tc.label);
+      assert.equal(await readFile(path.join(env.rootDir, "meta.json"), "utf8"), metaRaw, tc.label);
+      assert.equal((await lstat(path.join(env.rootDir, "vault", "outside-empty"))).isDirectory(), true, tc.label);
+    } finally {
+      await rm(env.tmp, { recursive: true, force: true });
+    }
+  }
+});
+
+test("P1-C Test F symlink: a transaction path linked outside the vault is quarantined and external content is unchanged", async () => {
+  const env = await createTempEnv();
+  try {
+    await seedFolder(env, [{ slug: "p1c-link-src/doc", title: "Doc", body: "link-source", meta: { owner: "link" } }]);
+    const outside = path.join(env.tmp, "outside-vault");
+    await mkdir(outside);
+    await writeFile(path.join(outside, "keep.txt"), "external-must-not-change");
+    const child = runCrashWorker(env, {
+      fromDir: "p1c-link-src",
+      toDir: "p1c-link-dst",
+      crashHook: "folderRenameAfterTargetWrite",
+      crashIndex: 0,
+    });
+    assert.equal(child.status, 77, child.stderr);
+    const target = path.join(env.rootDir, "vault", "p1c-link-dst");
+    await rename(target, `${target}-original`);
+    await symlink(outside, target, process.platform === "win32" ? "junction" : "dir");
+
+    const recovered = await createVaultStore({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+    });
+    assert.equal(recovered.getRecoveryReport().quarantined.length, 1);
+    assert.match(recovered.getRecoveryReport().quarantined[0].reason, /symbolic link/);
+    assert.equal((await listJournalFiles(env)).length, 1);
+    assert.equal((await lstat(target)).isSymbolicLink(), true);
+    assert.equal(await readFile(path.join(outside, "keep.txt"), "utf8"), "external-must-not-change");
+    assert.equal((await recovered.readDoc("p1c-link-src/doc")).body, "link-source");
+    assert.equal((await recovered.readDoc("p1c-link-dst-original/doc")).body, "link-source");
+  } finally {
+    await rm(env.tmp, { recursive: true, force: true });
+  }
+});
+
+test("P1-C Test G: replacing an owned directory during the transaction quarantines runtime and restart cleanup", async () => {
+  const env = await createTempEnv();
+  try {
+    await seedFolder(env, [{ slug: "p1c-replaced-src/doc", title: "Doc", body: "committed-target", meta: { owner: "replace" } }]);
+    const source = path.join(env.rootDir, "vault", "p1c-replaced-src");
+    let replacementDone = false;
+    const runtime = await createVaultStore({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+      hooks: {
+        folderRenameAfterCommittedBeforeCleanup: async ({ fromDir }) => {
+          if (fromDir !== "p1c-replaced-src") return;
+          await rename(source, `${source}-original`);
+          await mkdir(source);
+          await writeFile(path.join(source, "foreign.txt"), "replacement-must-survive");
+          replacementDone = true;
+        },
+      },
+    });
+    await assert.rejects(
+      () => runtime.renameFolderBatch("p1c-replaced-src", "p1c-replaced-dst"),
+      (err) => err?.code === "RENAME_DIR_OWNERSHIP_UNPROVEN",
+    );
+    assert.equal(replacementDone, true);
+    assert.equal(runtime.getRecoveryReport().quarantined.length, 1);
+
+    const { journal } = await readPendingJournal(env);
+    const originalRecord = journal.directoryOwnership.find((record) => record.role === "sourceDir");
+    const replacement = await lstat(source, { bigint: true });
+    assert.notEqual(replacement.ino.toString(), originalRecord.ino);
+    const targetRaw = await readFile(path.join(env.rootDir, "vault", "p1c-replaced-dst", "doc.tydora"), "utf8");
+    const metaRaw = await readFile(path.join(env.rootDir, "meta.json"), "utf8");
+
+    const recovered = await createVaultStore({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+    });
+    const report = recovered.getRecoveryReport();
+    assert.equal(report.quarantined.length, 1);
+    assert.match(report.quarantined[0].reason, /identity changed/);
+    assert.equal((await listJournalFiles(env)).length, 1);
+    assert.equal(await readFile(path.join(source, "foreign.txt"), "utf8"), "replacement-must-survive");
+    assert.equal((await lstat(`${source}-original`)).isDirectory(), true);
+    assert.equal(await readFile(path.join(env.rootDir, "vault", "p1c-replaced-dst", "doc.tydora"), "utf8"), targetRaw);
+    assert.equal(await readFile(path.join(env.rootDir, "meta.json"), "utf8"), metaRaw);
+  } finally {
+    await rm(env.tmp, { recursive: true, force: true });
+  }
+});
+
+test("P1-C Test G rollback: target replacement is detected before any document or metadata rollback write", async () => {
+  const env = await createTempEnv();
+  try {
+    await seedFolder(env, [{ slug: "p1c-rb-replace-src/doc", title: "Doc", body: "rollback-source", meta: { owner: "rb-replace" } }]);
+    const target = path.join(env.rootDir, "vault", "p1c-rb-replace-dst");
+    const sourceRaw = await readFile(path.join(env.rootDir, "vault", "p1c-rb-replace-src", "doc.tydora"), "utf8");
+    const metaRaw = await readFile(path.join(env.rootDir, "meta.json"), "utf8");
+    const runtime = await createVaultStore({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+      hooks: {
+        folderRenameAfterTargetWrite: async ({ to }) => {
+          if (to !== "p1c-rb-replace-dst/doc") return;
+          await rename(target, `${target}-original`);
+          await mkdir(target);
+          await writeFile(path.join(target, "foreign.txt"), "rollback-replacement-survives");
+        },
+        folderRenameBeforeUnlink: async () => {
+          const err = new Error("EIO: force rollback after target replacement");
+          err.code = "EIO";
+          throw err;
+        },
+      },
+    });
+    await assert.rejects(
+      () => runtime.renameFolderBatch("p1c-rb-replace-src", "p1c-rb-replace-dst"),
+      (err) => err?.rollbackFailed === true && err.rollbackErrors.some((item) => item.step === "verify_dir_ownership"),
+    );
+    const { journal } = await readPendingJournal(env);
+    assert.equal(journal.status, "rollback_failed");
+    assert.equal(await readFile(path.join(target, "foreign.txt"), "utf8"), "rollback-replacement-survives");
+    assert.match(await readFile(path.join(`${target}-original`, "doc.tydora"), "utf8"), /rollback-source/);
+    assert.equal(await readFile(path.join(env.rootDir, "vault", "p1c-rb-replace-src", "doc.tydora"), "utf8"), sourceRaw);
+    assert.equal(await readFile(path.join(env.rootDir, "meta.json"), "utf8"), metaRaw);
+
+    const restarted = await createVaultStore({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+    });
+    assert.equal(restarted.getRecoveryReport().quarantined.length, 1);
+    assert.match(restarted.getRecoveryReport().quarantined[0].reason, /identity changed/);
+    assert.equal(await readFile(path.join(target, "foreign.txt"), "utf8"), "rollback-replacement-survives");
+    assert.equal(await readFile(path.join(env.rootDir, "vault", "p1c-rb-replace-src", "doc.tydora"), "utf8"), sourceRaw);
+    assert.equal(await readFile(path.join(env.rootDir, "meta.json"), "utf8"), metaRaw);
+    assert.equal((await listJournalFiles(env)).length, 1);
+  } finally {
+    await rm(env.tmp, { recursive: true, force: true });
+  }
+});
+
+test("P1-C Test H: lstat EIO/EACCES/ENOTDIR are not ENOENT and preserve committed data plus journal", async () => {
+  for (const code of ["EIO", "EACCES", "ENOTDIR"]) {
+    const env = await createTempEnv();
+    try {
+      await seedFolder(env, [{ slug: "p1c-io-src/doc", title: "Doc", body: "committed-io-body" }]);
+      const child = runCrashWorker(env, {
+        fromDir: "p1c-io-src",
+        toDir: "p1c-io-dst",
+        crashHook: "folderRenameAfterCommittedBeforeCleanup",
+      });
+      assert.equal(child.status, 77, `${code}: ${child.stderr}`);
+      const source = path.resolve(env.rootDir, "vault", "p1c-io-src");
+      const targetRaw = await readFile(path.join(env.rootDir, "vault", "p1c-io-dst", "doc.tydora"), "utf8");
+      const recovered = await createVaultStore({
+        rootDir: env.rootDir,
+        staticDir: env.staticDir,
+        assetsDir: env.assetsDir,
+        fsOps: {
+          lstat: async (target, ...args) => {
+            if (path.resolve(String(target)) === source) {
+              const err = new Error(`${code}: injected ownership probe failure`);
+              err.code = code;
+              throw err;
+            }
+            return lstat(target, ...args);
+          },
+        },
+      });
+      const report = recovered.getRecoveryReport();
+      assert.equal(report.quarantined.length, 1, code);
+      assert.match(report.quarantined[0].reason, new RegExp(code));
+      assert.equal((await listJournalFiles(env)).length, 1, `${code}: journal must remain`);
+      assert.equal((await lstat(source)).isDirectory(), true, `${code}: source must not be removed`);
+      assert.equal(await readFile(path.join(env.rootDir, "vault", "p1c-io-dst", "doc.tydora"), "utf8"), targetRaw, code);
+    } finally {
+      await rm(env.tmp, { recursive: true, force: true });
+    }
+  }
+});
+
+test("P1-C Test H: ENOTEMPTY preserves the journal and foreign file without recursive deletion", async () => {
+  const env = await createTempEnv();
+  try {
+    await seedFolder(env, [{ slug: "p1c-nonempty-src/doc", title: "Doc", body: "committed-nonempty" }]);
+    const child = runCrashWorker(env, {
+      fromDir: "p1c-nonempty-src",
+      toDir: "p1c-nonempty-dst",
+      crashHook: "folderRenameAfterCommittedBeforeCleanup",
+    });
+    assert.equal(child.status, 77, child.stderr);
+    const foreign = path.join(env.rootDir, "vault", "p1c-nonempty-src", "foreign.txt");
+    await writeFile(foreign, "do-not-recursively-delete");
+    const recovered = await createVaultStore({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+    });
+    assert.equal(recovered.getRecoveryReport().quarantined.length, 1);
+    assert.match(recovered.getRecoveryReport().quarantined[0].reason, /ENOTEMPTY/);
+    assert.equal((await listJournalFiles(env)).length, 1);
+    assert.equal(await readFile(foreign, "utf8"), "do-not-recursively-delete");
+    assert.equal((await recovered.readDoc("p1c-nonempty-dst/doc")).body, "committed-nonempty");
+  } finally {
+    await rm(env.tmp, { recursive: true, force: true });
+  }
+});
+
+test("P1-C Test I: valid v2 rollback journals migrate, restore data, and remove legacy source/target markers", async () => {
+  const env = await createTempEnv();
+  try {
+    const seeded = await seedFolder(env, [
+      { slug: "p1c-v2-rb-src/doc", title: "Doc", body: "v2-rollback-body", meta: { owner: "v2", published: true } },
+    ]);
+    const metaBefore = await readFile(path.join(env.rootDir, "meta.json"), "utf8");
+    const child = runCrashWorker(env, {
+      fromDir: "p1c-v2-rb-src",
+      toDir: "p1c-v2-rb-dst",
+      crashHook: "folderRenameAfterSourceUnlinkBeforePersist",
+      crashIndex: 0,
+    });
+    assert.equal(child.status, 77, child.stderr);
+    await installLegacyV2Journal(env);
+    assert.equal((await listRenameMarkers(env)).length, 2);
+
+    const recovered = await createVaultStore({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+    });
+    const report = recovered.getRecoveryReport();
+    assert.equal(report.quarantined.length, 0, JSON.stringify(report.quarantined));
+    assert.equal(report.recovered[0].action, "rolled_back");
+    assert.equal((await recovered.readDoc("p1c-v2-rb-src/doc")).body, "v2-rollback-body");
+    assert.equal((await recovered.readDoc("p1c-v2-rb-src/doc")).docId, seeded["p1c-v2-rb-src/doc"].docId);
+    assert.equal(await recovered.folderExists("p1c-v2-rb-dst"), false);
+    assert.equal(await readFile(path.join(env.rootDir, "meta.json"), "utf8"), metaBefore);
+    assert.deepEqual(await listRenameMarkers(env), []);
+    assert.equal((await listJournalFiles(env)).length, 0);
+  } finally {
+    await rm(env.tmp, { recursive: true, force: true });
+  }
+});
+
+test("P1-C Test I: valid v2 committed journals recover whether source cleanup already ran or not", async () => {
+  for (const sourceAlreadyRemoved of [false, true]) {
+    const env = await createTempEnv();
+    try {
+      await seedFolder(env, [{ slug: "p1c-v2-commit-src/doc", title: "Doc", body: "v2-committed-body", meta: { owner: "v2c" } }]);
+      const child = runCrashWorker(env, {
+        fromDir: "p1c-v2-commit-src",
+        toDir: "p1c-v2-commit-dst",
+        crashHook: "folderRenameAfterCommittedBeforeCleanup",
+      });
+      assert.equal(child.status, 77, child.stderr);
+      const { journal } = await installLegacyV2Journal(env);
+      if (sourceAlreadyRemoved) {
+        await unlink(path.join(env.rootDir, "vault", "p1c-v2-commit-src", `.tydora-rename-${journal.txId}.owner`));
+        const { rmdir } = await import("node:fs/promises");
+        await rmdir(path.join(env.rootDir, "vault", "p1c-v2-commit-src"));
+      }
+      const recovered = await createVaultStore({
+        rootDir: env.rootDir,
+        staticDir: env.staticDir,
+        assetsDir: env.assetsDir,
+      });
+      const report = recovered.getRecoveryReport();
+      assert.equal(report.quarantined.length, 0, `${sourceAlreadyRemoved}: ${JSON.stringify(report.quarantined)}`);
+      assert.equal(report.recovered[0].action, "committed_cleanup");
+      assert.equal((await recovered.readDoc("p1c-v2-commit-dst/doc")).body, "v2-committed-body");
+      assert.equal(await recovered.folderExists("p1c-v2-commit-src"), false);
+      assert.deepEqual(await listRenameMarkers(env), []);
+      assert.equal((await listJournalFiles(env)).length, 0);
+    } finally {
+      await rm(env.tmp, { recursive: true, force: true });
+    }
+  }
+});
+
+test("P1-C Test I: missing/corrupt v2 markers quarantine without deleting files or upgrading away evidence", async () => {
+  for (const corruption of ["missing-target", "missing-source", "corrupt-source"]) {
+    const env = await createTempEnv();
+    try {
+      await seedFolder(env, [{ slug: "p1c-v2-bad-src/doc", title: "Doc", body: "v2-bad-body", meta: { owner: "v2bad" } }]);
+      const child = runCrashWorker(env, {
+        fromDir: "p1c-v2-bad-src",
+        toDir: "p1c-v2-bad-dst",
+        crashHook: "folderRenameAfterTargetWrite",
+        crashIndex: 0,
+      });
+      assert.equal(child.status, 77, child.stderr);
+      const { journalPath, journal } = await installLegacyV2Journal(env);
+      const markerDir = corruption === "missing-target" ? "p1c-v2-bad-dst" : "p1c-v2-bad-src";
+      const marker = path.join(env.rootDir, "vault", markerDir, `.tydora-rename-${journal.txId}.owner`);
+      if (corruption.startsWith("missing-")) await unlink(marker);
+      else await writeFile(marker, "another-transaction", "utf8");
+      const sourceRaw = await readFile(path.join(env.rootDir, "vault", "p1c-v2-bad-src", "doc.tydora"), "utf8");
+      const targetRaw = await readFile(path.join(env.rootDir, "vault", "p1c-v2-bad-dst", "doc.tydora"), "utf8");
+      const metaRaw = await readFile(path.join(env.rootDir, "meta.json"), "utf8");
+
+      const recovered = await createVaultStore({
+        rootDir: env.rootDir,
+        staticDir: env.staticDir,
+        assetsDir: env.assetsDir,
+      });
+      assert.equal(recovered.getRecoveryReport().quarantined.length, 1, corruption);
+      assert.match(recovered.getRecoveryReport().quarantined[0].reason, /ownership marker|marker content/);
+      assert.equal(JSON.parse(await readFile(journalPath, "utf8")).schemaVersion, 2, `${corruption}: failed migration must retain v2 evidence`);
+      assert.equal(await readFile(path.join(env.rootDir, "vault", "p1c-v2-bad-src", "doc.tydora"), "utf8"), sourceRaw);
+      assert.equal(await readFile(path.join(env.rootDir, "vault", "p1c-v2-bad-dst", "doc.tydora"), "utf8"), targetRaw);
+      assert.equal(await readFile(path.join(env.rootDir, "meta.json"), "utf8"), metaRaw);
+    } finally {
+      await rm(env.tmp, { recursive: true, force: true });
+    }
+  }
+});
+
+test("P1-C Test I: v2 started journal without mkdir or markers remains safely recoverable", async () => {
+  const env = await createTempEnv();
+  try {
+    await seedFolder(env, [{ slug: "p1c-v2-started-src/doc", title: "Doc", body: "v2-started-body", meta: { owner: "v2-started" } }]);
+    const child = runCrashWorker(env, {
+      fromDir: "p1c-v2-started-src",
+      toDir: "p1c-v2-started-dst",
+      crashHook: "folderRenameAfterJournalStarted",
+    });
+    assert.equal(child.status, 77, child.stderr);
+    await installLegacyV2Journal(env, { withMarkers: false });
+    const recovered = await createVaultStore({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+    });
+    assert.equal(recovered.getRecoveryReport().quarantined.length, 0);
+    assert.equal(recovered.getRecoveryReport().recovered[0].action, "rolled_back");
+    assert.equal((await recovered.readDoc("p1c-v2-started-src/doc")).body, "v2-started-body");
+    assert.equal(await recovered.folderExists("p1c-v2-started-dst"), false);
+    assert.equal((await listJournalFiles(env)).length, 0);
+    assert.deepEqual(await listRenameMarkers(env), []);
+  } finally {
+    await rm(env.tmp, { recursive: true, force: true });
   }
 });

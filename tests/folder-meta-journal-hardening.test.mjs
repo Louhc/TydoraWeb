@@ -36,6 +36,7 @@ async function quarantineWith(mutator) {
     await writeFile(path.join(env.rootDir, ".journal", "rename.json"), JSON.stringify(env.journal));
     const vault = await createVaultStore({ rootDir: env.rootDir, staticDir: path.join(env.tmp, "static"), assetsDir: path.join(env.tmp, "assets") });
     assert.equal(vault.getRecoveryReport().quarantined.length, 1);
+    assert.match(vault.getRecoveryReport().quarantined[0].reason, /invalid journal schema/);
     assert.equal(await readFile(path.join(env.rootDir, "meta.json"), "utf8"), env.metaBefore);
     assert.equal((await vault.readDoc("victim/secret")).body, "untouched");
   } finally { await rm(env.tmp, { recursive: true, force: true }); }
@@ -89,4 +90,22 @@ test("P1-B rejects duplicate JSON object keys", async () => {
     assert.equal(vault.getRecoveryReport().quarantined.length, 1);
     assert.equal(await readFile(path.join(env.rootDir, "meta.json"), "utf8"), env.metaBefore);
   } finally { await rm(env.tmp, { recursive: true, force: true }); }
+});
+
+
+test("P1-C rejects duplicate, non-canonical, dangerous, and structurally unrelated journal directory paths", async () => {
+  for (const mutator of [
+    (j) => { j.createdTargetDirs = ["b", "b"]; },
+    (j) => { j.sourceSubDirs = ["a", "a"]; },
+    (j) => { j.createdTargetDirs = ["./b"]; },
+    (j) => { j.createdTargetDirs = ["b/"]; },
+    (j) => { j.createdTargetDirs = ["b\\..\\victim"]; },
+    (j) => { j.createdTargetDirs = [""]; },
+    (j) => { j.createdTargetDirs = ["b\u0001"]; },
+    (j) => { j.createdTargetDirs = ["/tmp/victim"]; },
+    (j) => { j.createdTargetDirs = ["C:/victim"]; },
+    (j) => { j.createdTargetDirs = ["b/unrelated"]; },
+    (j) => { j.sourceSubDirs = ["a", "../victim"]; },
+    (j) => { j.sourceSubDirs = []; },
+  ]) await quarantineWith(mutator);
 });

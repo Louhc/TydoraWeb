@@ -4,7 +4,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { mkdir, open, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import {
   TYDORA_EXT,
   createTydoraDocument,
@@ -23,7 +23,8 @@ const HISTORY_KEEP_PER_NOTE = 30;
 const TOMBSTONE_TTL_MS = 60 * 60 * 1000; // 1 小时
 const TOMBSTONE_MAX_ENTRIES = 5000;
 const AUDIT_LOG_MAX_ENTRIES = 200;
-const JOURNAL_SCHEMA_VERSION = 2;
+const LEGACY_JOURNAL_SCHEMA_VERSION = 2;
+const JOURNAL_SCHEMA_VERSION = 3;
 const VALID_JOURNAL_STATUSES = new Set([
   "started",
   "in_progress",
@@ -123,6 +124,7 @@ export const EXT_TO_MIME = {
 };
 
 const DEFAULT_FS_OPS = Object.freeze({
+  lstat,
   mkdir,
   open,
   readdir,
@@ -252,6 +254,18 @@ function shortSha256(text) {
 
 function isSha256Hex(value) {
   return typeof value === "string" && /^[0-9a-f]{64}$/i.test(value);
+}
+
+function isCanonicalJournalPath(value) {
+  return (
+    isValidSlug(value) &&
+    value.trim().length > 0 &&
+    !/[\x7f]/.test(value) &&
+    !/^[a-zA-Z]:/.test(value) &&
+    !path.posix.isAbsolute(value) &&
+    !path.win32.isAbsolute(value) &&
+    path.posix.normalize(value) === value
+  );
 }
 
 function isPlainMetaEqual(actualEntry, expectedEntry) {
@@ -722,35 +736,196 @@ export async function createVaultStore({
     return path.join(folderPathOf(dirPath), `.tydora-rename-${txId}.owner`);
   }
 
-  async function writeRenameOwnerMarkers(txId, dirs) {
-    for (const dir of dirs) {
-      const marker = renameOwnerMarkerPath(dir, txId);
-      await fsOps.writeFile(marker, txId, "utf8");
+  function renameDirOwnershipError(dir, message) {
+    const err = new Error(`rename directory ownership unproven for ${dir}: ${message}`);
+    err.code = "RENAME_DIR_OWNERSHIP_UNPROVEN";
+    return err;
+  }
+
+  function directoryIdentityFromStat(dir, st) {
+    const dev = typeof st.dev === "bigint" ? st.dev : null;
+    const ino = typeof st.ino === "bigint" ? st.ino : null;
+    if (dev === null || ino === null || dev < 0n || ino < 0n) {
+      throw renameDirOwnershipError(dir, "lstat did not return bigint dev/ino");
+    }
+    return { dev: dev.toString(), ino: ino.toString() };
+  }
+
+  async function lstatRenameDirectory(dir, { allowMissing = false } = {}) {
+    let current = null;
+    for (const component of ancestorsAndSelf(dir)) {
+      try {
+        current = await fsOps.lstat(folderPathOf(component), { bigint: true });
+      } catch (err) {
+        if (allowMissing && err?.code === "ENOENT") return null;
+        throw err;
+      }
+      if (current.isSymbolicLink()) {
+        throw renameDirOwnershipError(dir, `symbolic link path component: ${component}`);
+      }
+      if (!current.isDirectory()) {
+        const err = new Error(`ENOTDIR: rename path component is not a directory: ${component}`);
+        err.code = "ENOTDIR";
+        throw err;
+      }
+    }
+    return current;
+  }
+
+  async function recordRenameDirectory(dir, role, { allowMissing = false } = {}) {
+    const st = await lstatRenameDirectory(dir, { allowMissing });
+    if (!st) return { path: dir, role, state: "missing", dev: null, ino: null };
+    return {
+      path: dir,
+      role,
+      state: "present",
+      ...directoryIdentityFromStat(dir, st),
+    };
+  }
+
+  function renameDirectoryRecord(journal, dir, role) {
+    const record = journal.directoryOwnership?.find(
+      (item) => item.path === dir && item.role === role,
+    );
+    if (!record) {
+      throw renameDirOwnershipError(dir, `missing ${role} journal record`);
+    }
+    return record;
+  }
+
+  async function verifyRenameDirectoryRecord(record) {
+    const st = await lstatRenameDirectory(record.path, { allowMissing: true });
+    if (!st) return false;
+    if (record.state !== "present") {
+      throw renameDirOwnershipError(record.path, "directory exists but was recorded missing");
+    }
+    const actual = directoryIdentityFromStat(record.path, st);
+    if (actual.dev !== record.dev || actual.ino !== record.ino) {
+      throw renameDirOwnershipError(
+        record.path,
+        `directory identity changed (expected dev=${record.dev} ino=${record.ino}, actual dev=${actual.dev} ino=${actual.ino})`,
+      );
+    }
+    return true;
+  }
+
+  async function removeOwnedRenameDir(record, txId, { index = 0 } = {}) {
+    if (!(await verifyRenameDirectoryRecord(record))) return false;
+    const fullDir = folderPathOf(record.path);
+    const parentDir = path.dirname(fullDir);
+    await invokeHook("folderRenameAfterDirOwnershipVerifiedBeforeRmdir", {
+      txId,
+      dir: record.path,
+      role: record.role,
+      index,
+    });
+    try {
+      await fsOps.rmdir(fullDir);
+    } catch (err) {
+      if (err?.code !== "ENOENT") throw err;
+      await syncDir(parentDir);
+      return false;
+    }
+    await invokeHook("folderRenameAfterDirRmdirBeforeParentSync", {
+      txId,
+      dir: record.path,
+      role: record.role,
+      index,
+    });
+    await syncDir(parentDir);
+    await invokeHook("folderRenameAfterDirParentSync", {
+      txId,
+      dir: record.path,
+      role: record.role,
+      index,
+    });
+    return true;
+  }
+
+  async function cleanupLegacyRenameOwnerMarkers(journal) {
+    if (!journal.legacyMarkerCleanupPending) return;
+    for (const record of journal.directoryOwnership) {
+      if (!(await verifyRenameDirectoryRecord(record))) continue;
+      const marker = renameOwnerMarkerPath(record.path, journal.txId);
+      const markerRead = await readFileStrict(marker);
+      if (!markerRead.exists) continue;
+      if (markerRead.content !== journal.txId) {
+        throw renameDirOwnershipError(record.path, "legacy marker content does not match txId");
+      }
+      await fsOps.unlink(marker);
       await syncDir(path.dirname(marker));
     }
   }
 
-  async function removeOwnedRenameDir(dir, txId) {
-    if (!(await folderExists(dir))) return false;
-    const marker = renameOwnerMarkerPath(dir, txId);
-    const markerRead = await readFileStrict(marker);
-    if (!markerRead.exists || markerRead.content !== txId) {
-      const err = new Error(`rename directory ownership marker missing or invalid: ${dir}`);
-      err.code = "RENAME_DIR_OWNERSHIP_UNPROVEN";
-      throw err;
+  async function migrateLegacyRenameJournal(journal, journalPath, sourceSubDirs, direction) {
+    const planned = [
+      ...journal.createdTargetDirs.map((dir) => ({ dir, role: "createdTargetDir" })),
+      ...sourceSubDirs.map((dir) => ({ dir, role: "sourceDir" })),
+    ];
+    const directoryOwnership = [];
+    for (const { dir, role } of planned) {
+      const record = await recordRenameDirectory(dir, role, { allowMissing: true });
+      if (record.state === "present") {
+        const markerRead = await readFileStrict(renameOwnerMarkerPath(dir, journal.txId));
+        if (markerRead.exists && markerRead.content !== journal.txId) {
+          throw renameDirOwnershipError(dir, "legacy marker content does not match txId");
+        }
+        const deletionRequiresMarker =
+          (direction === "rollback" && role === "createdTargetDir") ||
+          (direction === "commit_cleanup" && role === "sourceDir");
+        const rollbackSourceRequiresMarker =
+          direction === "rollback" && role === "sourceDir" && journal.status !== "started";
+        if ((deletionRequiresMarker || rollbackSourceRequiresMarker) && !markerRead.exists) {
+          throw renameDirOwnershipError(dir, "legacy directory exists without its ownership marker");
+        }
+      }
+      directoryOwnership.push(record);
     }
-    await fsOps.unlink(marker);
-    await syncDir(path.dirname(marker));
-    try {
-      await fsOps.rmdir(folderPathOf(dir));
-    } catch (err) {
-      // 目录非空或删除失败时恢复 marker，避免后续重试失去所有权证据。
-      await fsOps.writeFile(marker, txId, "utf8");
-      await syncDir(path.dirname(marker));
-      throw err;
+    const upgraded = {
+      ...journal,
+      schemaVersion: JOURNAL_SCHEMA_VERSION,
+      sourceSubDirs,
+      directoryOwnership,
+      directoryOwnershipComplete: true,
+      legacyMarkerCleanupPending: true,
+      updatedAt: nowFn(),
+    };
+    const validationError = validateFolderRenameJournal(upgraded);
+    if (validationError) {
+      throw renameDirOwnershipError(journal.fromDir, `legacy migration rejected: ${validationError}`);
     }
-    await syncDir(path.dirname(folderPathOf(dir)));
-    return true;
+    await writeAtomicBound(journalPath, JSON.stringify(upgraded, null, 2), { durable: true });
+    return upgraded;
+  }
+
+  async function assertRenameTransactionPathsSafe(journal, sourceSubDirs) {
+    const dirs = new Set([...journal.createdTargetDirs, ...sourceSubDirs]);
+    for (const entry of journal.entries) {
+      for (const ancestor of ancestorsOfSlug(entry.from)) dirs.add(ancestor);
+      for (const ancestor of ancestorsOfSlug(entry.to)) dirs.add(ancestor);
+    }
+    for (const dir of dirs) {
+      if (isCanonicalJournalPath(dir)) {
+        await lstatRenameDirectory(dir, { allowMissing: true });
+      }
+    }
+  }
+
+  async function verifyJournalDirectoryOwnership(journal, direction) {
+    for (const record of journal.directoryOwnership) {
+      const exists = await verifyRenameDirectoryRecord(record);
+      if (direction === "rollback" && record.role === "sourceDir" && !exists) {
+        throw renameDirOwnershipError(record.path, "original source directory is missing during rollback");
+      }
+    }
+    if (!journal.directoryOwnershipComplete) {
+      for (const dir of journal.createdTargetDirs) {
+        if (journal.directoryOwnership.some((record) => record.path === dir)) continue;
+        if (await lstatRenameDirectory(dir, { allowMissing: true })) {
+          throw renameDirOwnershipError(dir, "target directory exists before its identity was persisted");
+        }
+      }
+    }
   }
 
   function historyDirOf(slug) {
@@ -1117,12 +1292,12 @@ export async function createVaultStore({
   }
 
   /**
-   * 原子/崩溃可恢复文件夹重命名与移动（Journal Schema v2 状态机）：
-   * 状态转换：started → in_progress → committing → committed（提交点）→ 清理完成（删除 journal）
+   * 原子/崩溃可恢复文件夹重命名与移动（Journal Schema v3 状态机）：
+   * 状态转换：started(source 身份) → in_progress(全部目录身份) → committing → committed（提交点）→ 清理完成（删除 journal）
    * 异常分支：started/in_progress/committing(未落盘meta) → 运行时回滚 → 成功删除 journal / 失败置 rollback_failed 并隔离
    */
   async function renameFolderBatch(fromDir, toDir, { checkPermissions } = {}) {
-    if (!isValidSlug(fromDir) || !isValidSlug(toDir)) {
+    if (!isCanonicalJournalPath(fromDir) || !isCanonicalJournalPath(toDir)) {
       return { status: 400, payload: { error: "bad folder", message: "目录路径不合法" } };
     }
     assertNotQuarantined({ dirs: [fromDir, toDir] });
@@ -1292,6 +1467,11 @@ export async function createVaultStore({
             });
           }
 
+          const directoryOwnership = [];
+          for (const sourceDir of sourceSubDirs) {
+            directoryOwnership.push(await recordRenameDirectory(sourceDir, "sourceDir"));
+          }
+          let directoryOwnershipComplete = false;
           let currentStatus = "started";
           async function persistJournal(status, extra = {}) {
             currentStatus = status;
@@ -1309,6 +1489,9 @@ export async function createVaultStore({
                   updatedAt: nowFn(),
                   createdTargetDirs,
                   sourceSubDirs,
+                  directoryOwnership,
+                  directoryOwnershipComplete,
+                  legacyMarkerCleanupPending: false,
                   entries: preparedEntries.map((e) => ({
                     from: e.from,
                     to: e.to,
@@ -1336,7 +1519,7 @@ export async function createVaultStore({
             await persistJournal("started");
             await invokeHook("folderRenameAfterJournalStarted", { txId, fromDir, toDir, journalPath });
 
-            // 阶段 2：创建目标目录、同步父目录并立即持久化 in_progress
+            // 阶段 2：外部所有权记录完整 durable 落盘后才允许修改文档
             const syncedCreatedParents = new Set();
             for (const dirToEnsure of createdTargetDirs) {
               const fullDir = folderPathOf(dirToEnsure);
@@ -1346,8 +1529,15 @@ export async function createVaultStore({
                 await syncDir(parentDir);
                 syncedCreatedParents.add(parentDir);
               }
+              directoryOwnership.push(await recordRenameDirectory(dirToEnsure, "createdTargetDir"));
             }
-            await writeRenameOwnerMarkers(txId, [...createdTargetDirs, ...sourceSubDirs]);
+            directoryOwnershipComplete = true;
+            await invokeHook("folderRenameAfterDirIdentityBeforePersist", {
+              txId,
+              fromDir,
+              toDir,
+              directoryOwnership,
+            });
             await persistJournal("in_progress");
             await invokeHook("folderRenameAfterMkdir", { txId, fromDir, toDir, createdTargetDirs });
 
@@ -1415,24 +1605,13 @@ export async function createVaultStore({
               clearTombstone(entry.to);
             }
 
-            const syncedSrcParents = new Set();
-            for (const srcDir of sourceSubDirs) {
-              const fullSrc = folderPathOf(srcDir);
-              let removed = false;
-              try {
-                removed = await removeOwnedRenameDir(srcDir, txId);
-              } catch (rmErr) {
-                if (rmErr?.code !== "ENOENT" && rmErr?.code !== "ENOTEMPTY") {
-                  throw rmErr;
-                }
-              }
-              if (removed) {
-                const parentDir = path.dirname(fullSrc);
-                if (!syncedSrcParents.has(parentDir)) {
-                  await syncDir(parentDir);
-                  syncedSrcParents.add(parentDir);
-                }
-              }
+            for (let i = 0; i < sourceSubDirs.length; i++) {
+              const record = renameDirectoryRecord(
+                { directoryOwnership },
+                sourceSubDirs[i],
+                "sourceDir",
+              );
+              await removeOwnedRenameDir(record, txId, { index: i });
             }
             await invokeHook("folderRenameAfterDirCleanupBeforeJournalUnlink", {
               txId,
@@ -1461,6 +1640,14 @@ export async function createVaultStore({
           } catch (err) {
             // 若已到达 committed 状态后清理阶段出错，绝不回滚已提交事务
             if (currentStatus === "committed") {
+              markQuarantined({
+                journalPath,
+                reason: `post-commit cleanup failed (${err?.code || "ERR"}): ${err?.message || err}`,
+                txId,
+                fromDir,
+                toDir,
+                slugs: [...slugs, ...targetSlugs],
+              });
               console.error(
                 `[folder rename] post-commit cleanup error for tx=${txId}; committed state preserved in ${journalPath}:`,
                 err,
@@ -1470,6 +1657,48 @@ export async function createVaultStore({
 
             // 未提交事务运行时回滚：严格按安全读取 + SHA-256 校验 + 目录持久化顺序回滚，禁止静默吞错
             const rollbackErrors = [];
+            const foreignTargetSlugs = [];
+            const throwRuntimeRollbackFailure = async (originalError) => {
+              await persistJournal("rollback_failed", {
+                originalError: String(originalError?.message || originalError),
+                rollbackErrors,
+              }).catch((jErr) => {
+                console.error("[folder rename] failed to persist rollback_failed journal:", jErr);
+              });
+              markQuarantined({
+                journalPath,
+                reason: `runtime rollback failed: ${rollbackErrors.map((e) => e.step).join(",")}`,
+                txId,
+                fromDir,
+                toDir,
+                slugs: [...slugs, ...targetSlugs],
+              });
+              console.error(
+                `[folder rename rollback FAILED] from=${fromDir} to=${toDir} journal=${journalPath}`,
+                rollbackErrors,
+              );
+              const combined = new Error(
+                `Folder rename failed (${originalError?.message || originalError}) and rollback had ${rollbackErrors.length} error(s); recovery journal kept at ${journalPath}`,
+              );
+              combined.cause = originalError;
+              combined.rollbackFailed = true;
+              combined.rollbackErrors = rollbackErrors;
+              combined.journalPath = journalPath;
+              throw combined;
+            };
+
+            try {
+              await verifyJournalDirectoryOwnership(
+                { createdTargetDirs, directoryOwnership, directoryOwnershipComplete },
+                "rollback",
+              );
+            } catch (ownershipErr) {
+              rollbackErrors.push({
+                step: "verify_dir_ownership",
+                error: String(ownershipErr?.message || ownershipErr),
+              });
+              await throwRuntimeRollbackFailure(err);
+            }
 
             for (let i = preparedEntries.length - 1; i >= 0; i--) {
               const entry = preparedEntries[i];
@@ -1503,6 +1732,8 @@ export async function createVaultStore({
                   await fsOps.unlink(docPathOf(entry.to));
                   await syncDir(path.dirname(docPathOf(entry.to)));
                   entry.targetWritten = false;
+                } else if (targetRead.exists) {
+                  foreignTargetSlugs.push(entry.to);
                 }
               } catch (rbErr) {
                 if (rbErr?.code !== "ENOENT") {
@@ -1531,55 +1762,26 @@ export async function createVaultStore({
               });
             }
 
-            // 按路径深度逆序仅清理本次新建的空目录并同步父目录，绝不误删目标路径原有文件
-            const sortedCreated = [...createdTargetDirs].sort((a, b) => b.length - a.length);
-            const syncedCleanupParents = new Set();
-            for (const d of sortedCreated) {
+            // source 永不删除；target 仅删除有外部身份记录且不保护 foreign-file 的空目录
+            const sortedCreated = directoryOwnership
+              .filter((record) => record.role === "createdTargetDir")
+              .sort((a, b) => b.path.length - a.path.length);
+            for (let i = 0; i < sortedCreated.length; i++) {
+              const record = sortedCreated[i];
+              if (foreignTargetSlugs.some((slug) => slug.startsWith(`${record.path}/`))) continue;
               try {
-                await removeOwnedRenameDir(d, txId);
-                const parentDir = path.dirname(folderPathOf(d));
-                if (!syncedCleanupParents.has(parentDir)) {
-                  await syncDir(parentDir);
-                  syncedCleanupParents.add(parentDir);
-                }
+                await removeOwnedRenameDir(record, txId, { index: i });
               } catch (rmErr) {
-                if (rmErr?.code !== "ENOENT" && rmErr?.code !== "ENOTEMPTY") {
-                  rollbackErrors.push({
-                    step: "remove_created_dir",
-                    dir: d,
-                    error: String(rmErr?.message || rmErr),
-                  });
-                }
+                rollbackErrors.push({
+                  step: "remove_created_dir",
+                  dir: record.path,
+                  error: String(rmErr?.message || rmErr),
+                });
               }
             }
 
             if (rollbackErrors.length > 0) {
-              await persistJournal("rollback_failed", {
-                originalError: String(err?.message || err),
-                rollbackErrors,
-              }).catch((jErr) => {
-                console.error("[folder rename] failed to persist rollback_failed journal:", jErr);
-              });
-              markQuarantined({
-                journalPath,
-                reason: `runtime rollback failed: ${rollbackErrors.map((e) => e.step).join(",")}`,
-                txId,
-                fromDir,
-                toDir,
-                slugs: [...slugs, ...targetSlugs],
-              });
-              console.error(
-                `[folder rename rollback FAILED] from=${fromDir} to=${toDir} journal=${journalPath}`,
-                rollbackErrors,
-              );
-              const combined = new Error(
-                `Folder rename failed (${err?.message || err}) and rollback had ${rollbackErrors.length} error(s); recovery journal kept at ${journalPath}`,
-              );
-              combined.cause = err;
-              combined.rollbackFailed = true;
-              combined.rollbackErrors = rollbackErrors;
-              combined.journalPath = journalPath;
-              throw combined;
+              await throwRuntimeRollbackFailure(err);
             }
 
             // 仅在全部回滚与目录同步均成功后，才删除临时 journal
@@ -1611,40 +1813,54 @@ export async function createVaultStore({
     if (!data || typeof data !== "object" || Array.isArray(data)) {
       return "journal root is not a plain object";
     }
-    if (data.schemaVersion !== JOURNAL_SCHEMA_VERSION) {
+    const isLegacy = data.schemaVersion === LEGACY_JOURNAL_SCHEMA_VERSION;
+    if (!isLegacy && data.schemaVersion !== JOURNAL_SCHEMA_VERSION) {
       return `unsupported schemaVersion=${String(data.schemaVersion)}`;
     }
-    if (typeof data.txId !== "string" || !/^[a-zA-Z0-9_-]{8,64}$/.test(data.txId.trim())) {
+    if (
+      typeof data.txId !== "string" ||
+      data.txId !== data.txId.trim() ||
+      !/^[a-zA-Z0-9_-]{8,64}$/.test(data.txId)
+    ) {
       return "invalid txId";
     }
     if (data.type !== "folder_rename") return `unsupported journal type=${String(data.type)}`;
     if (!VALID_JOURNAL_STATUSES.has(data.status)) return `invalid status=${String(data.status)}`;
-    if (!isValidSlug(data.fromDir) || !isValidSlug(data.toDir)) return "invalid fromDir/toDir";
+    if (!isCanonicalJournalPath(data.fromDir) || !isCanonicalJournalPath(data.toDir)) {
+      return "invalid fromDir/toDir";
+    }
     if (data.fromDir === data.toDir || data.toDir.startsWith(`${data.fromDir}/`)) {
       return "invalid directory move relation";
     }
     if (!Array.isArray(data.entries) || data.entries.length === 0) return "missing or empty entries";
 
-    const allowedTargetAncestors = new Set(ancestorsAndSelf(data.toDir));
+    const sourceSubDirs = data.sourceSubDirs === undefined && isLegacy ? [data.fromDir] : data.sourceSubDirs;
+    if (!Array.isArray(data.createdTargetDirs) || !Array.isArray(sourceSubDirs)) {
+      return "invalid directory sets";
+    }
     if (
-      !Array.isArray(data.createdTargetDirs) ||
-      !data.createdTargetDirs.every(
-        (d) =>
-          isValidSlug(d) &&
-          (allowedTargetAncestors.has(d) || d.startsWith(`${data.toDir}/`)),
+      !data.createdTargetDirs.every(isCanonicalJournalPath) ||
+      !sourceSubDirs.every(
+        (dir) =>
+          isCanonicalJournalPath(dir) &&
+          (dir === data.fromDir || dir.startsWith(`${data.fromDir}/`)),
       )
     ) {
-      return "invalid createdTargetDirs";
+      return "invalid createdTargetDirs/sourceSubDirs path";
     }
-    if (
-      data.sourceSubDirs !== undefined &&
-      (!Array.isArray(data.sourceSubDirs) ||
-        !data.sourceSubDirs.every(
-          (d) => isValidSlug(d) && (d === data.fromDir || d.startsWith(`${data.fromDir}/`)),
-        ))
-    ) {
-      return "invalid sourceSubDirs";
+
+    const pathKey = (dir) => {
+      const resolved = path.resolve(vaultDir, dir);
+      return platform === "win32" ? resolved.normalize("NFKC").toLowerCase() : resolved;
+    };
+    const seenDirPaths = new Set();
+    for (const dir of [...data.createdTargetDirs, ...sourceSubDirs]) {
+      const key = pathKey(dir);
+      if (seenDirPaths.has(key)) return `duplicate directory path: ${dir}`;
+      seenDirPaths.add(key);
     }
+    if (!sourceSubDirs.includes(data.fromDir)) return "sourceSubDirs must contain fromDir";
+
     if (!data.metaBackup || typeof data.metaBackup !== "object" || Array.isArray(data.metaBackup)) {
       return "missing metaBackup";
     }
@@ -1657,7 +1873,9 @@ export async function createVaultStore({
     for (let i = 0; i < data.entries.length; i++) {
       const e = data.entries[i];
       if (!e || typeof e !== "object" || Array.isArray(e)) return `entry[${i}] is not an object`;
-      if (!isValidSlug(e.from) || !isValidSlug(e.to)) return `entry[${i}] has invalid from/to slug`;
+      if (!isCanonicalJournalPath(e.from) || !isCanonicalJournalPath(e.to)) {
+        return `entry[${i}] has invalid from/to slug`;
+      }
       if (!e.from.startsWith(`${data.fromDir}/`)) {
         return `entry[${i}].from outside fromDir`;
       }
@@ -1688,12 +1906,95 @@ export async function createVaultStore({
       }
     }
 
+    const allowedCreatedTargets = new Set(ancestorsAndSelf(data.toDir));
+    for (const sourceDir of sourceSubDirs) {
+      if (sourceDir !== data.fromDir) {
+        allowedCreatedTargets.add(`${data.toDir}${sourceDir.slice(data.fromDir.length)}`);
+      }
+    }
+    for (const toSlug of seenTo) {
+      for (const ancestor of ancestorsOfSlug(toSlug)) {
+        if (ancestor === data.toDir || ancestor.startsWith(`${data.toDir}/`)) {
+          allowedCreatedTargets.add(ancestor);
+        }
+      }
+    }
+    for (const dir of data.createdTargetDirs) {
+      if (!allowedCreatedTargets.has(dir)) return `createdTargetDirs outside transaction structure: ${dir}`;
+    }
+
+    if (!isLegacy) {
+      if (
+        !Array.isArray(data.directoryOwnership) ||
+        typeof data.directoryOwnershipComplete !== "boolean" ||
+        typeof data.legacyMarkerCleanupPending !== "boolean"
+      ) {
+        return "missing or invalid directoryOwnership metadata";
+      }
+      if (
+        !data.directoryOwnershipComplete &&
+        data.status !== "started" &&
+        data.status !== "rollback_failed"
+      ) {
+        return "incomplete directoryOwnership after transaction start";
+      }
+      const recordsByRole = { createdTargetDir: new Set(), sourceDir: new Set() };
+      const recordPathKeys = new Set();
+      for (let i = 0; i < data.directoryOwnership.length; i++) {
+        const record = data.directoryOwnership[i];
+        if (!record || typeof record !== "object" || Array.isArray(record)) {
+          return `directoryOwnership[${i}] is not an object`;
+        }
+        if (!isCanonicalJournalPath(record.path) || !(record.role in recordsByRole)) {
+          return `directoryOwnership[${i}] has invalid path or role`;
+        }
+        const expectedSet = record.role === "createdTargetDir" ? data.createdTargetDirs : sourceSubDirs;
+        if (!expectedSet.includes(record.path)) {
+          return `directoryOwnership[${i}] path/role is outside its directory set`;
+        }
+        if (recordsByRole[record.role].has(record.path) || recordPathKeys.has(pathKey(record.path))) {
+          return `directoryOwnership[${i}] has a duplicate path`;
+        }
+        recordsByRole[record.role].add(record.path);
+        recordPathKeys.add(pathKey(record.path));
+        if (record.state === "present") {
+          if (
+            typeof record.dev !== "string" ||
+            typeof record.ino !== "string" ||
+            !/^(0|[1-9][0-9]*)$/.test(record.dev) ||
+            !/^(0|[1-9][0-9]*)$/.test(record.ino)
+          ) {
+            return `directoryOwnership[${i}] has invalid dev/ino`;
+          }
+        } else if (record.state === "missing") {
+          if (record.dev !== null || record.ino !== null) {
+            return `directoryOwnership[${i}] missing-state identity must be null`;
+          }
+        } else {
+          return `directoryOwnership[${i}] has invalid state`;
+        }
+      }
+      if (
+        recordsByRole.sourceDir.size !== sourceSubDirs.length ||
+        sourceSubDirs.some((dir) => !recordsByRole.sourceDir.has(dir))
+      ) {
+        return "directoryOwnership does not exactly cover sourceSubDirs";
+      }
+      if (
+        data.directoryOwnershipComplete &&
+        (recordsByRole.createdTargetDir.size !== data.createdTargetDirs.length ||
+          data.createdTargetDirs.some((dir) => !recordsByRole.createdTargetDir.has(dir)))
+      ) {
+        return "directoryOwnership does not exactly cover createdTargetDirs";
+      }
+    }
+
     // metaBackup/metaTarget 只能覆盖本事务 entries 的 from/to 完整集合。
     // Journal 未经认证，不能让它借由额外键修改事务外文章。
     const allowedMetaKeys = new Set([...seenFrom, ...seenTo]);
     for (const [name, table] of [["metaBackup", data.metaBackup], ["metaTarget", data.metaTarget]]) {
       const keys = Object.keys(table);
-      if (keys.some((key) => META_FORBIDDEN_KEYS.has(key) || !isValidSlug(key))) {
+      if (keys.some((key) => META_FORBIDDEN_KEYS.has(key) || !isCanonicalJournalPath(key))) {
         return `${name} contains an invalid or dangerous key`;
       }
       if (keys.length !== allowedMetaKeys.size || keys.some((key) => !allowedMetaKeys.has(key))) {
@@ -1829,10 +2130,24 @@ export async function createVaultStore({
         continue;
       }
 
-      const sourceSubDirs =
+      let sourceSubDirs =
         Array.isArray(journal.sourceSubDirs) && journal.sourceSubDirs.length > 0
           ? [...journal.sourceSubDirs].sort((a, b) => b.length - a.length)
           : [journal.fromDir];
+
+      try {
+        await assertRenameTransactionPathsSafe(journal, sourceSubDirs);
+      } catch (pathErr) {
+        markQuarantined({
+          journalPath,
+          reason: `unsafe transaction directory path (${pathErr?.code || "ERR"}): ${pathErr?.message || pathErr}`,
+          txId: journal.txId,
+          fromDir: journal.fromDir,
+          toDir: journal.toDir,
+          slugs: allAffectedSlugs,
+        });
+        continue;
+      }
 
       // 阶段 1：严格全量探查磁盘真实状态（仅 ENOENT 视为不存在；EIO/EACCES 立即停止并隔离保留现场）
       const entryStates = [];
@@ -1917,6 +2232,24 @@ export async function createVaultStore({
         direction = "rollback";
       }
 
+      try {
+        if (journal.schemaVersion === LEGACY_JOURNAL_SCHEMA_VERSION) {
+          journal = await migrateLegacyRenameJournal(journal, journalPath, sourceSubDirs, direction);
+          sourceSubDirs = [...journal.sourceSubDirs].sort((a, b) => b.length - a.length);
+        }
+        await verifyJournalDirectoryOwnership(journal, direction);
+      } catch (ownershipErr) {
+        markQuarantined({
+          journalPath,
+          reason: `directory ownership verification failed (${ownershipErr?.code || "ERR"}): ${ownershipErr?.message || ownershipErr}`,
+          txId: journal.txId,
+          fromDir: journal.fromDir,
+          toDir: journal.toDir,
+          slugs: allAffectedSlugs,
+        });
+        continue;
+      }
+
       if (direction === "commit_cleanup") {
         try {
           if (journal.status !== "committed") {
@@ -1924,7 +2257,9 @@ export async function createVaultStore({
             await writeAtomicBound(journalPath, JSON.stringify(committedObj, null, 2), {
               durable: true,
             });
+            journal = committedObj;
           }
+          await cleanupLegacyRenameOwnerMarkers(journal);
 
           // 幂等对齐 meta.json（仅更新本事务涉及的键，绝不触碰无关元数据）
           await withMetaLock(async () => {
@@ -1957,24 +2292,10 @@ export async function createVaultStore({
             clearTombstone(st.entry.to);
           }
 
-          // 仅 rmdir 空源目录并同步父目录，绝不误删不相关文件
-          const syncedSrcParents = new Set();
-          for (const srcDir of sourceSubDirs) {
-            let removed = false;
-            try {
-              removed = await removeOwnedRenameDir(srcDir, journal.txId);
-            } catch (rmErr) {
-              if (rmErr?.code !== "ENOENT" && rmErr?.code !== "ENOTEMPTY") {
-                throw rmErr;
-              }
-            }
-            if (removed) {
-              const parentDir = path.dirname(folderPathOf(srcDir));
-              if (!syncedSrcParents.has(parentDir)) {
-                await syncDir(parentDir);
-                syncedSrcParents.add(parentDir);
-              }
-            }
+          // 外部证据随 journal 保留；仅删除身份一致的空源目录
+          for (let i = 0; i < sourceSubDirs.length; i++) {
+            const record = renameDirectoryRecord(journal, sourceSubDirs[i], "sourceDir");
+            await removeOwnedRenameDir(record, journal.txId, { index: i });
           }
 
           await invokeHook("recoveryCommitBeforeJournalUnlink", {
@@ -2035,6 +2356,8 @@ export async function createVaultStore({
       }
 
       try {
+        await cleanupLegacyRenameOwnerMarkers(journal);
+
         // 1. 逆序恢复缺失的源文档（来自 SHA-256 验证通过的持久化 .history 快照，带文件与目录 fsync）
         for (let i = entryStates.length - 1; i >= 0; i--) {
           const st = entryStates[i];
@@ -2089,25 +2412,17 @@ export async function createVaultStore({
           toDir: journal.toDir,
         });
 
-        // 4. 按深度逆序仅 rmdir 本事务新建的空目录并同步父目录
-        const sortedCreated = [...journal.createdTargetDirs].sort((a, b) => b.length - a.length);
-        const syncedCleanupParents = new Set();
-        for (const d of sortedCreated) {
-          let removed = false;
-          try {
-            removed = await removeOwnedRenameDir(d, journal.txId);
-          } catch (rmErr) {
-            if (rmErr?.code !== "ENOENT" && rmErr?.code !== "ENOTEMPTY") {
-              throw rmErr;
-            }
-          }
-          if (removed) {
-            const parentDir = path.dirname(folderPathOf(d));
-            if (!syncedCleanupParents.has(parentDir)) {
-              await syncDir(parentDir);
-              syncedCleanupParents.add(parentDir);
-            }
-          }
+        // 4. source 永不删除；已知 foreign target 文件所在目录保留，其他目录必须为空且身份一致
+        const foreignTargetSlugs = entryStates
+          .filter((st) => st.dstExists && !st.dstMatches)
+          .map((st) => st.entry.to);
+        const sortedCreated = journal.directoryOwnership
+          .filter((record) => record.role === "createdTargetDir")
+          .sort((a, b) => b.path.length - a.path.length);
+        for (let i = 0; i < sortedCreated.length; i++) {
+          const record = sortedCreated[i];
+          if (foreignTargetSlugs.some((slug) => slug.startsWith(`${record.path}/`))) continue;
+          await removeOwnedRenameDir(record, journal.txId, { index: i });
         }
         await invokeHook("recoveryRollbackAfterDirCleanup", {
           txId: journal.txId,
