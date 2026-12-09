@@ -24,7 +24,7 @@ async function createTempEnv() {
   };
 }
 
-test("P2-2: Demo protection is strictly admin-only; guests cannot self-lock drafts; protected notes block all mutations", async () => {
+test("P2-2: Demo enables protection without admin key like Prod; unlocking still requires admin key; protected notes block all mutations", async () => {
   const env = await createTempEnv();
   const extraAdminTokenFile = path.join(env.tmp, "prod-admin-token");
   const prodAdminToken = "prod-master-secret-token-for-demo-admin";
@@ -54,48 +54,16 @@ test("P2-2: Demo protection is strictly admin-only; guests cannot self-lock draf
     const created = await createRes.json();
     const guestCookie = extractCookieHeader(createRes);
 
-    // 2. 普通访客尝试直接调用 API 给自己的文章开启只读保护 -> 必须被 403 拒绝（不能自锁！）
-    const guestSelfLock = await fetch(`${base}/api/notes/protect`, {
+    // 2. Demo 模式下无需管理密钥即可直接开启只读保护（与 Prod 行为一致）
+    const guestLock = await fetch(`${base}/api/notes/protect`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: guestCookie },
       body: JSON.stringify({ slug: "box/guest-draft", protected: true }),
     });
-    assert.equal(guestSelfLock.status, 403, "Demo guest must not be able to enable protection");
-    const selfLockBody = await guestSelfLock.json();
-    assert.equal(selfLockBody.error, "admin_required");
+    assert.equal(guestLock.status, 200, "Demo should allow enabling protection without admin key");
+    assert.equal((await guestLock.json()).protected, true);
 
-    // 提供错误 token 也必须 403
-    const guestBadToken = await fetch(`${base}/api/notes/protect`, {
-      method: "POST",
-      headers: { "content-type": "application/json", cookie: guestCookie },
-      body: JSON.stringify({ slug: "box/guest-draft", protected: true, token: "wrong-token" }),
-    });
-    assert.equal(guestBadToken.status, 403);
-
-    // 草稿未被锁死，访客仍可正常编辑
-    const stillEditable = await fetch(`${base}/api/notes/box/guest-draft`, {
-      method: "PUT",
-      headers: { "content-type": "application/json", cookie: guestCookie },
-      body: JSON.stringify({
-        title: "访客草稿",
-        md: "访客继续编辑成功",
-        expectedRevision: created.revision,
-        expectedDocId: created.docId,
-      }),
-    });
-    assert.equal(stillEditable.status, 200);
-    const edited = await stillEditable.json();
-
-    // 3. 管理员可通过管理 Token（或 Bearer 头）开启只读保护
-    const adminLock = await fetch(`${base}/api/notes/protect`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ slug: "box/guest-draft", protected: true, token: prodAdminToken }),
-    });
-    assert.equal(adminLock.status, 200);
-    assert.equal((await adminLock.json()).protected, true);
-
-    // 4. 开启只读保护后，编辑/置顶/移动/删除/发布/取消发布/目录变更全部被 403 拒绝
+    // 3. 开启只读保护后，编辑/置顶/移动/删除/发布/取消发布/目录变更全部被 403 拒绝
     const editProtected = await fetch(`${base}/api/notes/box/guest-draft`, {
       method: "PUT",
       headers: {
@@ -105,8 +73,8 @@ test("P2-2: Demo protection is strictly admin-only; guests cannot self-lock draf
       body: JSON.stringify({
         title: "尝试改写受保护文章",
         md: "forbidden",
-        expectedRevision: edited.revision,
-        expectedDocId: edited.docId,
+        expectedRevision: created.revision,
+        expectedDocId: created.docId,
       }),
     });
     assert.equal(editProtected.status, 403);
@@ -158,7 +126,14 @@ test("P2-2: Demo protection is strictly admin-only; guests cannot self-lock draf
     });
     assert.equal(deleteFolderProtected.status, 403);
 
-    // 5. 普通访客不能解除只读保护
+    // 4. 未提供管理密钥或提供错误密钥时，不能解除只读保护
+    const guestUnlockNoToken = await fetch(`${base}/api/notes/protect`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: guestCookie },
+      body: JSON.stringify({ slug: "box/guest-draft", protected: false }),
+    });
+    assert.equal(guestUnlockNoToken.status, 403);
+
     const guestUnlock = await fetch(`${base}/api/notes/protect`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: guestCookie },
@@ -166,11 +141,11 @@ test("P2-2: Demo protection is strictly admin-only; guests cannot self-lock draf
     });
     assert.equal(guestUnlock.status, 403);
 
-    // 6. 管理员解除保护后：普通访客与管理员都可继续共享编辑
+    // 5. 提供有效管理密钥（body.token）解除保护后：普通访客与管理员都可继续共享编辑
     const adminUnlock = await fetch(`${base}/api/notes/protect`, {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${prodAdminToken}` },
-      body: JSON.stringify({ slug: "box/guest-draft", protected: false }),
+      headers: { "content-type": "application/json", cookie: guestCookie },
+      body: JSON.stringify({ slug: "box/guest-draft", protected: false, token: prodAdminToken }),
     });
     assert.equal(adminUnlock.status, 200);
     assert.equal((await adminUnlock.json()).protected, false);
@@ -179,10 +154,10 @@ test("P2-2: Demo protection is strictly admin-only; guests cannot self-lock draf
       method: "PUT",
       headers: { "content-type": "application/json", cookie: guestCookie },
       body: JSON.stringify({
-        title: "访客试图篡改",
-        md: "should fail",
-        expectedRevision: edited.revision,
-        expectedDocId: edited.docId,
+        title: "访客继续编辑",
+        md: "unlocked and editable",
+        expectedRevision: created.revision,
+        expectedDocId: created.docId,
       }),
     });
     assert.equal(guestAfterUnlock.status, 200, "unlocked demo note remains shared-editable");
@@ -205,7 +180,7 @@ test("P2-2: Demo protection is strictly admin-only; guests cannot self-lock draf
   }
 });
 
-test("P2-2: Prod mode preserves admin protection flow and Demo right drawer accepts admin Token", async () => {
+test("P2-2: Prod and Demo share identical protection UI flow (no-token enable, token-gated unlock)", async () => {
   const env = await createTempEnv();
   const server = await startBlogServer({
     rootDir: env.rootDir,
@@ -272,11 +247,14 @@ test("P2-2: Prod mode preserves admin protection flow and Demo right drawer acce
     });
     assert.equal(editAfter.status, 200);
 
-    // 前端 UI 校验：右侧文档栏允许 Demo 管理员输入 Token 开启只读保护，侧栏菜单仍避免无 Token 误操作
+    // 前端 UI 校验：Demo 与 Prod 使用一致的免密钥「开启只读保护」入口，解除仍统一要求输入管理密钥
     const sidebarSrc = await readFile(path.join(REPO_ROOT, "web", "features", "sidebar", "Sidebar.tsx"), "utf8");
     const rightDrawerSrc = await readFile(path.join(REPO_ROOT, "web", "features", "inspector", "RightDrawer.tsx"), "utf8");
-    assert.match(sidebarSrc, /!IS_DEMO[\s\S]{0,120}开启只读保护/, "Sidebar must keep protection menu behind !IS_DEMO");
-    assert.match(rightDrawerSrc, /data-enable-protect-token="1"/, "RightDrawer must expose a Demo admin token input");
+    assert.doesNotMatch(sidebarSrc, /!IS_DEMO[\s\S]{0,120}开启只读保护/, "Sidebar must not gate enable protection menu behind !IS_DEMO");
+    assert.match(sidebarSrc, /label:\s*"开启只读保护"/, "Sidebar must expose enable protection menu item");
+    assert.doesNotMatch(rightDrawerSrc, /data-enable-protect-token="1"/, "RightDrawer must not require an admin token input to enable protection");
+    assert.doesNotMatch(rightDrawerSrc, /\bIS_DEMO\b/, "RightDrawer protection UI must not branch on IS_DEMO");
+    assert.match(rightDrawerSrc, /data-enable-protect="1"/, "RightDrawer must expose enable protection button");
     assert.match(rightDrawerSrc, /currentNote\?\.protected && activeSlug && onUnlockProtection/, "RightDrawer must unlock only the current protected note");
   } finally {
     await new Promise((resolve) => server.close(resolve));

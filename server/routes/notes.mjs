@@ -353,10 +353,9 @@ export async function handleNoteRoutes(ctx) {
   }
 
   // 开启/解除只读保护 POST /api/notes/protect
-  // 权限模型：
-  // - Demo 模式：只读保护属于管理员管理功能，开启与解除均必须通过管理员权限（Bearer Admin Token 或 body.token），
-  //   禁止普通访客自锁草稿或绕过 UI 变更保护状态；
-  // - 正式自托管模式：已登录管理员可直接开启保护，解除保护仍需核对管理 Token 防误操作。
+  // 权限模型（Demo 与正式版保持一致）：
+  // - 开启只读保护：正式版已登录管理员与 Demo 模式均可直接开启，无需额外输入管理密钥；
+  // - 解除只读保护：正式版与 Demo 模式均需核对管理密钥（body.token；Demo 兼容管理员 Bearer 头）防误操作。
   if (req.method === "POST" && seg[0] === "notes" && seg[1] === "protect" && seg.length === 2) {
     if (!ensureFreshClient() || !enforceDemoRate()) return true;
 
@@ -378,15 +377,6 @@ export async function handleNoteRoutes(ctx) {
       const tokenValid = await auth.verifyAdminToken(body.token);
 
       if (wantProtected) {
-        if (auth.noAuth && !isAdminHeader && !tokenValid) {
-          return {
-            status: 403,
-            payload: {
-              error: "admin_required",
-              message: "Demo 环境下仅管理员可开启只读保护，请提供有效管理密钥",
-            },
-          };
-        }
         if (!auth.noAuth && !isAdminHeader && !tokenValid) {
           return {
             status: 403,
@@ -406,7 +396,7 @@ export async function handleNoteRoutes(ctx) {
         return { status: 200, payload: { ok: true, slug, protected: true } };
       }
 
-      // 解除只读保护：正式版要求输入管理 Token 防误触，Demo 版允许 Bearer 管理员或管理 Token
+      // 解除只读保护：正式版与 Demo 均要求输入管理 Token 防误触（Demo 兼容管理员 Bearer 头）
       if (!tokenValid && !(auth.noAuth && isAdminHeader)) {
         return {
           status: 403,
@@ -415,7 +405,6 @@ export async function handleNoteRoutes(ctx) {
       }
       await auth.setProtected(slug, false);
       if (auth.noAuth) {
-        // Demo 解除保护后归属为管理员所有，避免任意匿名访客立即篡改
         await vault.setMetaEntry(slug, { owner: auth.ADMIN_OWNER });
       } else if (vault.getMetaEntry(slug)?.owner) {
         await vault.setMetaEntry(slug, { owner: "" });

@@ -684,15 +684,35 @@ function Workspace({
       }
       const from = dialog.range?.from ?? ed.state.selection.from;
       const to = dialog.range?.to ?? ed.state.selection.to;
-      const safeFrom = Math.max(0, Math.min(from, ed.state.doc.content.size));
-      const safeTo = Math.max(safeFrom, Math.min(to, ed.state.doc.content.size));
-      const probePos = safeFrom < safeTo ? Math.min(safeFrom + 1, ed.state.doc.content.size) : safeFrom;
-      const keptMarks = ed.state.doc
-        .resolve(probePos)
-        .marks()
-        .filter((m) => m.type !== linkMark);
-      const nextNode = ed.schema.text(text, [...keptMarks, linkMark.create({ href })]);
-      const tr = ed.state.tr.replaceWith(safeFrom, safeTo, nextNode);
+      const doc = ed.state.doc;
+      let safeFrom = Math.max(0, Math.min(from, doc.content.size));
+      let safeTo = Math.max(safeFrom, Math.min(to, doc.content.size));
+
+      // A selection ending exactly before a following block resolves at the document
+      // level. Replacing that range with a text node can downgrade the following H2.
+      const $from = doc.resolve(safeFrom);
+      const $to = doc.resolve(safeTo);
+      if ($to.parent.type.name === "doc" && $to.nodeBefore?.isTextblock && safeTo > safeFrom) {
+        safeTo -= 1;
+      }
+      if ($from.parent.type.name === "doc" && $from.nodeAfter?.isTextblock && safeTo > safeFrom) {
+        safeFrom += 1;
+      }
+
+      const currentText = doc.textBetween(safeFrom, safeTo, "");
+      const tr = ed.state.tr;
+      if (text === currentText) {
+        // Adding a mark does not rebuild the block boundary, unlike replaceWith.
+        tr.addMark(safeFrom, safeTo, linkMark.create({ href }));
+      } else {
+        const probePos = safeFrom < safeTo ? Math.min(safeFrom + 1, doc.content.size) : safeFrom;
+        const keptMarks = doc
+          .resolve(probePos)
+          .marks()
+          .filter((m) => m.type !== linkMark);
+        const nextNode = ed.schema.text(text, [...keptMarks, linkMark.create({ href })]);
+        tr.replaceWith(safeFrom, safeTo, nextNode);
+      }
       ed.view.dispatch(tr);
       setLinkDialog(null);
       ed.commands.focus();

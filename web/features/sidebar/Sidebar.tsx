@@ -1366,16 +1366,14 @@ export default function Sidebar({
               onClick: () => onOpenSettings("actions"),
             },
           ]
-        : !IS_DEMO
-          ? [
-              {
-                label: "开启只读保护",
-                icon: <Lock className={MENU_ICON_CLS} />,
-                disabled: readOnly,
-                onClick: () => void onEnableProtection(note.slug),
-              },
-            ]
-          : []),
+        : [
+            {
+              label: "开启只读保护",
+              icon: <Lock className={MENU_ICON_CLS} />,
+              disabled: readOnly,
+              onClick: () => void onEnableProtection(note.slug),
+            },
+          ]),
       {
         label: "复制路径",
         icon: <Link2 className={MENU_ICON_CLS} />,

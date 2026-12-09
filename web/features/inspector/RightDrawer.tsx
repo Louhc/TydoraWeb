@@ -21,7 +21,7 @@ import {
   Unlock,
   X,
 } from "lucide-react";
-import { IS_DEMO, type NoteSummary } from "../../api/notesApi";
+import type { NoteSummary } from "../../api/notesApi";
 import { SIDE_MIN_W, type PullState } from "../../state/useSidebarLayout";
 import { TagIndexService } from "@/tags/TagIndexService";
 import {
@@ -126,6 +126,11 @@ export default function RightDrawer({
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [unlockBusy, setUnlockBusy] = useState(false);
 
+  // 切换文档或保护状态变化时清空上一次的密钥错误提示
+  useEffect(() => {
+    setUnlockError(null);
+  }, [activeSlug, currentNote?.protected]);
+
   // 打开「文档」或「搜索」面板时按需补齐标签索引
   useEffect(() => {
     if (open && (tab === "meta" || tab === "search")) {
@@ -176,13 +181,11 @@ export default function RightDrawer({
     if (!activeSlug || !onEnableProtection || unlockBusy) return;
     setUnlockBusy(true);
     setUnlockError(null);
-    const res = await onEnableProtection(activeSlug, IS_DEMO ? unlockToken : undefined);
+    const res = await onEnableProtection(activeSlug);
     setUnlockBusy(false);
     if (res.ok) {
       setUnlockToken("");
       setUnlockError(null);
-    } else {
-      setUnlockError(res.error || "管理密钥不正确，无法开启只读保护");
     }
   };
 
@@ -367,36 +370,15 @@ export default function RightDrawer({
                       <>
                         <span className="text-[11px] text-[var(--text-primary)]">否</span>
                         {hasActiveNote && onEnableProtection && (
-                          <>
-                            {IS_DEMO && (
-                              <input
-                                data-enable-protect-token="1"
-                                type={showUnlockToken ? "text" : "password"}
-                                value={unlockToken}
-                                onChange={(e) => {
-                                  setUnlockToken(e.target.value);
-                                  if (unlockError) setUnlockError(null);
-                                }}
-                                placeholder="管理 Token"
-                                aria-label="开启只读保护的管理 Token"
-                                className="w-20 bg-transparent border-b border-t-border/60 outline-none text-[10px] font-mono text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-tertiary)]"
-                              />
-                            )}
-                            <button
-                              type="button"
-                              data-enable-protect="1"
-                              disabled={unlockBusy || (IS_DEMO && !unlockToken.trim())}
-                              onClick={() => void handleEnableSubmit()}
-                              className="px-2 py-0.5 rounded text-[10.5px] font-medium bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                            >
-                              开启保护
-                            </button>
-                            {IS_DEMO && unlockError && (
-                              <span role="alert" className="text-[10px] text-[var(--danger)] max-w-[7rem]">
-                                {unlockError}
-                              </span>
-                            )}
-                          </>
+                          <button
+                            type="button"
+                            data-enable-protect="1"
+                            disabled={unlockBusy}
+                            onClick={() => void handleEnableSubmit()}
+                            className="px-2 py-0.5 rounded text-[10.5px] font-medium bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            开启保护
+                          </button>
                         )}
                       </>
                     )}
