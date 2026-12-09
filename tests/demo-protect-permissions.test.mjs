@@ -205,7 +205,7 @@ test("P2-2: Demo protection is strictly admin-only; guests cannot self-lock draf
   }
 });
 
-test("P2-2: Prod mode preserves admin enable/unlock protection flow and Demo UI hides non-admin protect buttons", async () => {
+test("P2-2: Prod mode preserves admin protection flow and Demo right drawer accepts admin Token", async () => {
   const env = await createTempEnv();
   const server = await startBlogServer({
     rootDir: env.rootDir,
@@ -272,11 +272,12 @@ test("P2-2: Prod mode preserves admin enable/unlock protection flow and Demo UI 
     });
     assert.equal(editAfter.status, 200);
 
-    // 前端 UI 门禁校验：Demo 模式下非管理员不显示「开启只读保护」/「开启保护」操作
+    // 前端 UI 校验：右侧文档栏允许 Demo 管理员输入 Token 开启只读保护，侧栏菜单仍避免无 Token 误操作
     const sidebarSrc = await readFile(path.join(REPO_ROOT, "web", "features", "sidebar", "Sidebar.tsx"), "utf8");
     const rightDrawerSrc = await readFile(path.join(REPO_ROOT, "web", "features", "inspector", "RightDrawer.tsx"), "utf8");
-    assert.match(sidebarSrc, /!IS_DEMO[\s\S]{0,120}开启只读保护/, "Sidebar must gate enable protection menu behind !IS_DEMO");
-    assert.match(rightDrawerSrc, /!IS_DEMO[\s\S]{0,400}data-enable-protect="1"/, "RightDrawer must gate enable protection button behind !IS_DEMO");
+    assert.match(sidebarSrc, /!IS_DEMO[\s\S]{0,120}开启只读保护/, "Sidebar must keep protection menu behind !IS_DEMO");
+    assert.match(rightDrawerSrc, /data-enable-protect-token="1"/, "RightDrawer must expose a Demo admin token input");
+    assert.match(rightDrawerSrc, /currentNote\?\.protected && activeSlug && onUnlockProtection/, "RightDrawer must unlock only the current protected note");
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await rm(env.tmp, { recursive: true, force: true });

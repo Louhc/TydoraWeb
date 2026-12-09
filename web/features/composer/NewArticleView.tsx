@@ -167,6 +167,17 @@ export default function NewArticleView({
     return Array.from(merged).sort((a, b) => a.localeCompare(b, "zh-Hans-CN"));
   }, [notes, folders, customDirs, dir]);
 
+  // 当前目录下可继续进入的一级子目录，配合单行路径栏模拟文件资源管理器浏览。
+  const childDirs = useMemo(() => {
+    const prefix = dir ? `${dir}/` : "";
+    return existingDirs
+      .filter((candidate) => candidate.startsWith(prefix))
+      .filter((candidate) => {
+        const rest = candidate.slice(prefix.length);
+        return rest.length > 0 && !rest.includes("/");
+      });
+  }, [dir, existingDirs]);
+
   const effectiveSlugPart = slugTouched ? slugPart.trim() : slugSegmentFromTitle(title);
 
   const finalSlug = useMemo(() => {
@@ -304,45 +315,67 @@ export default function NewArticleView({
 
         {/* 元数据与路径行内配置区（贴合画布，无外框弹窗感） */}
         <div className="space-y-5">
-          {/* 1. 存放目录 */}
+          {/* 1. 存放目录：单行路径栏，按资源管理器方式逐级浏览 */}
           <div className="space-y-2">
             <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
               存放目录
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setDir("")}
-                className={`px-2.5 py-1 rounded-md text-xs transition-colors cursor-pointer border ${
-                  dir === ""
-                    ? "bg-[var(--bg-surface)] text-[var(--accent)] border-t-accent/40 font-medium"
-                    : "bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-transparent hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                }`}
-              >
-                根目录
-              </button>
+            <div className="flex items-center gap-1 h-10 px-2 rounded-lg bg-[var(--bg-secondary)] border border-t-border/45 min-w-0">
+              <div className="flex items-center gap-0.5 min-w-0 flex-1 overflow-x-auto whitespace-nowrap scrollbar-thin">
+                <button
+                  type="button"
+                  onClick={() => setDir("")}
+                  className={`shrink-0 px-2 py-1 rounded-md text-xs inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                    dir === ""
+                      ? "bg-[var(--bg-surface)] text-[var(--accent)] font-medium"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                  }`}
+                >
+                  <Folder className="w-3 h-3" />
+                  根目录
+                </button>
+                {dir.split("/").filter(Boolean).map((part, index, parts) => {
+                  const path = parts.slice(0, index + 1).join("/");
+                  return (
+                    <span key={path} className="inline-flex items-center shrink-0">
+                      <ArrowRight className="w-3 h-3 text-[var(--text-tertiary)]" />
+                      <button
+                        type="button"
+                        onClick={() => setDir(path)}
+                        className={`px-2 py-1 rounded-md text-xs inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                          path === dir
+                            ? "bg-[var(--bg-surface)] text-[var(--accent)] font-medium"
+                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        }`}
+                        title={path}
+                      >
+                        <Folder className="w-3 h-3" />
+                        {part}
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
 
-              {existingDirs.map((d) => {
-                const active = dir === d;
-                return (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => setDir(d)}
-                    className={`px-2.5 py-1 rounded-md text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer border ${
-                      active
-                        ? "bg-[var(--bg-surface)] text-[var(--accent)] border-t-accent/40 font-medium"
-                        : "bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-transparent hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                    }`}
-                  >
-                    <Folder className="w-3 h-3 opacity-75" />
-                    <span>{d}</span>
-                  </button>
-                );
-              })}
+              <select
+                aria-label="浏览子目录"
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) setDir(e.target.value);
+                }}
+                disabled={childDirs.length === 0}
+                className="h-7 max-w-[8rem] shrink-0 rounded-md bg-[var(--bg-surface)] border border-t-border/45 px-1.5 text-[11px] text-[var(--text-secondary)] outline-none hover:text-[var(--text-primary)] focus:border-[var(--accent)] disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <option value="">{childDirs.length ? "进入子目录…" : "无子目录"}</option>
+                {childDirs.map((child) => (
+                  <option key={child} value={`${dir ? `${dir}/` : ""}${child}`}>
+                    {child}
+                  </option>
+                ))}
+              </select>
 
               {customDirOpen ? (
-                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--bg-secondary)] border border-t-accent/60">
+                <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--bg-surface)] border border-t-accent/60 shrink-0">
                   <FolderPlus className="w-3 h-3 text-[var(--accent)] shrink-0" />
                   <input
                     ref={customDirInputRef}
@@ -363,8 +396,8 @@ export default function NewArticleView({
                         setCustomDirDraft("");
                       }
                     }}
-                    placeholder="如 技术/前端"
-                    className="w-28 bg-transparent border-0 outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+                    placeholder="新目录"
+                    className="w-20 bg-transparent border-0 outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
                   />
                   <button
                     type="button"
@@ -383,10 +416,11 @@ export default function NewArticleView({
                 <button
                   type="button"
                   onClick={() => setCustomDirOpen(true)}
-                  className="px-2.5 py-1 rounded-md text-xs inline-flex items-center gap-1 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] border border-dashed border-t-border/60 transition-colors cursor-pointer"
+                  title="新建目录"
+                  aria-label="新建目录"
+                  className="p-1.5 rounded-md text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
                 >
-                  <FolderPlus className="w-3 h-3" />
-                  <span>新目录</span>
+                  <FolderPlus className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>

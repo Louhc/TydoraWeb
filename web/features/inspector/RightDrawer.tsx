@@ -121,28 +121,10 @@ export default function RightDrawer({
 }: RightDrawerProps) {
   const tagVersion = useSyncExternalStore(subscribeTags, getTagsVersion);
   const [showAllTags, setShowAllTags] = useState(false);
-  const [unlockSlug, setUnlockSlug] = useState("");
   const [unlockToken, setUnlockToken] = useState("");
   const [showUnlockToken, setShowUnlockToken] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [unlockBusy, setUnlockBusy] = useState(false);
-
-  const protectedNotes = useMemo(() => notes.filter((n) => n.protected), [notes]);
-
-  // 自动选中当前打开的受保护文章，否则选中第一篇受保护文章
-  useEffect(() => {
-    if (protectedNotes.length === 0) {
-      setUnlockSlug("");
-      setUnlockError(null);
-      return;
-    }
-    if (activeSlug && protectedNotes.some((n) => n.slug === activeSlug)) {
-      setUnlockSlug(activeSlug);
-      return;
-    }
-    if (protectedNotes.some((n) => n.slug === unlockSlug)) return;
-    setUnlockSlug(protectedNotes[0].slug);
-  }, [protectedNotes, activeSlug, unlockSlug]);
 
   // 打开「文档」或「搜索」面板时按需补齐标签索引
   useEffect(() => {
@@ -176,16 +158,31 @@ export default function RightDrawer({
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!unlockSlug || unlockBusy || !onUnlockProtection) return;
+    // 只允许解除当前正在查看的受保护文章，避免误操作其他文章。
+    if (!activeSlug || !currentNote?.protected || unlockBusy || !onUnlockProtection) return;
     setUnlockBusy(true);
     setUnlockError(null);
-    const res = await onUnlockProtection(unlockSlug, unlockToken);
+    const res = await onUnlockProtection(activeSlug, unlockToken);
     setUnlockBusy(false);
     if (res.ok) {
       setUnlockToken("");
       setUnlockError(null);
     } else {
       setUnlockError(res.error || "管理密钥不正确，无法解除只读保护");
+    }
+  };
+
+  const handleEnableSubmit = async () => {
+    if (!activeSlug || !onEnableProtection || unlockBusy) return;
+    setUnlockBusy(true);
+    setUnlockError(null);
+    const res = await onEnableProtection(activeSlug, IS_DEMO ? unlockToken : undefined);
+    setUnlockBusy(false);
+    if (res.ok) {
+      setUnlockToken("");
+      setUnlockError(null);
+    } else {
+      setUnlockError(res.error || "管理密钥不正确，无法开启只读保护");
     }
   };
 
@@ -369,15 +366,37 @@ export default function RightDrawer({
                     ) : (
                       <>
                         <span className="text-[11px] text-[var(--text-primary)]">否</span>
-                        {!IS_DEMO && hasActiveNote && onEnableProtection && (
-                          <button
-                            type="button"
-                            data-enable-protect="1"
-                            onClick={() => void onEnableProtection(activeSlug)}
-                            className="px-2 py-0.5 rounded text-[10.5px] font-medium bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors cursor-pointer"
-                          >
-                            开启保护
-                          </button>
+                        {hasActiveNote && onEnableProtection && (
+                          <>
+                            {IS_DEMO && (
+                              <input
+                                data-enable-protect-token="1"
+                                type={showUnlockToken ? "text" : "password"}
+                                value={unlockToken}
+                                onChange={(e) => {
+                                  setUnlockToken(e.target.value);
+                                  if (unlockError) setUnlockError(null);
+                                }}
+                                placeholder="管理 Token"
+                                aria-label="开启只读保护的管理 Token"
+                                className="w-20 bg-transparent border-b border-t-border/60 outline-none text-[10px] font-mono text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-tertiary)]"
+                              />
+                            )}
+                            <button
+                              type="button"
+                              data-enable-protect="1"
+                              disabled={unlockBusy || (IS_DEMO && !unlockToken.trim())}
+                              onClick={() => void handleEnableSubmit()}
+                              className="px-2 py-0.5 rounded text-[10.5px] font-medium bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              开启保护
+                            </button>
+                            {IS_DEMO && unlockError && (
+                              <span role="alert" className="text-[10px] text-[var(--danger)] max-w-[7rem]">
+                                {unlockError}
+                              </span>
+                            )}
+                          </>
                         )}
                       </>
                     )}
@@ -426,7 +445,7 @@ export default function RightDrawer({
                 </div>
               </div>
 
-              {protectedNotes.length > 0 && onUnlockProtection && (
+              {currentNote?.protected && activeSlug && onUnlockProtection && (
                 <form
                   onSubmit={(e) => void handleUnlockSubmit(e)}
                   className="rounded-lg bg-t-bg/60 border border-t-border/45 p-3 space-y-2.5"
@@ -436,24 +455,6 @@ export default function RightDrawer({
                     <Unlock className="w-3 h-3 text-[var(--accent)] shrink-0" />
                     <span>解除只读保护（管理密钥）</span>
                   </div>
-                  {protectedNotes.length > 1 && (
-                    <select
-                      data-unlock-select="1"
-                      aria-label="选择受保护文章"
-                      value={unlockSlug}
-                      onChange={(e) => {
-                        setUnlockSlug(e.target.value);
-                        setUnlockError(null);
-                      }}
-                      className="w-full h-8 px-2 rounded-md bg-[var(--bg-secondary)] border border-t-border/60 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)] cursor-pointer"
-                    >
-                      {protectedNotes.map((n) => (
-                        <option key={n.slug} value={n.slug}>
-                          {n.title || n.slug}
-                        </option>
-                      ))}
-                    </select>
-                  )}
                   <div className="flex items-center gap-1.5">
                     <div
                       className={`flex-1 min-w-0 flex items-center gap-1.5 h-8 px-2 rounded-md bg-[var(--bg-secondary)] border transition-colors ${
@@ -493,7 +494,7 @@ export default function RightDrawer({
                     <button
                       type="submit"
                       data-unlock-submit="1"
-                      disabled={unlockBusy || !unlockSlug || !unlockToken.trim()}
+                      disabled={unlockBusy || !activeSlug || !unlockToken.trim()}
                       className="h-8 px-2.5 rounded-md bg-[var(--accent)] text-[var(--bg-secondary)] text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-40 disabled:pointer-events-none shrink-0"
                     >
                       <span>{unlockBusy ? "验证中" : "解除"}</span>
