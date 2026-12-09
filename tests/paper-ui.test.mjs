@@ -1,0 +1,167 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build } from "esbuild";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import MarkdownIt from "markdown-it";
+import { decodePaperRef, encodePaperRef, serializePaperRef } from "../server/dist/shared.mjs";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+await mkdir(path.join(ROOT, "node_modules", ".cache"), { recursive: true });
+
+async function bundle(entry) {
+  const tmp = await mkdtemp(path.join(ROOT, "node_modules", ".cache", "paper-ui-"));
+  const outfile = path.join(tmp, "bundle.mjs");
+  await build({
+    entryPoints: [path.join(ROOT, entry)],
+    outfile,
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    jsx: "automatic",
+    packages: "external",
+    define: { __TYDORA_BUILD_ID__: JSON.stringify("dev") },
+    alias: { "@shared": path.join(ROOT, "shared"), "@": path.join(ROOT, "src") },
+    logLevel: "silent",
+  });
+  return { tmp, mod: await import(pathToFileURL(outfile).href) };
+}
+
+function closeToRect(actual, expected) {
+  assert.equal(actual.length, expected.length);
+  actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) < 1e-8));
+}
+
+const sampleAnchor = {
+  anchorId: "paper-test-1",
+  label: "第 2 页 · 多行 [公式]",
+  kind: "text",
+  pageIndex: 1,
+  pdfHash: "ab".repeat(32),
+  rects: [[30, 600, 500, 620], [30, 575, 420, 595]],
+  quote: "第一行\n第二行",
+  prefix: "前文",
+  suffix: "后文",
+};
+
+test("PDF coordinates survive scale and client offset changes, and scrolling covers top/middle/bottom", async () => {
+  const { tmp, mod } = await bundle("web/features/paper/pdfCoordinates.ts");
+  try {
+    for (const scale of [0.5, 1, 1.75, 4]) {
+      const viewport = {
+        convertToPdfPoint: (x, y) => [x / scale, y / scale],
+        convertToViewportRectangle: (rect) => rect.map((value) => value * scale),
+      };
+      const original = [30, 120, 270, 145];
+      const overlay = mod.pdfRectToOverlay(original, viewport);
+      const pageRect = { left: 173, top: 281, right: 773, bottom: 1181 };
+      const clientRect = {
+        left: pageRect.left + overlay.left,
+        top: pageRect.top + overlay.top,
+        right: pageRect.left + overlay.left + overlay.width,
+        bottom: pageRect.top + overlay.top + overlay.height,
+      };
+      closeToRect(mod.clientRectToPdfRect(clientRect, pageRect, viewport), original);
+    }
+    assert.equal(mod.anchorScrollTop({ pageTop: 100, pageHeight: 900, overlay: null, viewportHeight: 300 }), 100);
+    const middle = mod.anchorScrollTop({ pageTop: 100, pageHeight: 900, overlay: { left: 0, top: 420, width: 100, height: 20 }, viewportHeight: 300 });
+    assert.equal(middle, 425);
+    const bottom = mod.anchorScrollTop({ pageTop: 100, pageHeight: 900, overlay: { left: 0, top: 870, width: 100, height: 20 }, viewportHeight: 300 });
+    assert.equal(bottom, 875);
+    assert.equal(mod.clientRectToPdfRect({ left: 0, top: 0, right: 0, bottom: 10 }, { left: 0, top: 0, right: 1, bottom: 1 }, { convertToPdfPoint: (x, y) => [x, y] }), null);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("PaperRef markdown-it rule round trips complete anchors without duplicate rules", async () => {
+  const { tmp, mod } = await bundle("src/Editor/extensions/paper-ref.ts");
+  try {
+    const storage = mod.PaperRef.config.addStorage();
+    const markdown = new MarkdownIt({ html: true });
+    storage.markdown.parse.setup(markdown);
+    const source = `前文 ${serializePaperRef(sampleAnchor)} 后文`;
+    const first = markdown.render(source);
+    const second = markdown.render(source);
+    assert.equal(first, second);
+    assert.equal((first.match(/data-paper-ref=/g) || []).length, 1);
+    assert.match(first, /class="paper-ref"/);
+    const payload = first.match(/data-paper-ref="([A-Za-z0-9_-]+)"/)?.[1];
+    assert.ok(payload);
+    assert.deepEqual(decodePaperRef(payload), sampleAnchor);
+
+    let serialized = "";
+    storage.markdown.serialize({ write: (value) => { serialized += value; } }, { attrs: sampleAnchor });
+    assert.equal(serialized, serializePaperRef(sampleAnchor));
+    assert.equal(encodePaperRef(sampleAnchor), payload);
+    assert.doesNotMatch(markdown.render("[bad](paperref:not-valid!)"), /data-paper-ref/);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("frontmatter remains an atomic raw block instead of becoming a setext heading", async () => {
+  const { tmp, mod } = await bundle("src/Editor/extensions/frontmatter.ts");
+  try {
+    const storage = mod.Frontmatter.config.addStorage();
+    const markdown = new MarkdownIt({ html: true });
+    storage.markdown.parse.setup(markdown);
+    storage.markdown.parse.setup(markdown);
+    const raw = `---\ntags: [paper, lattice]\ncustom: <保留> & 原文\npaper: {"schema":1}\n...`;
+    const rendered = markdown.render(`${raw}\n\n正文`);
+    assert.equal((rendered.match(/data-frontmatter=/g) || []).length, 1);
+    assert.doesNotMatch(rendered, /<h2>/);
+    const match = rendered.match(/<pre data-frontmatter="1">([\s\S]*?)<\/pre>/);
+    assert.ok(match);
+    assert.equal(match[1], raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
+    let serialized = "";
+    const state = {
+      write: (value) => { serialized += value; },
+      closeBlock: () => { serialized += "\n\n"; },
+    };
+    storage.markdown.serialize(state, { attrs: { raw } });
+    assert.equal(serialized, `${raw}\n\n`);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("creation view defaults to a normal blank document and lists only actual custom templates", async () => {
+  const { tmp, mod } = await bundle("web/features/composer/NewArticleView.tsx");
+  try {
+    const NewArticleView = mod.default;
+    const html = renderToStaticMarkup(React.createElement(NewArticleView, {
+      notes: [],
+      folders: [],
+      initialDir: "",
+      initialTitle: "",
+      canCancel: false,
+      templates: [
+        { id: "custom-japanese", label: "我的日语模板", desc: "自定义", md: "## 单词" },
+        { id: "custom-railgun", label: "我的 Railgun 模板", desc: "", md: "## 设计" },
+      ],
+      defaultTemplateId: "custom-japanese",
+      onCreateTemplate: async () => null,
+      onOpenTemplateManager: () => {},
+      onCancel: () => {},
+      onCreate: async () => true,
+    }));
+    assert.equal((html.match(/name="document-type"/g) || []).length, 2);
+    assert.match(html, /data-doc-type="normal"[^>]*data-active="1"/);
+    assert.match(html, /data-doc-type="paper"[^>]*data-active="0"/);
+    assert.match(html, /我的日语模板/);
+    assert.match(html, /我的 Railgun 模板/);
+    assert.doesNotMatch(html, /data-template-option="blank"/);
+    assert.doesNotMatch(html, /data-template-option="outline"/);
+    assert.match(html, /data-blank-document-hint="1"/);
+    assert.doesNotMatch(html, /data-template-preview="1"/);
+    assert.match(html, /新建模板/);
+    assert.match(html, /管理模板/);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+

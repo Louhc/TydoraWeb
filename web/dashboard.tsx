@@ -8,6 +8,7 @@ import WebContextMenu from "./web-context-menu";
 import WebXhsPanel from "./web-xhs-panel";
 import LoginView from "./features/auth/LoginView";
 import NewArticleView from "./features/composer/NewArticleView";
+import PaperWorkspace from "./features/paper/PaperWorkspace";
 import Sidebar from "./features/sidebar/Sidebar";
 import HeaderBar from "./features/toolbar/HeaderBar";
 import FormatToolbar from "./features/toolbar/FormatToolbar";
@@ -40,6 +41,7 @@ import type { TocHeading } from "./utils/markdownMeta";
 import { toggleMarkdownTag } from "./utils/markdownTagToggle";
 import { WikiLinkAutocomplete } from "@/wikilink/WikiLinkAutocomplete";
 import { TagAutocomplete } from "@/tags/TagAutocomplete";
+import { parsePaperMeta } from "@shared/paper-format";
 
 export default function Dashboard() {
   const { theme, setTheme } = useTheme();
@@ -191,6 +193,7 @@ function Workspace({
   }, [store.activeSlug, store.readOnly, store.flushSave, toast]);
 
   const creating = composeDir !== null;
+  const paperMeta = useMemo(() => parsePaperMeta(store.md), [store.md]);
 
   useEffect(() => {
     setCtxPos(null);
@@ -793,7 +796,7 @@ function Workspace({
     [layout.setRightOpen],
   );
 
-  const handleCreateSubmit = useCallback(async (payload: { slug: string; title: string; initialMd: string }) => {
+  const handleCreateSubmit = useCallback(async (payload: { slug: string; title: string; initialMd: string; docType: "normal" | "paper" }) => {
     const ok = await store.createNote(payload.slug, {
       title: payload.title,
       initialMd: payload.initialMd,
@@ -944,6 +947,41 @@ function Workspace({
     }
   }, [deleteTarget, store.deleteFolder, store.deleteNotes]);
 
+  const editorContent = mode === "wysiwym" ? (
+    <WebEditor
+      ref={editorRef}
+      key={store.activeSlug}
+      value={store.md}
+      onChange={store.editMd}
+      editable={!store.readOnly}
+      showLineNumbers={settings.irLineNumbers}
+      typewriterMode={settings.typewriterMode}
+      existingNotes={store.notes}
+      onUploadImage={handleUploadImage}
+      onContextMenu={setCtxPos}
+      onMathClick={handleMathClick}
+      onRubyClick={handleRubyClick}
+      onLinkClick={handleLinkClick}
+      onEditorReady={setActiveEditor}
+    />
+  ) : (
+    <div
+      className="h-full mx-auto px-4 py-4 sm:px-8 sm:py-6"
+      style={{ maxWidth: paperMeta ? "none" : "var(--editor-max-width, 760px)" }}
+    >
+      <WebSourceEditor
+        ref={sourceRef}
+        key={`${store.activeSlug}:src`}
+        value={store.md}
+        onChange={store.editMd}
+        readOnly={store.readOnly}
+        showLineNumbers={settings.sourceLineNumbers}
+        typewriterMode={settings.typewriterMode}
+        onUploadImage={handleUploadImage}
+      />
+    </div>
+  );
+
   return (
     <div className="dash-shell h-full w-full max-w-full flex overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)] text-sm relative">
       {layout.isMobile && (layout.leftOpen || layout.rightOpen) && (
@@ -1073,7 +1111,7 @@ function Workspace({
             initialDir={composeDir}
             initialTitle={composeTitle}
             canCancel={!!store.activeSlug}
-            templates={templates.allTemplates}
+            templates={templates.customTemplates}
             defaultTemplateId={templates.defaultTemplateId}
             onCreateTemplate={templates.createTemplate}
             onOpenTemplateManager={() => openSettings("templates")}
@@ -1103,40 +1141,21 @@ function Workspace({
           </div>
         ) : (
           <div className="flex-1 min-h-0 relative overflow-hidden">
-            {mode === "wysiwym" ? (
-              <WebEditor
-                ref={editorRef}
-                key={store.activeSlug}
-                value={store.md}
+            {paperMeta ? (
+              <PaperWorkspace
+                slug={store.activeSlug}
+                md={store.md}
+                meta={paperMeta}
+                mode={mode}
+                readOnly={store.readOnly}
+                editorRef={editorRef}
+                sourceRef={sourceRef}
                 onChange={store.editMd}
-                editable={!store.readOnly}
-                showLineNumbers={settings.irLineNumbers}
-                typewriterMode={settings.typewriterMode}
-                existingNotes={store.notes}
-                onUploadImage={handleUploadImage}
-                onContextMenu={setCtxPos}
-                onMathClick={handleMathClick}
-                onRubyClick={handleRubyClick}
-                onLinkClick={handleLinkClick}
-                onEditorReady={setActiveEditor}
-              />
-            ) : (
-              <div
-                className="h-full mx-auto px-4 py-4 sm:px-8 sm:py-6"
-                style={{ maxWidth: "var(--editor-max-width, 760px)" }}
+                onToast={toast}
               >
-                <WebSourceEditor
-                  ref={sourceRef}
-                  key={`${store.activeSlug}:src`}
-                  value={store.md}
-                  onChange={store.editMd}
-                  readOnly={store.readOnly}
-                  showLineNumbers={settings.sourceLineNumbers}
-                  typewriterMode={settings.typewriterMode}
-                  onUploadImage={handleUploadImage}
-                />
-              </div>
-            )}
+                {editorContent}
+              </PaperWorkspace>
+            ) : editorContent}
           </div>
         )}
 

@@ -33,6 +33,10 @@ if (typeof window !== "undefined") {
   (window as unknown as { __blogAssetsBase?: string }).__blogAssetsBase = ASSETS_BASE;
 }
 
+export function resolveAssetUrl(url: string): string {
+  return url.startsWith("/assets/") ? ASSETS_BASE + url.slice(7) : url;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -211,6 +215,15 @@ export interface UploadAssetResponse {
   ok: boolean;
   url: string;
   name: string;
+}
+
+export interface UploadPaperResponse {
+  ok: boolean;
+  url: string;
+  name: string;
+  paperId: string;
+  pdfHash: string;
+  size: number;
 }
 
 export interface AuthStatusResponse {
@@ -554,11 +567,28 @@ export const notesApi = {
       signal,
     });
     if (!res.ok) {
-      if (res.status === 401) {
-        notifyAuthExpired();
-      }
+      if (res.status === 401) notifyAuthExpired();
       throw await parseApiError(res);
     }
     return (await res.json()) as UploadAssetResponse;
+  },
+
+  async uploadPaperPdf(slug: string, file: File, signal?: AbortSignal): Promise<UploadPaperResponse> {
+    const res = await fetch(resolveApiUrl("/api/assets/paper"), {
+      method: "POST",
+      headers: buildAuthHeaders({
+        "content-type": file.type || "application/pdf",
+        "x-filename": encodeURIComponent(file.name || "paper.pdf"),
+        "x-note-slug": encodeURIComponent(slug),
+      }),
+      credentials: "same-origin",
+      body: file,
+      signal,
+    });
+    if (!res.ok) {
+      if (res.status === 401) notifyAuthExpired();
+      throw await parseApiError(res);
+    }
+    return (await res.json()) as UploadPaperResponse;
   },
 };

@@ -619,6 +619,15 @@ html.platform-macos .tiptap-editor .tiptap {
   color: var(--text-strong, #e06c75);
 }
 
+[data-theme="black-yellow"] .tiptap-editor strong {
+  font-weight: 600;
+  background-image: linear-gradient(to top, #e5c07b 0%, #f3e5c8 35%, #f5f5f5 60%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 6px rgba(229, 192, 123, 0.15));
+}
+
 /* 行内代码 */
 .tiptap-editor :not(pre)>code {
   background: var(--bg-code-inline, rgba(0, 0, 0, 0.06));

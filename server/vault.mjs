@@ -347,6 +347,7 @@ export async function createVaultStore({
   fsOps: customFsOps = null,
   platform = process.platform,
   nowFn = () => Date.now(),
+  pdfMaxBytes = 50 * 1024 * 1024,
 }) {
   const fsOps = customFsOps ? { ...DEFAULT_FS_OPS, ...customFsOps } : DEFAULT_FS_OPS;
   const syncDir = (dirPath) => syncDirStrict(dirPath, { fsOps, platform });
@@ -2767,6 +2768,84 @@ export async function createVaultStore({
     return { data, mime: EXT_TO_MIME[ext] || "application/octet-stream" };
   }
 
+  async function savePaperAsset(stream, contentType, originalFilename, maxBytes) {
+    if (globalQuarantine) assertNotQuarantined();
+    const mime = String(contentType || "").split(";")[0].trim().toLowerCase();
+    if (mime !== "application/pdf") return { error: "unsupported_pdf_type" };
+    if (path.extname(String(originalFilename || "")).toLowerCase() !== ".pdf") {
+      return { error: "unsupported_pdf_type" };
+    }
+
+    const incomingDir = path.join(assetsDir, "papers", ".incoming");
+    await fsOps.mkdir(incomingDir, { recursive: true });
+    const tempPath = path.join(incomingDir, `${crypto.randomUUID()}.tmp`);
+    const hash = crypto.createHash("sha256");
+    let handle = null;
+    let size = 0;
+    let signature = "";
+    let completed = false;
+    try {
+      handle = await fsOps.open(tempPath, "w");
+      for await (const chunk of stream) {
+        const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        if (!buffer.length) continue;
+        size += buffer.length;
+        if (size > maxBytes) {
+          const err = new Error("PDF exceeds configured size limit");
+          err.code = "PDF_TOO_LARGE";
+          throw err;
+        }
+        if (signature.length < 5) signature += buffer.toString("latin1", 0, 5 - signature.length);
+        hash.update(buffer);
+        await handle.writeFile(buffer);
+      }
+      if (size === 0) return { error: "empty file" };
+      if (signature !== "%PDF-") return { error: "invalid_pdf_signature" };
+      await handle.sync();
+      await handle.close();
+      handle = null;
+
+      const sha256 = hash.digest("hex");
+      const paperId = crypto.randomUUID();
+      const targetDir = path.join(assetsDir, "papers", paperId);
+      const filename = `${sha256}.pdf`;
+      await fsOps.mkdir(targetDir, { recursive: true });
+      await fsOps.rename(tempPath, path.join(targetDir, filename));
+      completed = true;
+      await syncDir(targetDir);
+      return {
+        filename,
+        paperId,
+        sha256,
+        size,
+        url: `/assets/papers/${paperId}/${filename}`,
+      };
+    } finally {
+      if (handle) await handle.close().catch(() => {});
+      if (!completed) await fsOps.unlink(tempPath).catch(() => {});
+    }
+  }
+
+  async function statPaperAsset(rawName) {
+    const name = String(rawName || "");
+    if (
+      !/^papers\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/[a-f0-9]{64}\.pdf$/.test(name)
+    ) {
+      return null;
+    }
+    const fullPath = path.resolve(assetsDir, name);
+    const root = path.resolve(assetsDir);
+    if (!fullPath.startsWith(root + path.sep)) return null;
+    try {
+      const info = await fsOps.stat(fullPath);
+      if (!info.isFile() || !Number.isSafeInteger(info.size)) return null;
+      return { fullPath, size: info.size };
+    } catch (err) {
+      if (err?.code === "ENOENT") return null;
+      throw err;
+    }
+  }
+
   // 在对外提供任何读写服务前完成全部遗留事务日志的启动恢复
   await recoverPendingJournals();
 
@@ -2776,6 +2855,7 @@ export async function createVaultStore({
     journalDir,
     staticDir,
     assetsDir,
+    pdfMaxBytes,
     getMeta: () => meta,
     getMetaEntry: (slug) => meta[slug],
     setMetaEntry: async (slug, patch) => {
@@ -2836,6 +2916,8 @@ export async function createVaultStore({
     listNotes,
     saveImageAsset,
     readImageAsset,
+    savePaperAsset,
+    statPaperAsset,
     writeAtomic: writeAtomicBound,
     syncDir,
     readFileStrict,

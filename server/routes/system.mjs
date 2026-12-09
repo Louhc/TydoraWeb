@@ -2,6 +2,7 @@
  * 系统与辅助 API 路由：版本探针、登录/登出、图片上传、树标记、模板、全局搜索、全站重建。
  */
 import { readRawBody, readUtf8Body } from "../http-utils.mjs";
+import { validateSlug } from "../dist/shared.mjs";
 
 export async function handlePublicSystemRoutes(ctx) {
   const { req, seg, auth, buildId, reply } = ctx;
@@ -62,7 +63,7 @@ export async function handlePublicSystemRoutes(ctx) {
 }
 
 export async function handleSystemRoutes(ctx) {
-  const { req, url, seg, vault, auth, ssg, guestId, reply, ensureFreshClient, enforceDemoRate } = ctx;
+  const { req, url, seg, vault, auth, ssg, guestId, isAdmin = false, reply, ensureFreshClient, enforceDemoRate } = ctx;
 
   // 上传图片 POST /api/assets
   if (req.method === "POST" && seg[0] === "assets" && seg.length === 1) {
@@ -76,6 +77,69 @@ export async function handleSystemRoutes(ctx) {
       return true;
     }
     reply(200, { ok: true, url: result.url, name: result.filename });
+    return true;
+  }
+
+  // 上传论文 PDF：流式落盘，Demo 仅管理员且必须拥有目标文档修改权限。
+  if (req.method === "POST" && seg[0] === "assets" && seg[1] === "paper" && seg.length === 2) {
+    if (!ensureFreshClient() || !enforceDemoRate(4)) return true;
+    if (auth.noAuth && !isAdmin) {
+      req.resume();
+      reply(403, { error: "forbidden", message: "Demo 访客不可上传 PDF，仅管理员可添加或替换论文文件。" });
+      return true;
+    }
+
+    let slug = "";
+    let originalFilename = "";
+    try {
+      slug = decodeURIComponent(String(req.headers["x-note-slug"] || ""));
+      originalFilename = decodeURIComponent(String(req.headers["x-filename"] || ""));
+    } catch {
+      req.resume();
+      reply(400, { error: "bad_request", message: "文件名或文档路径编码不正确" });
+      return true;
+    }
+    if (!validateSlug(slug, { kind: "doc" }).valid || !(await vault.docExists(slug))) {
+      req.resume();
+      reply(404, { error: "note_not_found", message: "目标论文笔记不存在" });
+      return true;
+    }
+    const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), true, guestId, { isAdmin });
+    if (denied) {
+      req.resume();
+      reply(denied.status, { error: denied.error, message: denied.message });
+      return true;
+    }
+
+    const maxBytes = vault.pdfMaxBytes;
+    const declaredLength = Number(req.headers["content-length"] || 0);
+    if (declaredLength > maxBytes) {
+      req.resume();
+      reply(413, { error: "pdf_too_large", message: `PDF 不能超过 ${Math.floor(maxBytes / 1024 / 1024)} MB` });
+      return true;
+    }
+    try {
+      const result = await vault.savePaperAsset(req, req.headers["content-type"], originalFilename, maxBytes);
+      if (result.error) {
+        const status = result.error === "PDF_TOO_LARGE" ? 413 : 400;
+        reply(status, { error: result.error, message: "仅支持具有有效 PDF 文件签名的 .pdf 文件" });
+        return true;
+      }
+      reply(201, {
+        ok: true,
+        url: result.url,
+        name: result.filename,
+        paperId: result.paperId,
+        pdfHash: result.sha256,
+        size: result.size,
+      });
+    } catch (err) {
+      if (err?.code === "PDF_TOO_LARGE") {
+        reply(413, { error: "pdf_too_large", message: `PDF 不能超过 ${Math.floor(maxBytes / 1024 / 1024)} MB` });
+        return true;
+      }
+      throw err;
+    }
     return true;
   }
 

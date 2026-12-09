@@ -1,0 +1,123 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  createInitialDocumentBody,
+  createPaperMeta,
+  decodePaperRef,
+  encodePaperRef,
+  parsePaperMeta,
+  parseTydoraDocument,
+  serializePaperRef,
+  serializeTydoraDocument,
+  setPaperMeta,
+  updatePaperMeta,
+} from "../server/dist/shared.mjs";
+
+test("legacy and ordinary .tydora documents remain unchanged without paper metadata", () => {
+  const legacy = JSON.stringify({
+    format: "tydora",
+    version: 1,
+    title: "旧文章",
+    created: 10,
+    updated: 20,
+    body: "---\ntags: [日语]\ncustom: 保留我\n---\n\n正文",
+  });
+  const parsed = parseTydoraDocument(legacy);
+  assert.equal(parsed.revision, 1);
+  assert.equal(parsed.body, "---\ntags: [日语]\ncustom: 保留我\n---\n\n正文");
+  assert.equal(parsePaperMeta(parsed.body), null);
+  assert.equal(parseTydoraDocument(serializeTydoraDocument(parsed)).body, parsed.body);
+  assert.equal(createInitialDocumentBody({ docType: "normal", title: "空白" }), "");
+  assert.equal(createInitialDocumentBody({ docType: "normal", title: "模板", templateMd: "## 正文" }), "## 正文");
+});
+
+test("PaperMeta round trips and preserves unrelated frontmatter and body", () => {
+  const original = "---\ntags: [paper, lattice]\ncustom: 未识别字段\n---\n\n## 阅读笔记\n";
+  const meta = {
+    ...createPaperMeta("A Paper"),
+    authors: ["Alice", "张三"],
+    year: 2025,
+    venue: "CRYPTO",
+    doi: "10.1000/example",
+    arxivId: "2501.00001",
+    pdfUrl: "/assets/papers/generated/a.pdf",
+    pdfHash: "a".repeat(64),
+    pageCount: 12,
+  };
+  const withMeta = setPaperMeta(original, meta);
+  assert.deepEqual(parsePaperMeta(withMeta), meta);
+  assert.match(withMeta, /tags: \[paper, lattice\]/);
+  assert.match(withMeta, /custom: 未识别字段/);
+  assert.match(withMeta, /## 阅读笔记/);
+
+  const updated = updatePaperMeta(withMeta, {
+    pdfUrl: "/assets/papers/generated/b.pdf",
+    pdfHash: "b".repeat(64),
+    readingProgress: { pageIndex: 7, offsetRatio: 0.4 },
+  });
+  assert.equal(parsePaperMeta(updated)?.pdfHash, "b".repeat(64));
+  assert.equal(parsePaperMeta(updated)?.readingProgress.pageIndex, 7);
+  assert.equal(parsePaperMeta(updated)?.readingProgress.offsetRatio, 0.4);
+  assert.equal(parsePaperMeta(updated)?.readingProgress.viewMode, "continuous");
+  assert.equal(updated.split("\n").filter((line) => line.startsWith("paper:")).length, 1);
+  assert.match(updated, /custom: 未识别字段/);
+  assert.equal(updated.split("## 阅读笔记")[1], "\n");
+});
+
+test("paper notes can be created without PDF and with a custom template", () => {
+  const body = createInitialDocumentBody({
+    docType: "paper",
+    title: "格密码论文",
+    templateMd: "## 研究问题\n\n## 我的理解",
+  });
+  const meta = parsePaperMeta(body);
+  assert.equal(meta?.title, "格密码论文");
+  assert.equal(meta?.pdfUrl, "");
+  assert.equal(meta?.pdfHash, "");
+  assert.equal(meta?.pageCount, null);
+  assert.match(body, /## 研究问题/);
+  assert.match(body, /## 我的理解/);
+});
+
+test("PaperRef codec preserves all anchor fields, Unicode and multiple PDF rectangles", () => {
+  const anchor = {
+    anchorId: "anchor-1",
+    label: "第 8 页 · 公式 [2] 附近",
+    kind: "text",
+    pageIndex: 7,
+    pdfHash: "0123456789abcdef".repeat(4),
+    rects: [
+      [10.25, 700.5, 300.75, 720.25],
+      [20, 675, 280, 692],
+    ],
+    quote: "原文包含中文、| 管道、] 括号与\n换行",
+    prefix: "前文",
+    suffix: "后文",
+  };
+  const payload = encodePaperRef(anchor);
+  assert.match(payload, /^[A-Za-z0-9_-]+$/);
+  assert.deepEqual(decodePaperRef(payload), anchor);
+  const markdown = serializePaperRef(anchor);
+  assert.match(markdown, /^\[第 8 页 · 公式 \\\[2\\\] 附近\]\(paperref:/);
+  assert.deepEqual(decodePaperRef(markdown.split("paperref:")[1].slice(0, -1)), anchor);
+  assert.equal(decodePaperRef("not valid!"), null);
+  assert.equal(decodePaperRef(encodePaperRef({ ...anchor, pdfHash: "f".repeat(64) }))?.pdfHash, "f".repeat(64));
+
+  const body = `## 精读\n\n${markdown}\n\n> 我的解释`;
+  const saved = serializeTydoraDocument({
+    format: "tydora",
+    version: 1,
+    title: "论文",
+    created: 1,
+    updated: 2,
+    revision: 3,
+    docId: "doc-paper-1",
+    body,
+  });
+  const reopened = parseTydoraDocument(saved);
+  assert.equal(reopened.body, body);
+  assert.equal(reopened.revision, 3);
+  assert.equal(reopened.docId, "doc-paper-1");
+  assert.equal((reopened.body.match(/paperref:/g) || []).length, 1);
+  assert.deepEqual(decodePaperRef(reopened.body.split("paperref:")[1].split(")")[0]), anchor);
+});

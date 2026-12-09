@@ -9,6 +9,8 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { parsePdfRange } from "./pdf-range.mjs";
 import { createAuthService } from "./auth.mjs";
 import { createVaultStore } from "./vault.mjs";
 import { createSsgBuilder } from "./ssg/builder.mjs";
@@ -59,6 +61,7 @@ export async function startBlogServer(overrides = {}) {
     fsOps: overrides.vaultFsOps,
     platform: overrides.platform,
     nowFn: overrides.nowFn,
+    pdfMaxBytes: overrides.pdfMaxBytes ?? Number(process.env.BLOG_PDF_MAX_BYTES || 50 * 1024 * 1024),
   });
   const auth = await createAuthService({
     rootDir: ROOT,
@@ -89,14 +92,49 @@ export async function startBlogServer(overrides = {}) {
         pathname = "/";
       }
 
-      // 1. 图片静态资产 GET /assets/:name（附沙盒 CSP + nosniff，防直开历史 SVG 执行脚本）
-      if (req.method === "GET" && pathname.startsWith("/assets/")) {
+      // 1. 静态资产；论文 PDF 使用独立流式 Range 分支，其余历史图片保持原行为。
+      if ((req.method === "GET" || req.method === "HEAD") && pathname.startsWith("/assets/")) {
         let name;
         try {
           name = decodeURIComponent(pathname.slice("/assets/".length));
         } catch {
           return sendJson(res, 400, { error: "bad asset" }, { buildId });
         }
+        if (name.startsWith("papers/")) {
+          const asset = await vault.statPaperAsset(name);
+          if (!asset) return sendJson(res, 404, { error: "not found" }, { buildId });
+          const range = parsePdfRange(req.headers.range, asset.size);
+          const headers = {
+            "content-type": "application/pdf",
+            "accept-ranges": "bytes",
+            "cache-control": "public, max-age=31536000, immutable",
+            "x-content-type-options": "nosniff",
+          };
+          if (range.kind === "invalid" || range.kind === "unsatisfiable") {
+            res.writeHead(416, { ...headers, "content-range": `bytes */${asset.size}` });
+            return res.end();
+          }
+          if (range.kind === "range") {
+            const length = range.end - range.start + 1;
+            res.writeHead(206, {
+              ...headers,
+              "content-length": length,
+              "content-range": `bytes ${range.start}-${range.end}/${asset.size}`,
+            });
+            if (req.method === "HEAD") return res.end();
+            const stream = createReadStream(asset.fullPath, { start: range.start, end: range.end });
+            stream.on("error", () => res.destroy());
+            stream.pipe(res);
+            return;
+          }
+          res.writeHead(200, { ...headers, "content-length": asset.size });
+          if (req.method === "HEAD") return res.end();
+          const stream = createReadStream(asset.fullPath);
+          stream.on("error", () => res.destroy());
+          stream.pipe(res);
+          return;
+        }
+        if (req.method !== "GET") return sendJson(res, 405, { error: "method not allowed" }, { buildId });
         const asset = await vault.readImageAsset(name);
         if (!asset) return sendJson(res, 404, { error: "not found" }, { buildId });
         res.writeHead(200, {

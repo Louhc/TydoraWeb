@@ -45,6 +45,8 @@ import { TableFloatingToolbar } from "@/Editor/extensions/table-floating-toolbar
 import { TableFloatingToolbar as TableFloatingToolbarComponent } from "@/Editor/TableFloatingToolbar";
 import { SearchHighlight } from "@/Editor/extensions/search-highlight";
 import { WikiLink } from "@/Editor/extensions/wiki-link";
+import { PaperRef } from "@/Editor/extensions/paper-ref";
+import { Frontmatter } from "@/Editor/extensions/frontmatter";
 import { Tag } from "@/Editor/extensions/tag";
 import { TemplateError } from "@/Editor/extensions/template-error";
 import { TemplateLive } from "@/Editor/extensions/template-live";
@@ -138,6 +140,7 @@ export function buildWebExtensions(opts?: {
       heading: false,
       hardBreak: false,
     }),
+    Frontmatter,
     Paragraph.extend({
       addStorage() {
         return {
@@ -297,6 +300,7 @@ export function buildWebExtensions(opts?: {
     TableFloatingToolbar,
     SearchHighlight,
     WikiLink,
+    PaperRef,
     Tag,
     MixedListSplit as any,
   ];
@@ -419,6 +423,8 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
               return leafNode.attrs?.tag ? `#${String(leafNode.attrs.tag)}` : "";
             case "wikiLink":
               return String(leafNode.attrs?.alias || leafNode.attrs?.target || "");
+            case "paperRef":
+              return String(leafNode.attrs?.quote || leafNode.attrs?.label || "");
             case "inlineMath":
             case "blockMath":
               return String(leafNode.attrs?.latex || "");

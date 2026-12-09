@@ -52,6 +52,7 @@
     "katex": "0.16.47",
     "lowlight": "3.3.0",
     "lucide-react": "1.88.0",
+    "pdfjs-dist": "4.10.38",
     "prosemirror-markdown": "1.13.5",
     "prosemirror-state": "1.4.4",
     "prosemirror-view": "1.41.9",

@@ -3,8 +3,10 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Check,
   FilePlus2,
+  FileText,
   Folder,
   FolderPlus,
   Loader2,
@@ -13,6 +15,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { validateSlug } from "@shared/tydora-format";
+import { createInitialDocumentBody } from "@shared/paper-format";
 import type { NoteSummary } from "../../api/notesApi";
 import { renderTemplateContent, type ArticleTemplate } from "../../state/useTemplates";
 import TemplateEditorForm from "../settings/TemplateEditorForm";
@@ -28,7 +31,12 @@ interface NewArticleViewProps {
   onCreateTemplate: (input: { label: string; desc?: string; md: string }) => Promise<ArticleTemplate | null>;
   onOpenTemplateManager: () => void;
   onCancel: () => void;
-  onCreate: (payload: { slug: string; title: string; initialMd: string }) => Promise<boolean>;
+  onCreate: (payload: {
+    slug: string;
+    title: string;
+    initialMd: string;
+    docType: "normal" | "paper";
+  }) => Promise<boolean>;
 }
 
 /** 从标题生成默认 slug 片段（保留中文与空格，剔除非法路径字符） */
@@ -91,33 +99,18 @@ export default function NewArticleView({
   const [customDirs, setCustomDirs] = useState<string[]>([]);
   const [slugPart, setSlugPart] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
-  const [templateId, setTemplateId] = useState<string>(
-    () => defaultTemplateId || templates[0]?.id || "blank",
-  );
-  const [templateTouched, setTemplateTouched] = useState(false);
+  const [docType, setDocType] = useState<"normal" | "paper">("normal");
+  const [templateId, setTemplateId] = useState("");
   const [inlineCreateOpen, setInlineCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const titleInputRef = useRef<HTMLInputElement>(null);
   const customDirInputRef = useRef<HTMLInputElement>(null);
 
-  // 未手动切换模板时跟随默认模板（含异步从服务端拉取完成后的同步）；所选模板被删除时回退
+  // 新建页始终以空白为默认；已选模板被删除时回到空白。
   useEffect(() => {
-    const exists = templates.some((t) => t.id === templateId);
-    if (!templateTouched) {
-      const target = templates.some((t) => t.id === defaultTemplateId)
-        ? defaultTemplateId
-        : templates[0]?.id || "blank";
-      if (target !== templateId) setTemplateId(target);
-      return;
-    }
-    if (!exists) {
-      const fallback = templates.some((t) => t.id === defaultTemplateId)
-        ? defaultTemplateId
-        : templates[0]?.id || "blank";
-      setTemplateId(fallback);
-    }
-  }, [templates, defaultTemplateId, templateId, templateTouched]);
+    if (templateId && !templates.some((t) => t.id === templateId)) setTemplateId("");
+  }, [templates, templateId]);
 
   // 当用户从侧栏不同文件夹点击 "+" 或点击缺失双链时同步初始目录与预填标题
   useEffect(() => {
@@ -126,6 +119,8 @@ export default function NewArticleView({
     setTitle(initialTitle);
     setSlugTouched(false);
     setSlugPart("");
+    setDocType("normal");
+    setTemplateId("");
     setSubmitting(false);
     titleInputRef.current?.focus();
   }, [initialDir, initialTitle]);
@@ -221,7 +216,7 @@ export default function NewArticleView({
   };
 
   const selectedTemplate = useMemo(
-    () => templates.find((t) => t.id === templateId) ?? templates[0],
+    () => templates.find((t) => t.id === templateId),
     [templates, templateId],
   );
 
@@ -245,19 +240,25 @@ export default function NewArticleView({
     if (!validation.ok || submitting) return;
     setSubmitting(true);
     const resolvedTitle = title.trim() || finalSlug.split("/").pop() || finalSlug;
-    const initialMd = selectedTemplate
+    const templateMd = selectedTemplate
       ? renderTemplateContent(selectedTemplate.md, {
           title: resolvedTitle,
           slug: finalSlug,
           dir,
         })
       : "";
+    const initialMd = createInitialDocumentBody({
+      docType,
+      title: resolvedTitle,
+      templateMd,
+    });
     let ok = false;
     try {
       ok = await onCreate({
         slug: finalSlug,
         title: resolvedTitle,
         initialMd,
+        docType,
       });
     } finally {
       // 创建成功时保持 submitting 直到父组件卸载新建视图，避免列表刷新瞬间误报“同名路径已存在”红字
@@ -516,11 +517,59 @@ export default function NewArticleView({
             </div>
           </div>
 
-          {/* 3. 起稿方式（内置 + 自定义模板） */}
+          {/* 3. 文档类型：决定编辑器工作区，而不是内容主题 */}
+          <fieldset className="space-y-2.5">
+            <legend className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
+              文档类型
+            </legend>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {([
+                { id: "normal", label: "普通文档", desc: "文章、日语笔记、技术笔记与随笔", icon: FileText },
+                { id: "paper", label: "论文笔记", desc: "笔记与 PDF 并排阅读、定位和引用", icon: BookOpen },
+              ] as const).map((item) => {
+                const Icon = item.icon;
+                const active = docType === item.id;
+                return (
+                  <label
+                    key={item.id}
+                    data-doc-type={item.id}
+                    data-active={active ? "1" : "0"}
+                    className={`flex items-start gap-3 rounded-lg border px-3 py-3 cursor-pointer transition-colors ${
+                      active
+                        ? "border-t-accent/55 bg-t-accent/10"
+                        : "border-t-border/45 bg-t-panel/50 hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="document-type"
+                      value={item.id}
+                      checked={active}
+                      onChange={() => setDocType(item.id)}
+                      disabled={submitting}
+                      className="sr-only"
+                    />
+                    <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${active ? "text-[var(--accent)]" : "text-[var(--text-tertiary)]"}`} />
+                    <span>
+                      <span className="block text-xs font-medium text-[var(--text-primary)]">{item.label}</span>
+                      <span className="block mt-1 text-[10.5px] leading-relaxed text-[var(--text-tertiary)]">{item.desc}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            {docType === "paper" && (
+              <div className="rounded-lg border border-t-border/40 px-3 py-2 text-[11px] text-[var(--text-tertiary)]">
+                可以先创建空白论文笔记，PDF 可在创建后的工作区中上传或替换。
+              </div>
+            )}
+          </fieldset>
+
+          {/* 4. 可选自定义模板 */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
-                初始内容（模板）
+                初始模板（可选）
               </div>
               <div className="flex items-center gap-1.5">
                 <button
@@ -549,6 +598,11 @@ export default function NewArticleView({
             </div>
 
             <div className="flex flex-wrap gap-2">
+              {templates.length === 0 && (
+                <span className="text-[11px] text-[var(--text-tertiary)]">
+                  暂无自定义模板，将创建空白文档。
+                </span>
+              )}
               {templates.map((t) => {
                 const active = selectedTemplate?.id === t.id;
                 const isDef = t.id === defaultTemplateId;
@@ -559,8 +613,7 @@ export default function NewArticleView({
                     data-template-option={t.id}
                     data-active={active ? "1" : "0"}
                     onClick={() => {
-                      setTemplateId(t.id);
-                      setTemplateTouched(true);
+                      setTemplateId(active ? "" : t.id);
                     }}
                     className={`px-3 py-1.5 rounded-md text-xs transition-colors cursor-pointer border flex items-center gap-2 ${
                       active
@@ -595,29 +648,30 @@ export default function NewArticleView({
                   const created = await onCreateTemplate(values);
                   if (created) {
                     setTemplateId(created.id);
-                    setTemplateTouched(true);
                     setInlineCreateOpen(false);
                   }
                 }}
                 onCancel={() => setInlineCreateOpen(false)}
               />
-            ) : (
-              previewMd.trim().length > 0 && (
-                <div
-                  data-template-preview="1"
-                  className="rounded-lg bg-t-panel/60 border border-t-border/45 px-3 py-2.5 space-y-1"
-                >
-                  <div className="flex items-center justify-between text-[10.5px] text-[var(--text-tertiary)]">
-                    <span>模板内容预览</span>
-                    {selectedTemplate?.md.includes("{{") && (
-                      <span>占位符已按当前标题与日期实时替换</span>
-                    )}
-                  </div>
-                  <pre className="m-0 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)] whitespace-pre-wrap break-words max-h-36 overflow-y-auto">
-                    {previewMd}
-                  </pre>
+            ) : selectedTemplate ? (
+              <div
+                data-template-preview="1"
+                className="rounded-lg bg-t-panel/60 border border-t-border/45 px-3 py-2.5 space-y-1"
+              >
+                <div className="flex items-center justify-between text-[10.5px] text-[var(--text-tertiary)]">
+                  <span>模板内容预览</span>
+                  {selectedTemplate.md.includes("{{") && (
+                    <span>占位符已按当前标题与日期实时替换</span>
+                  )}
                 </div>
-              )
+                <pre className="m-0 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)] whitespace-pre-wrap break-words max-h-36 overflow-y-auto">
+                  {previewMd || "（空模板）"}
+                </pre>
+              </div>
+            ) : (
+              <div data-blank-document-hint="1" className="text-[11px] text-[var(--text-tertiary)]">
+                未选择模板，正文将从空白开始。
+              </div>
             )}
           </div>
         </div>

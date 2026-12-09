@@ -37,7 +37,6 @@ import {
 import { validateSlug } from "@shared/tydora-format";
 import { BLOG_FRONTEND_URL, IS_DEMO, isReadOnlyNote, type NoteSummary } from "../../api/notesApi";
 import { SIDE_MIN_W, type PullState } from "../../state/useSidebarLayout";
-import { formatRelativeTime } from "../../utils/markdownMeta";
 import {
   clearAllFolded,
   isFolded,
@@ -1683,9 +1682,6 @@ export default function Sidebar({
                 <Lock className="w-3 h-3 text-[var(--text-tertiary)]" aria-hidden="true" />
               </span>
             )}
-            <span className="text-[10px] shrink-0 text-[var(--text-tertiary)] tabular-nums">
-              {formatRelativeTime(note.updated)}
-            </span>
           </button>
           {isMobile && (
             <button
@@ -2300,9 +2296,8 @@ export default function Sidebar({
                       </span>
                     )}
                   </div>
-                  <div className="mt-1 pl-3.5 flex items-center justify-between text-[10px] text-[var(--text-tertiary)]">
+                  <div className="mt-1 pl-3.5 text-[10px] text-[var(--text-tertiary)]">
                     <span className="font-mono truncate max-w-[120px]">{n.slug}</span>
-                    <span className="shrink-0 tabular-nums">{formatRelativeTime(n.updated)}</span>
                   </div>
                 </button>
                 {isMobile && (
