@@ -572,26 +572,50 @@ export function deploymentOutputPassed(output) {
   });
 }
 
+function runNativePush(logFile) {
+  const statusFile = `${logFile}.exitcode`;
+  for (const file of [logFile, statusFile]) {
+    if (existsSync(file)) unlinkSync(file);
+  }
+  const quote = (value) => `'${value.replaceAll("'", "''")}'`;
+  const inner = [
+    `Set-Location ${quote(defaultRoot)}`,
+    `git push origin main 2>&1 | Out-File -FilePath ${quote(logFile)} -Encoding utf8`,
+    "$code = $LASTEXITCODE",
+    `[IO.File]::WriteAllText(${quote(statusFile)}, [string]$code)`,
+    "exit $code",
+  ].join("; ");
+  const encoded = Buffer.from(inner, "utf16le").toString("base64");
+  const outer = `$r = ([wmiclass]'Win32_Process').Create('powershell.exe -NoProfile -EncodedCommand ${encoded}'); if ($r.ReturnValue -ne 0) { exit $r.ReturnValue }; $deadline = (Get-Date).AddMinutes(25); while (-not (Test-Path ${quote(statusFile)})) { if ((Get-Date) -gt $deadline) { exit 124 }; Start-Sleep -Seconds 1 }; exit [int](Get-Content ${quote(statusFile)})`;
+  const result = spawnSync("powershell.exe", ["-NoProfile", "-Command", outer], {
+    cwd: defaultRoot,
+    encoding: "utf8",
+    shell: false,
+    timeout: 30 * 60 * 1000,
+  });
+  const output = existsSync(logFile) ? readFileSync(logFile, "utf8") : "";
+  if (result.error || result.status !== 0) {
+    throw new Error(`WMI 原生 PowerShell push 失败：${result.error?.message ?? result.stderr ?? output}`);
+  }
+  return output;
+}
+
 function pushAndDeploy(document, runDir) {
   const base = path.basename(document, ".md");
-  const pushEnv = {
-    ...process.env,
-    HTTPS_PROXY: "http://127.0.0.1:7890",
-    HTTP_PROXY: "http://127.0.0.1:7890",
-  };
-  const pushOutput = runDelivery(
-    "powershell.exe",
-    ["-NoProfile", "-Command", "git push origin main"],
-    path.join(runDir, `${base}-push.log`),
-    pushEnv,
-  );
+  const pushOutput = runNativePush(path.join(runDir, `${base}-push.log`));
   const deployEnv = { ...process.env };
   for (const key of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) {
     delete deployEnv[key];
   }
   const deployOutput = runDelivery(
-    "powershell.exe",
-    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(defaultRoot, "deploy", "deploy.ps1")],
+    "C:/Windows/System32/OpenSSH/ssh.exe",
+    [
+      "-i", process.env.ALIYUN_KEY || path.join(homedir(), ".ssh", "aliyun"),
+      "-o", "BatchMode=yes",
+      "-o", "ConnectTimeout=10",
+      "root@120.77.70.138",
+      "rm -f /root/upload/tydora-main.bundle && bash /root/upload/deploy-remote.sh",
+    ],
     path.join(runDir, `${base}-deploy.log`),
     deployEnv,
   );
