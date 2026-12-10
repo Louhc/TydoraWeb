@@ -78,7 +78,7 @@ test("buildPhasePrompt isolates one phase and requires an explicit result", (t) 
   assert.match(prompt, /只执行 docs\/plan\.md 中的 Phase P01/);
   assert.match(prompt, /不要提前实施后续 Phase/);
   assert.match(prompt, /不要自行 commit、push 或部署/);
-  assert.match(prompt, /每个文档任务全部完成后推送和部署/);
+  assert.match(prompt, /每个文档任务的全部 Phase 完成后统一提交、推送和部署/);
   assert.match(prompt, /PHASE_RESULT: COMPLETED/);
   assert.match(prompt, /只修改当前阶段/);
 });

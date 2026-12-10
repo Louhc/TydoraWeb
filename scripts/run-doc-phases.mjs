@@ -69,7 +69,7 @@ export function buildPhasePrompt(phase, root = defaultRoot) {
 1. 先完整阅读 AGENTS.md、${phase.document} 全文，尤其是本 Phase 的目标、范围、技术设计、实施步骤、验收条件，以及前置 Phase 的实际交接记录。遵守项目及子目录 AGENTS.md。
 2. 只实施 Phase ${phase.id}，不要提前实施后续 Phase，不要重做已完成 Phase，也不要执行另一份文档中的 Phase。若发现其他 Phase 的问题，只在当前文档中交接记录。若代码或文档已有本 Phase 的中断执行痕迹，先审计现有改动并继续完成，不要重复或回退已完成工作。
 3. 全自动完成调查、代码修改和真实验证，不进入 Plan mode，不调用 AskUserQuestion，不启动其他 Kimi 会话或编排器。普通可逆工作直接执行；若确实被阻塞，记录原因并结束，不要等待用户。
-4. 保留工作区已有改动，不覆盖、清理或回退他人修改。不要自行 commit、push 或部署，由编排器在 Phase 验收后提交，并在每个文档任务全部完成后推送和部署。不要操作生产 Vault，不批量修改历史用户文档。
+4. 保留工作区已有改动，不覆盖、清理或回退他人修改。不要自行 commit、push 或部署，由编排器在每个文档任务的全部 Phase 完成后统一提交、推送和部署。不要操作生产 Vault，不批量修改历史用户文档。
 5. 严格遵守该文档的 In Scope / Out of Scope。显示层不得改变原始 Markdown；需要浏览器验证时使用最新代码和临时数据并自行清理运行环境。
 6. 完成本 Phase 要求的实现与测试。TS 改动必须通过 npm run typecheck；按文档执行对应构建、自动化测试和浏览器探针。未执行或未通过的项目必须如实记录，不得伪造成功。
 7. 持续更新 ${phase.document} 中本 Phase 的 Status、Execution Report、Testing and Verification、Phase Conclusion 及第三章路线图；保留历史执行记录。只有实际完成本 Phase 验收后才能标记 Completed。最后不要修改 orchestrator 脚本或其测试。
@@ -528,7 +528,7 @@ export function changedPathsSinceSnapshot(before, after) {
     .sort();
 }
 
-function resumedPhaseSnapshot() {
+function resumedTaskSnapshot() {
   const preserved = new Set([
     "AGENTS.md",
     "docs/template.md",
@@ -540,22 +540,21 @@ function resumedPhaseSnapshot() {
   return Object.fromEntries(Object.entries(worktreeSnapshot()).filter(([file]) => preserved.has(file)));
 }
 
-function phaseCommitMessage(phase) {
-  const scope = phase.document === "docs/blog-title-plan.md" ? "blog" : "ux";
-  const type = scope === "ux" && phase.id === "P05" ? "docs" : "feat";
+function taskCommitMessage(document) {
+  const blog = document === "docs/blog-title-plan.md";
   return {
-    subject: `${type}(${scope}): 完成 ${phase.id} ${phase.title}`,
-    body: `- 完成 ${phase.document} 的 ${phase.id}\n- 通过该 Phase 要求的构建、测试与验收`,
+    subject: blog ? "feat(blog): 完成博客标题规范化" : "feat(ux): 完成用户体验优化与架构评估",
+    body: `- 完成 ${document} 的全部 Phase\n- 通过任务记录的构建、测试与整体验收`,
   };
 }
 
-function commitPhase(phase, before) {
+function commitTask(document, before) {
   const paths = changedPathsSinceSnapshot(before, worktreeSnapshot());
   if (paths.length) gitResult(["add", "-A", "--", ...paths]);
   const staged = gitResult(["diff", "--cached", "--name-only"]).split(/\r?\n/).filter(Boolean);
   const unexpected = staged.filter((file) => !paths.includes(file));
-  if (unexpected.length) throw new Error(`暂存区包含非本 Phase 文件：${unexpected.join(", ")}`);
-  const message = phaseCommitMessage(phase);
+  if (unexpected.length) throw new Error(`暂存区包含非本任务文件：${unexpected.join(", ")}`);
+  const message = taskCommitMessage(document);
   gitResult(["commit", ...(paths.length ? [] : ["--allow-empty"]), "-m", message.subject, "-m", message.body]);
   return { hash: gitResult(["rev-parse", "HEAD"]).trim(), paths, subject: message.subject };
 }
@@ -699,12 +698,15 @@ async function main() {
     state.server = { origin: server.origin, wsUrl: server.wsUrl };
     writeJson(statePath, state);
 
-    let resumeDirtyPhase = process.argv.includes("--resume-dirty-phase");
+    const taskBaselines = new Map();
+    let resumeDirtyTask = process.argv.includes("--resume-dirty-task");
     for (const phase of plan) {
       const item = state.phases.find((candidate) => candidate.document === phase.document && candidate.id === phase.id);
       if (phase.skipped) continue;
-      const beforePhase = resumeDirtyPhase ? resumedPhaseSnapshot() : worktreeSnapshot();
-      resumeDirtyPhase = false;
+      if (!taskBaselines.has(phase.document)) {
+        taskBaselines.set(phase.document, resumeDirtyTask ? resumedTaskSnapshot() : worktreeSnapshot());
+        resumeDirtyTask = false;
+      }
       item.status = "running";
       item.startedAt = new Date().toISOString();
       writeJson(statePath, state);
@@ -758,19 +760,18 @@ async function main() {
         writeJson(statePath, state);
         throw new Error(`${phase.document} ${phase.id} 未通过：${state.failure.reason}；后续 Phase 已停止`);
       }
-      item.status = "committing";
-      writeJson(statePath, state);
-      const commit = commitPhase(phase, beforePhase);
-      item.commit = commit;
       item.status = "completed";
       writeJson(statePath, state);
-      console.log(`[orchestrator] COMMIT ${phase.document} ${phase.id} ${commit.hash} ${commit.subject}`);
 
       const taskPhases = collectPhasePlan().filter((candidate) => candidate.document === phase.document);
       const taskComplete = taskPhases.every((candidate) => candidate.skipped);
       const delivered = state.taskDeliveries.some((delivery) => delivery.document === phase.document);
       if (taskComplete && !delivered) {
-        state.delivery = { document: phase.document, status: "pushing-and-deploying", startedAt: new Date().toISOString() };
+        state.delivery = { document: phase.document, status: "committing", startedAt: new Date().toISOString() };
+        writeJson(statePath, state);
+        const commit = commitTask(phase.document, taskBaselines.get(phase.document));
+        console.log(`[orchestrator] COMMIT ${phase.document} ${commit.hash} ${commit.subject}`);
+        state.delivery = { document: phase.document, status: "pushing-and-deploying", commit };
         writeJson(statePath, state);
         console.log(`[orchestrator] DELIVERY ${phase.document} push + deploy`);
         const delivery = pushAndDeploy(phase.document, runDir);
