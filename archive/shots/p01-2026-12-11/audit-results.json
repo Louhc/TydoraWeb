@@ -1,0 +1,3634 @@
+{
+  "generatedAt": "2026-12-10T18:01:15.605Z",
+  "screenshots": [
+    "04-home-mobile-320-light.png",
+    "03-home-mobile-390-light.png",
+    "01-home-desktop-light.png",
+    "02-home-desktop-dark.png",
+    "08-search-desktop-light.png",
+    "09-search-mobile-390-light.png",
+    "07-article-mobile-390-light.png",
+    "05-article-desktop-light.png",
+    "06-article-desktop-dark.png",
+    "10-archive-desktop-light.png",
+    "11-about-desktop-light.png",
+    "12-paper-public-desktop-light.png",
+    "13-paper-public-desktop-dark.png",
+    "14-paper-public-mobile-notes.png",
+    "15-paper-public-mobile-pdf.png",
+    "16-editor-desktop-light.png",
+    "17-editor-desktop-dark.png",
+    "19-composer-desktop.png",
+    "20-composer-mobile-390.png",
+    "18-editor-mobile-390.png",
+    "21-editor-paper-desktop.png",
+    "22-editor-paper-mobile.png",
+    "23-editor-paper-mobile-pdf.png"
+  ],
+  "measurements": {
+    "home-320": {
+      "url": "/",
+      "viewport": {
+        "width": 327,
+        "height": 863
+      },
+      "documentWidth": 327,
+      "bodyWidth": 327,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 57,
+        "right": 320
+      },
+      "brand": {
+        "x": 18,
+        "y": 4,
+        "width": 78,
+        "height": 50,
+        "right": 96
+      },
+      "nav": {
+        "x": 112,
+        "y": 2,
+        "width": 215,
+        "height": 53,
+        "right": 327
+      },
+      "prose": null,
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 36,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 25,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "全部文章",
+          "width": 76,
+          "height": 33
+        },
+        {
+          "label": "#技术2",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX2",
+          "width": 61,
+          "height": 33
+        },
+        {
+          "label": "#架构1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#设计1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#设计",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#架构",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        }
+      ]
+    },
+    "home-360": {
+      "url": "/",
+      "viewport": {
+        "width": 360,
+        "height": 844
+      },
+      "documentWidth": 360,
+      "bodyWidth": 360,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 360,
+        "height": 57,
+        "right": 360
+      },
+      "brand": {
+        "x": 18,
+        "y": 4,
+        "width": 93,
+        "height": 50,
+        "right": 111
+      },
+      "nav": {
+        "x": 127,
+        "y": 2,
+        "width": 215,
+        "height": 53,
+        "right": 342
+      },
+      "prose": null,
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 36,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 25,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "全部文章",
+          "width": 76,
+          "height": 33
+        },
+        {
+          "label": "#技术2",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX2",
+          "width": 61,
+          "height": 33
+        },
+        {
+          "label": "#架构1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#设计1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#设计",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#架构",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        }
+      ]
+    },
+    "home-375": {
+      "url": "/",
+      "viewport": {
+        "width": 375,
+        "height": 844
+      },
+      "documentWidth": 375,
+      "bodyWidth": 375,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 375,
+        "height": 57,
+        "right": 375
+      },
+      "brand": {
+        "x": 18,
+        "y": 4,
+        "width": 104,
+        "height": 50,
+        "right": 122
+      },
+      "nav": {
+        "x": 138,
+        "y": 2,
+        "width": 219,
+        "height": 53,
+        "right": 357
+      },
+      "prose": null,
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 36,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 26,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "全部文章",
+          "width": 76,
+          "height": 33
+        },
+        {
+          "label": "#技术2",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX2",
+          "width": 61,
+          "height": 33
+        },
+        {
+          "label": "#架构1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#设计1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#设计",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#架构",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        }
+      ]
+    },
+    "home-390": {
+      "url": "/",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 57,
+        "right": 390
+      },
+      "brand": {
+        "x": 18,
+        "y": 4,
+        "width": 108,
+        "height": 50,
+        "right": 126
+      },
+      "nav": {
+        "x": 142,
+        "y": 2,
+        "width": 230,
+        "height": 53,
+        "right": 372
+      },
+      "prose": null,
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 36,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 27,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "全部文章",
+          "width": 76,
+          "height": 33
+        },
+        {
+          "label": "#技术2",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX2",
+          "width": 61,
+          "height": 33
+        },
+        {
+          "label": "#架构1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#设计1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#设计",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#架构",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        }
+      ]
+    },
+    "home-430": {
+      "url": "/",
+      "viewport": {
+        "width": 430,
+        "height": 844
+      },
+      "documentWidth": 430,
+      "bodyWidth": 430,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 430,
+        "height": 57,
+        "right": 430
+      },
+      "brand": {
+        "x": 18,
+        "y": 16,
+        "width": 120,
+        "height": 25,
+        "right": 138
+      },
+      "nav": {
+        "x": 158,
+        "y": 13,
+        "width": 254,
+        "height": 32,
+        "right": 412
+      },
+      "prose": null,
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 36,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "全部文章",
+          "width": 76,
+          "height": 33
+        },
+        {
+          "label": "#技术2",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX2",
+          "width": 61,
+          "height": 33
+        },
+        {
+          "label": "#架构1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#设计1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#设计",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#架构",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        }
+      ]
+    },
+    "home-768": {
+      "url": "/",
+      "viewport": {
+        "width": 768,
+        "height": 900
+      },
+      "documentWidth": 753,
+      "bodyWidth": 753,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 753,
+        "height": 57,
+        "right": 753
+      },
+      "brand": {
+        "x": 18,
+        "y": 16,
+        "width": 120,
+        "height": 25,
+        "right": 138
+      },
+      "nav": {
+        "x": 436,
+        "y": 11,
+        "width": 299,
+        "height": 34,
+        "right": 735
+      },
+      "prose": null,
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 60,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "全部文章",
+          "width": 76,
+          "height": 33
+        },
+        {
+          "label": "#技术2",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX2",
+          "width": 61,
+          "height": 33
+        },
+        {
+          "label": "#架构1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#设计1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#设计",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#架构",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        }
+      ]
+    },
+    "home-1024": {
+      "url": "/",
+      "viewport": {
+        "width": 1024,
+        "height": 900
+      },
+      "documentWidth": 1009,
+      "bodyWidth": 1009,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 1009,
+        "height": 57,
+        "right": 1009
+      },
+      "brand": {
+        "x": 24,
+        "y": 16,
+        "width": 120,
+        "height": 25,
+        "right": 144
+      },
+      "nav": {
+        "x": 650,
+        "y": 11,
+        "width": 335,
+        "height": 34,
+        "right": 985
+      },
+      "prose": null,
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 60,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 68,
+          "height": 32
+        },
+        {
+          "label": "全部文章",
+          "width": 76,
+          "height": 33
+        },
+        {
+          "label": "#技术2",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX2",
+          "width": 61,
+          "height": 33
+        },
+        {
+          "label": "#架构1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#设计1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#设计",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#架构",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        }
+      ]
+    },
+    "home-1280": {
+      "url": "/",
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "documentWidth": 1265,
+      "bodyWidth": 1265,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 113,
+        "y": 0,
+        "width": 1040,
+        "height": 57,
+        "right": 1153
+      },
+      "brand": {
+        "x": 137,
+        "y": 16,
+        "width": 120,
+        "height": 25,
+        "right": 256
+      },
+      "nav": {
+        "x": 794,
+        "y": 11,
+        "width": 335,
+        "height": 34,
+        "right": 1129
+      },
+      "prose": null,
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 60,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 68,
+          "height": 32
+        },
+        {
+          "label": "全部文章",
+          "width": 76,
+          "height": 33
+        },
+        {
+          "label": "#技术2",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX2",
+          "width": 61,
+          "height": 33
+        },
+        {
+          "label": "#架构1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#设计1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#设计",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#架构",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        }
+      ]
+    },
+    "home-1440": {
+      "url": "/",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentWidth": 1425,
+      "bodyWidth": 1425,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 193,
+        "y": 0,
+        "width": 1040,
+        "height": 57,
+        "right": 1233
+      },
+      "brand": {
+        "x": 217,
+        "y": 16,
+        "width": 120,
+        "height": 25,
+        "right": 336
+      },
+      "nav": {
+        "x": 874,
+        "y": 11,
+        "width": 335,
+        "height": 34,
+        "right": 1209
+      },
+      "prose": null,
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 60,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 68,
+          "height": 32
+        },
+        {
+          "label": "全部文章",
+          "width": 76,
+          "height": 33
+        },
+        {
+          "label": "#技术2",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX2",
+          "width": 61,
+          "height": 33
+        },
+        {
+          "label": "#架构1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#设计1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#设计",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#架构",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        }
+      ]
+    },
+    "home-1920": {
+      "url": "/",
+      "viewport": {
+        "width": 1920,
+        "height": 900
+      },
+      "documentWidth": 1905,
+      "bodyWidth": 1905,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 433,
+        "y": 0,
+        "width": 1040,
+        "height": 57,
+        "right": 1473
+      },
+      "brand": {
+        "x": 457,
+        "y": 16,
+        "width": 120,
+        "height": 25,
+        "right": 576
+      },
+      "nav": {
+        "x": 1114,
+        "y": 11,
+        "width": 335,
+        "height": 34,
+        "right": 1449
+      },
+      "prose": null,
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 60,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 68,
+          "height": 32
+        },
+        {
+          "label": "全部文章",
+          "width": 76,
+          "height": 33
+        },
+        {
+          "label": "#技术2",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX2",
+          "width": 61,
+          "height": 33
+        },
+        {
+          "label": "#架构1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#设计1",
+          "width": 70,
+          "height": 33
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#设计",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#UX",
+          "width": 39,
+          "height": 23
+        },
+        {
+          "label": "#架构",
+          "width": 48,
+          "height": 23
+        },
+        {
+          "label": "#技术",
+          "width": 48,
+          "height": 23
+        }
+      ]
+    },
+    "article-320": {
+      "url": "/ux-reading.html",
+      "viewport": {
+        "width": 327,
+        "height": 863
+      },
+      "documentWidth": 327,
+      "bodyWidth": 327,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 57,
+        "right": 320
+      },
+      "brand": {
+        "x": 18,
+        "y": 4,
+        "width": 78,
+        "height": 50,
+        "right": 96
+      },
+      "nav": {
+        "x": 112,
+        "y": 2,
+        "width": 215,
+        "height": 53,
+        "right": 327
+      },
+      "prose": {
+        "x": 20,
+        "y": 398,
+        "width": 280,
+        "height": 1539,
+        "right": 300
+      },
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 36,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 25,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "复制",
+          "width": 43,
+          "height": 27
+        },
+        {
+          "label": "回到顶部 ↑",
+          "width": 71,
+          "height": 23
+        }
+      ],
+      "codeOverflow": [
+        {
+          "client": 278,
+          "scroll": 278
+        }
+      ],
+      "tableOverflow": [
+        {
+          "client": 278,
+          "scroll": 278
+        }
+      ],
+      "mobileToc": "block"
+    },
+    "article-390": {
+      "url": "/ux-reading.html",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 57,
+        "right": 390
+      },
+      "brand": {
+        "x": 18,
+        "y": 4,
+        "width": 108,
+        "height": 50,
+        "right": 126
+      },
+      "nav": {
+        "x": 142,
+        "y": 2,
+        "width": 230,
+        "height": 53,
+        "right": 372
+      },
+      "prose": {
+        "x": 20,
+        "y": 398,
+        "width": 350,
+        "height": 1341,
+        "right": 370
+      },
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 36,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 27,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "复制",
+          "width": 43,
+          "height": 27
+        },
+        {
+          "label": "回到顶部 ↑",
+          "width": 71,
+          "height": 23
+        }
+      ],
+      "codeOverflow": [
+        {
+          "client": 348,
+          "scroll": 348
+        }
+      ],
+      "tableOverflow": [
+        {
+          "client": 348,
+          "scroll": 348
+        }
+      ],
+      "mobileToc": "block"
+    },
+    "article-768": {
+      "url": "/ux-reading.html",
+      "viewport": {
+        "width": 768,
+        "height": 900
+      },
+      "documentWidth": 753,
+      "bodyWidth": 753,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 753,
+        "height": 57,
+        "right": 753
+      },
+      "brand": {
+        "x": 18,
+        "y": 16,
+        "width": 120,
+        "height": 25,
+        "right": 138
+      },
+      "nav": {
+        "x": 436,
+        "y": 11,
+        "width": 299,
+        "height": 34,
+        "right": 735
+      },
+      "prose": {
+        "x": 20,
+        "y": 336,
+        "width": 713,
+        "height": 1208,
+        "right": 733
+      },
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 60,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "复制",
+          "width": 43,
+          "height": 27
+        },
+        {
+          "label": "回到顶部 ↑",
+          "width": 71,
+          "height": 23
+        }
+      ],
+      "codeOverflow": [
+        {
+          "client": 711,
+          "scroll": 711
+        }
+      ],
+      "tableOverflow": [
+        {
+          "client": 711,
+          "scroll": 711
+        }
+      ],
+      "mobileToc": "block"
+    },
+    "article-1280": {
+      "url": "/ux-reading.html",
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "documentWidth": 1265,
+      "bodyWidth": 1265,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 113,
+        "y": 0,
+        "width": 1040,
+        "height": 57,
+        "right": 1153
+      },
+      "brand": {
+        "x": 137,
+        "y": 16,
+        "width": 120,
+        "height": 25,
+        "right": 256
+      },
+      "nav": {
+        "x": 794,
+        "y": 11,
+        "width": 335,
+        "height": 34,
+        "right": 1129
+      },
+      "prose": {
+        "x": 137,
+        "y": 282,
+        "width": 724,
+        "height": 1208,
+        "right": 861
+      },
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 60,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 68,
+          "height": 32
+        },
+        {
+          "label": "复制",
+          "width": 43,
+          "height": 27
+        },
+        {
+          "label": "回到顶部 ↑",
+          "width": 71,
+          "height": 23
+        }
+      ],
+      "codeOverflow": [
+        {
+          "client": 722,
+          "scroll": 722
+        }
+      ],
+      "tableOverflow": [
+        {
+          "client": 722,
+          "scroll": 722
+        }
+      ],
+      "mobileToc": "none"
+    },
+    "article-1920": {
+      "url": "/ux-reading.html",
+      "viewport": {
+        "width": 1920,
+        "height": 900
+      },
+      "documentWidth": 1905,
+      "bodyWidth": 1905,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 433,
+        "y": 0,
+        "width": 1040,
+        "height": 57,
+        "right": 1473
+      },
+      "brand": {
+        "x": 457,
+        "y": 16,
+        "width": 120,
+        "height": 25,
+        "right": 576
+      },
+      "nav": {
+        "x": 1114,
+        "y": 11,
+        "width": 335,
+        "height": 34,
+        "right": 1449
+      },
+      "prose": {
+        "x": 457,
+        "y": 282,
+        "width": 724,
+        "height": 1208,
+        "right": 1181
+      },
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 60,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 68,
+          "height": 32
+        },
+        {
+          "label": "复制",
+          "width": 43,
+          "height": 27
+        },
+        {
+          "label": "回到顶部 ↑",
+          "width": 71,
+          "height": 23
+        }
+      ],
+      "codeOverflow": [
+        {
+          "client": 722,
+          "scroll": 722
+        }
+      ],
+      "tableOverflow": [
+        {
+          "client": 722,
+          "scroll": 722
+        }
+      ],
+      "mobileToc": "none"
+    },
+    "paper-public-1440": {
+      "url": "/papers/ux-audit.html",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentWidth": 1425,
+      "bodyWidth": 1425,
+      "horizontalOverflow": false,
+      "pdfPages": 3,
+      "pdfCanvases": 3,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 193,
+        "y": 0,
+        "width": 1040,
+        "height": 57,
+        "right": 1233
+      },
+      "brand": {
+        "x": 217,
+        "y": 16,
+        "width": 120,
+        "height": 25,
+        "right": 336
+      },
+      "nav": {
+        "x": 874,
+        "y": 11,
+        "width": 335,
+        "height": 34,
+        "right": 1209
+      },
+      "prose": {
+        "x": 57,
+        "y": 532,
+        "width": 534,
+        "height": 1143,
+        "right": 591
+      },
+      "paperWorkspace": {
+        "x": 28,
+        "y": 139,
+        "width": 1369,
+        "height": 702,
+        "right": 1397
+      },
+      "paperNotes": {
+        "x": 28,
+        "y": 139,
+        "width": 602,
+        "height": 702,
+        "right": 630
+      },
+      "paperPdf": {
+        "x": 644,
+        "y": 139,
+        "width": 753,
+        "height": 702,
+        "right": 1397
+      },
+      "toolbar": {
+        "x": 645,
+        "y": 186,
+        "width": 751,
+        "height": 39,
+        "right": 1396
+      },
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 60,
+          "height": 32
+        },
+        {
+          "label": "切换深色主题",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 68,
+          "height": 32
+        },
+        {
+          "label": "调整笔记与 PDF 分栏宽度",
+          "width": 14,
+          "height": 702
+        },
+        {
+          "label": "缩略图导航",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "上一页",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "下一页",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "缩小",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "放大",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "适应宽度",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "适应页面",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "顺时针旋转",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "全文搜索",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "全屏阅读",
+          "width": 26,
+          "height": 26
+        }
+      ],
+      "toolbarClient": 751,
+      "toolbarScroll": 751,
+      "splitterTabIndex": 0
+    },
+    "paper-public-390": {
+      "url": "/papers/ux-audit.html",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "horizontalOverflow": false,
+      "pdfPages": 3,
+      "pdfCanvases": 3,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 57,
+        "right": 390
+      },
+      "brand": {
+        "x": 18,
+        "y": 4,
+        "width": 108,
+        "height": 50,
+        "right": 126
+      },
+      "nav": {
+        "x": 142,
+        "y": 2,
+        "width": 230,
+        "height": 53,
+        "right": 372
+      },
+      "prose": {
+        "x": 33,
+        "y": 598,
+        "width": 324,
+        "height": 1173,
+        "right": 357
+      },
+      "paperWorkspace": {
+        "x": 16,
+        "y": 131,
+        "width": 358,
+        "height": 699,
+        "right": 374
+      },
+      "paperNotes": {
+        "x": 16,
+        "y": 189,
+        "width": 358,
+        "height": 641,
+        "right": 374
+      },
+      "paperPdf": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0
+      },
+      "toolbar": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0
+      },
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 36,
+          "height": 32
+        },
+        {
+          "label": "切换浅色主题",
+          "width": 27,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "笔记",
+          "width": 175,
+          "height": 37
+        },
+        {
+          "label": "PDF",
+          "width": 175,
+          "height": 37
+        }
+      ],
+      "panel": "notes",
+      "toolbarClient": 0,
+      "toolbarScroll": 0,
+      "notesDisplay": "block",
+      "pdfDisplay": "none"
+    },
+    "paper-public-390-pdf": {
+      "url": "/papers/ux-audit.html",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "horizontalOverflow": false,
+      "pdfPages": 3,
+      "pdfCanvases": 3,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 57,
+        "right": 390
+      },
+      "brand": {
+        "x": 18,
+        "y": 4,
+        "width": 108,
+        "height": 50,
+        "right": 126
+      },
+      "nav": {
+        "x": 142,
+        "y": 2,
+        "width": 230,
+        "height": 53,
+        "right": 372
+      },
+      "prose": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0
+      },
+      "paperWorkspace": {
+        "x": 16,
+        "y": 131,
+        "width": 358,
+        "height": 699,
+        "right": 374
+      },
+      "paperNotes": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0
+      },
+      "paperPdf": {
+        "x": 16,
+        "y": 189,
+        "width": 358,
+        "height": 641,
+        "right": 374
+      },
+      "toolbar": {
+        "x": 17,
+        "y": 236,
+        "width": 356,
+        "height": 39,
+        "right": 373
+      },
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 36,
+          "height": 32
+        },
+        {
+          "label": "切换浅色主题",
+          "width": 27,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "笔记",
+          "width": 175,
+          "height": 37
+        },
+        {
+          "label": "PDF",
+          "width": 175,
+          "height": 37
+        },
+        {
+          "label": "返回笔记",
+          "width": 89,
+          "height": 33
+        },
+        {
+          "label": "缩略图导航",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "上一页",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "下一页",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "缩小",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "放大",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "适应宽度",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "适应页面",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "顺时针旋转",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "全文搜索",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "全屏阅读",
+          "width": 26,
+          "height": 26
+        }
+      ],
+      "toolbarClient": 356,
+      "toolbarScroll": 414
+    },
+    "paper-public-768": {
+      "url": "/papers/ux-audit.html",
+      "viewport": {
+        "width": 768,
+        "height": 900
+      },
+      "documentWidth": 753,
+      "bodyWidth": 753,
+      "horizontalOverflow": false,
+      "pdfPages": 3,
+      "pdfCanvases": 3,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 753,
+        "height": 57,
+        "right": 753
+      },
+      "brand": {
+        "x": 18,
+        "y": 16,
+        "width": 120,
+        "height": 25,
+        "right": 138
+      },
+      "nav": {
+        "x": 436,
+        "y": 11,
+        "width": 299,
+        "height": 34,
+        "right": 735
+      },
+      "prose": {
+        "x": 57,
+        "y": 581,
+        "width": 629,
+        "height": 788,
+        "right": 686
+      },
+      "paperWorkspace": {
+        "x": 28,
+        "y": 139,
+        "width": 697,
+        "height": 741,
+        "right": 725
+      },
+      "paperNotes": {
+        "x": 28,
+        "y": 197,
+        "width": 697,
+        "height": 684,
+        "right": 725
+      },
+      "paperPdf": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0
+      },
+      "toolbar": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0
+      },
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 60,
+          "height": 32
+        },
+        {
+          "label": "切换浅色主题",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "笔记",
+          "width": 345,
+          "height": 37
+        },
+        {
+          "label": "PDF",
+          "width": 345,
+          "height": 37
+        }
+      ],
+      "panel": "notes",
+      "toolbarClient": 0,
+      "toolbarScroll": 0,
+      "notesDisplay": "block",
+      "pdfDisplay": "none"
+    },
+    "paper-public-1024": {
+      "url": "/papers/ux-audit.html",
+      "viewport": {
+        "width": 1024,
+        "height": 900
+      },
+      "documentWidth": 1009,
+      "bodyWidth": 1009,
+      "horizontalOverflow": false,
+      "pdfPages": 3,
+      "pdfCanvases": 3,
+      "pdfTextSpans": 0,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 1009,
+        "height": 57,
+        "right": 1009
+      },
+      "brand": {
+        "x": 24,
+        "y": 16,
+        "width": 120,
+        "height": 25,
+        "right": 144
+      },
+      "nav": {
+        "x": 650,
+        "y": 11,
+        "width": 335,
+        "height": 34,
+        "right": 985
+      },
+      "prose": {
+        "x": 57,
+        "y": 532,
+        "width": 895,
+        "height": 788,
+        "right": 952
+      },
+      "paperWorkspace": {
+        "x": 28,
+        "y": 139,
+        "width": 953,
+        "height": 1929,
+        "right": 981
+      },
+      "paperNotes": {
+        "x": 28,
+        "y": 139,
+        "width": 953,
+        "height": 1209,
+        "right": 981
+      },
+      "paperPdf": {
+        "x": 28,
+        "y": 1373,
+        "width": 953,
+        "height": 696,
+        "right": 981
+      },
+      "toolbar": {
+        "x": 29,
+        "y": 1420,
+        "width": 951,
+        "height": 39,
+        "right": 980
+      },
+      "smallVisibleButtons": [
+        {
+          "label": "搜索文章",
+          "width": 60,
+          "height": 32
+        },
+        {
+          "label": "切换浅色主题",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "打开写作后台",
+          "width": 68,
+          "height": 32
+        },
+        {
+          "label": "缩略图导航",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "上一页",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "下一页",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "缩小",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "放大",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "适应宽度",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "适应页面",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "顺时针旋转",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "全文搜索",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "全屏阅读",
+          "width": 26,
+          "height": 26
+        }
+      ],
+      "panel": "notes",
+      "toolbarClient": 951,
+      "toolbarScroll": 951,
+      "notesDisplay": "block",
+      "pdfDisplay": "flex"
+    },
+    "editor-1440": {
+      "url": "/edit/",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": null,
+      "brand": null,
+      "nav": null,
+      "prose": null,
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": {
+        "x": 240,
+        "y": 48,
+        "width": 1200,
+        "height": 36,
+        "right": 1440
+      },
+      "smallVisibleButtons": [
+        {
+          "label": "新建文章",
+          "width": 62,
+          "height": 30
+        },
+        {
+          "label": "全部",
+          "width": 69,
+          "height": 28
+        },
+        {
+          "label": "草稿",
+          "width": 69,
+          "height": 28
+        },
+        {
+          "label": "已发布",
+          "width": 69,
+          "height": 28
+        },
+        {
+          "label": "排序方式",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "新建文件夹",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "定位当前文章",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "展开全部",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "notes",
+          "width": 220,
+          "height": 28
+        },
+        {
+          "label": "papers",
+          "width": 220,
+          "height": 28
+        },
+        {
+          "label": "打开文章：从阅读到写作：TydoraWeb 的体验基线",
+          "width": 220,
+          "height": 32
+        },
+        {
+          "label": "打开工作台设置",
+          "width": 59,
+          "height": 28
+        },
+        {
+          "label": "切换左侧文章栏",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "即时渲染 (Ctrl+/)",
+          "width": 58,
+          "height": 24
+        },
+        {
+          "label": "源码模式 (Ctrl+/)",
+          "width": 58,
+          "height": 24
+        },
+        {
+          "label": "在博客前台查看当前文章",
+          "width": 60,
+          "height": 28
+        },
+        {
+          "label": "发布",
+          "width": 68,
+          "height": 28
+        },
+        {
+          "label": "切换右侧栏",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "加粗 (⌘B)",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "斜体 (⌘I)",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "删除线",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "行内代码 (⌘E)",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "标题级别",
+          "width": 38,
+          "height": 28
+        },
+        {
+          "label": "无序列表",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "有序列表",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "任务列表",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "引用块",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "代码块",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "超链接 (⌘K)",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "插入表格",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "上传图片",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "行内公式",
+          "width": 34,
+          "height": 28
+        },
+        {
+          "label": "块级公式",
+          "width": 40,
+          "height": 28
+        },
+        {
+          "label": "下划线样式（直线/波浪/双线/虚线/点线）",
+          "width": 38,
+          "height": 28
+        },
+        {
+          "label": "文字颜色",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "高亮底色",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "注音 (Ruby 振り仮名)",
+          "width": 35,
+          "height": 28
+        },
+        {
+          "label": "展开文档属性",
+          "width": 24,
+          "height": 24
+        },
+        {
+          "label": "Plain Text",
+          "width": 64,
+          "height": 20
+        },
+        {
+          "label": "切换主题",
+          "width": 28,
+          "height": 28
+        }
+      ],
+      "saveLabelVisible": false,
+      "toolbarButtons": 35
+    },
+    "composer-390": {
+      "url": "/edit/",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": null,
+      "brand": null,
+      "nav": null,
+      "prose": null,
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": null,
+      "smallVisibleButtons": [
+        {
+          "label": "新建文章",
+          "width": 62,
+          "height": 30
+        },
+        {
+          "label": "全部",
+          "width": 69,
+          "height": 28
+        },
+        {
+          "label": "草稿",
+          "width": 69,
+          "height": 28
+        },
+        {
+          "label": "已发布",
+          "width": 69,
+          "height": 28
+        },
+        {
+          "label": "排序方式",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "新建文件夹",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "定位当前文章",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "展开全部",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "notes",
+          "width": 220,
+          "height": 28
+        },
+        {
+          "label": "papers",
+          "width": 220,
+          "height": 28
+        },
+        {
+          "label": "打开文章：从阅读到写作：TydoraWeb 的体验基线",
+          "width": 220,
+          "height": 32
+        },
+        {
+          "label": "打开工作台设置",
+          "width": 59,
+          "height": 28
+        },
+        {
+          "label": "切换左侧文章栏",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "即时渲染 (Ctrl+/)",
+          "width": 26,
+          "height": 22
+        },
+        {
+          "label": "源码模式 (Ctrl+/)",
+          "width": 26,
+          "height": 22
+        },
+        {
+          "label": "打开博客前台主页",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "发布",
+          "width": 62,
+          "height": 28
+        },
+        {
+          "label": "切换右侧栏",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "返回Esc",
+          "width": 79,
+          "height": 40
+        },
+        {
+          "label": "根目录",
+          "width": 68,
+          "height": 24
+        },
+        {
+          "label": "新建目录",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "管理模板",
+          "width": 43,
+          "height": 84
+        },
+        {
+          "label": "创建并开始写作",
+          "width": 74,
+          "height": 40
+        },
+        {
+          "label": "全局搜索 (⌘⇧F)",
+          "width": 8,
+          "height": 32
+        },
+        {
+          "label": "文档大纲",
+          "width": 8,
+          "height": 32
+        },
+        {
+          "label": "文档属性、标签与操作",
+          "width": 8,
+          "height": 32
+        },
+        {
+          "label": "信息层级",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "小节与目录",
+          "width": 40,
+          "height": 28
+        },
+        {
+          "label": "复杂内容",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "文末导航",
+          "width": 28,
+          "height": 28
+        }
+      ]
+    },
+    "editor-390": {
+      "url": "/edit/",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "horizontalOverflow": false,
+      "pdfPages": 0,
+      "pdfCanvases": 0,
+      "pdfTextSpans": 0,
+      "header": null,
+      "brand": null,
+      "nav": null,
+      "prose": null,
+      "paperWorkspace": null,
+      "paperNotes": null,
+      "paperPdf": null,
+      "toolbar": {
+        "x": 0,
+        "y": 44,
+        "width": 390,
+        "height": 42,
+        "right": 390
+      },
+      "smallVisibleButtons": [
+        {
+          "label": "新建文章",
+          "width": 62,
+          "height": 30
+        },
+        {
+          "label": "关闭侧栏",
+          "width": 30,
+          "height": 30
+        },
+        {
+          "label": "全部",
+          "width": 96,
+          "height": 28
+        },
+        {
+          "label": "草稿",
+          "width": 96,
+          "height": 28
+        },
+        {
+          "label": "已发布",
+          "width": 96,
+          "height": 28
+        },
+        {
+          "label": "排序方式",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "新建文件夹",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "定位当前文章",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "展开全部",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "notes",
+          "width": 299,
+          "height": 28
+        },
+        {
+          "label": "papers",
+          "width": 299,
+          "height": 28
+        },
+        {
+          "label": "打开文章：从阅读到写作：TydoraWeb 的体验基线",
+          "width": 261,
+          "height": 32
+        },
+        {
+          "label": "更多操作：从阅读到写作：TydoraWeb 的体验基线",
+          "width": 36,
+          "height": 36
+        },
+        {
+          "label": "打开工作台设置",
+          "width": 59,
+          "height": 28
+        },
+        {
+          "label": "切换左侧文章栏",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "即时渲染 (Ctrl+/)",
+          "width": 26,
+          "height": 22
+        },
+        {
+          "label": "源码模式 (Ctrl+/)",
+          "width": 26,
+          "height": 22
+        },
+        {
+          "label": "在博客前台查看当前文章",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "发布",
+          "width": 62,
+          "height": 28
+        },
+        {
+          "label": "切换右侧栏",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "加粗 (⌘B)",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "斜体 (⌘I)",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "删除线",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "行内代码 (⌘E)",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "标题级别",
+          "width": 42,
+          "height": 34
+        },
+        {
+          "label": "无序列表",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "有序列表",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "任务列表",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "引用块",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "代码块",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "超链接 (⌘K)",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "插入表格",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "上传图片",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "行内公式",
+          "width": 38,
+          "height": 34
+        },
+        {
+          "label": "块级公式",
+          "width": 44,
+          "height": 34
+        },
+        {
+          "label": "下划线样式（直线/波浪/双线/虚线/点线）",
+          "width": 42,
+          "height": 34
+        },
+        {
+          "label": "文字颜色",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "高亮底色",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "注音 (Ruby 振り仮名)",
+          "width": 39,
+          "height": 34
+        },
+        {
+          "label": "展开文档属性",
+          "width": 24,
+          "height": 24
+        }
+      ],
+      "saveText": [
+        "从阅读到写作：TydoraWeb 的体验基线",
+        "发布"
+      ]
+    },
+    "editor-paper-1440": {
+      "url": "/edit/",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentWidth": 1440,
+      "bodyWidth": 1440,
+      "horizontalOverflow": false,
+      "pdfPages": 3,
+      "pdfCanvases": 3,
+      "pdfTextSpans": 0,
+      "header": null,
+      "brand": null,
+      "nav": null,
+      "prose": null,
+      "paperWorkspace": {
+        "x": 240,
+        "y": 84,
+        "width": 1200,
+        "height": 816,
+        "right": 1440
+      },
+      "paperNotes": {
+        "x": 240,
+        "y": 84,
+        "width": 504,
+        "height": 816,
+        "right": 744
+      },
+      "paperPdf": {
+        "x": 751,
+        "y": 84,
+        "width": 689,
+        "height": 816,
+        "right": 1440
+      },
+      "toolbar": {
+        "x": 240,
+        "y": 48,
+        "width": 1200,
+        "height": 36,
+        "right": 1440
+      },
+      "smallVisibleButtons": [
+        {
+          "label": "新建文章",
+          "width": 62,
+          "height": 30
+        },
+        {
+          "label": "全部",
+          "width": 69,
+          "height": 28
+        },
+        {
+          "label": "草稿",
+          "width": 69,
+          "height": 28
+        },
+        {
+          "label": "已发布",
+          "width": 69,
+          "height": 28
+        },
+        {
+          "label": "排序方式",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "新建文件夹",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "定位当前文章",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "展开全部",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "notes",
+          "width": 220,
+          "height": 28
+        },
+        {
+          "label": "papers",
+          "width": 220,
+          "height": 28
+        },
+        {
+          "label": "打开文章：从阅读到写作：TydoraWeb 的体验基线",
+          "width": 220,
+          "height": 32
+        },
+        {
+          "label": "打开工作台设置",
+          "width": 59,
+          "height": 28
+        },
+        {
+          "label": "切换左侧文章栏",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "即时渲染 (Ctrl+/)",
+          "width": 58,
+          "height": 24
+        },
+        {
+          "label": "源码模式 (Ctrl+/)",
+          "width": 58,
+          "height": 24
+        },
+        {
+          "label": "在博客前台查看当前文章",
+          "width": 60,
+          "height": 28
+        },
+        {
+          "label": "发布",
+          "width": 68,
+          "height": 28
+        },
+        {
+          "label": "切换右侧栏",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "加粗 (⌘B)",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "斜体 (⌘I)",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "删除线",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "行内代码 (⌘E)",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "标题级别",
+          "width": 46,
+          "height": 28
+        },
+        {
+          "label": "无序列表",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "有序列表",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "任务列表",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "引用块",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "代码块",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "超链接 (⌘K)",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "插入表格",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "上传图片",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "行内公式",
+          "width": 34,
+          "height": 28
+        },
+        {
+          "label": "块级公式",
+          "width": 40,
+          "height": 28
+        },
+        {
+          "label": "下划线样式（直线/波浪/双线/虚线/点线）",
+          "width": 38,
+          "height": 28
+        },
+        {
+          "label": "文字颜色",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "高亮底色",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "注音 (Ruby 振り仮名)",
+          "width": 35,
+          "height": 28
+        },
+        {
+          "label": "收起文档属性",
+          "width": 24,
+          "height": 24
+        },
+        {
+          "label": "论文标题，点击编辑",
+          "width": 377,
+          "height": 23
+        },
+        {
+          "label": "年份，点击编辑",
+          "width": 65,
+          "height": 21
+        }
+      ],
+      "toolbarClient": 689,
+      "toolbarScroll": 689,
+      "splitterTabIndex": -1
+    },
+    "editor-paper-390": {
+      "url": "/edit/",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "horizontalOverflow": false,
+      "pdfPages": 3,
+      "pdfCanvases": 3,
+      "pdfTextSpans": 0,
+      "header": null,
+      "brand": null,
+      "nav": null,
+      "prose": null,
+      "paperWorkspace": {
+        "x": 0,
+        "y": 86,
+        "width": 390,
+        "height": 758,
+        "right": 390
+      },
+      "paperNotes": {
+        "x": 0,
+        "y": 127,
+        "width": 390,
+        "height": 717,
+        "right": 390
+      },
+      "paperPdf": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0
+      },
+      "toolbar": {
+        "x": 0,
+        "y": 44,
+        "width": 390,
+        "height": 42,
+        "right": 390
+      },
+      "smallVisibleButtons": [
+        {
+          "label": "新建文章",
+          "width": 62,
+          "height": 30
+        },
+        {
+          "label": "关闭侧栏",
+          "width": 30,
+          "height": 30
+        },
+        {
+          "label": "全部",
+          "width": 96,
+          "height": 28
+        },
+        {
+          "label": "草稿",
+          "width": 96,
+          "height": 28
+        },
+        {
+          "label": "已发布",
+          "width": 96,
+          "height": 28
+        },
+        {
+          "label": "排序方式",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "新建文件夹",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "定位当前文章",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "展开全部",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "notes",
+          "width": 299,
+          "height": 28
+        },
+        {
+          "label": "papers",
+          "width": 299,
+          "height": 28
+        },
+        {
+          "label": "打开文章：从阅读到写作：TydoraWeb 的体验基线",
+          "width": 261,
+          "height": 32
+        },
+        {
+          "label": "更多操作：从阅读到写作：TydoraWeb 的体验基线",
+          "width": 36,
+          "height": 36
+        },
+        {
+          "label": "打开工作台设置",
+          "width": 59,
+          "height": 28
+        },
+        {
+          "label": "切换左侧文章栏",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "即时渲染 (Ctrl+/)",
+          "width": 26,
+          "height": 22
+        },
+        {
+          "label": "源码模式 (Ctrl+/)",
+          "width": 26,
+          "height": 22
+        },
+        {
+          "label": "在博客前台查看当前文章",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "发布",
+          "width": 62,
+          "height": 28
+        },
+        {
+          "label": "切换右侧栏",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "加粗 (⌘B)",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "斜体 (⌘I)",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "删除线",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "行内代码 (⌘E)",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "标题级别",
+          "width": 50,
+          "height": 34
+        },
+        {
+          "label": "无序列表",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "有序列表",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "任务列表",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "引用块",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "代码块",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "超链接 (⌘K)",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "插入表格",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "上传图片",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "行内公式",
+          "width": 38,
+          "height": 34
+        },
+        {
+          "label": "块级公式",
+          "width": 44,
+          "height": 34
+        },
+        {
+          "label": "下划线样式（直线/波浪/双线/虚线/点线）",
+          "width": 42,
+          "height": 34
+        },
+        {
+          "label": "文字颜色",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "高亮底色",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "注音 (Ruby 振り仮名)",
+          "width": 39,
+          "height": 34
+        },
+        {
+          "label": "笔记",
+          "width": 185,
+          "height": 30
+        }
+      ],
+      "toolbarClient": 0,
+      "toolbarScroll": 0
+    },
+    "editor-paper-390-pdf": {
+      "url": "/edit/",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "documentWidth": 390,
+      "bodyWidth": 390,
+      "horizontalOverflow": false,
+      "pdfPages": 3,
+      "pdfCanvases": 3,
+      "pdfTextSpans": 0,
+      "header": null,
+      "brand": null,
+      "nav": null,
+      "prose": null,
+      "paperWorkspace": {
+        "x": 0,
+        "y": 86,
+        "width": 390,
+        "height": 758,
+        "right": 390
+      },
+      "paperNotes": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0
+      },
+      "paperPdf": {
+        "x": 0,
+        "y": 127,
+        "width": 390,
+        "height": 717,
+        "right": 390
+      },
+      "toolbar": {
+        "x": 0,
+        "y": 44,
+        "width": 390,
+        "height": 42,
+        "right": 390
+      },
+      "smallVisibleButtons": [
+        {
+          "label": "新建文章",
+          "width": 62,
+          "height": 30
+        },
+        {
+          "label": "关闭侧栏",
+          "width": 30,
+          "height": 30
+        },
+        {
+          "label": "全部",
+          "width": 96,
+          "height": 28
+        },
+        {
+          "label": "草稿",
+          "width": 96,
+          "height": 28
+        },
+        {
+          "label": "已发布",
+          "width": 96,
+          "height": 28
+        },
+        {
+          "label": "排序方式",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "新建文件夹",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "定位当前文章",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "展开全部",
+          "width": 22,
+          "height": 22
+        },
+        {
+          "label": "notes",
+          "width": 299,
+          "height": 28
+        },
+        {
+          "label": "papers",
+          "width": 299,
+          "height": 28
+        },
+        {
+          "label": "打开文章：从阅读到写作：TydoraWeb 的体验基线",
+          "width": 261,
+          "height": 32
+        },
+        {
+          "label": "更多操作：从阅读到写作：TydoraWeb 的体验基线",
+          "width": 36,
+          "height": 36
+        },
+        {
+          "label": "打开工作台设置",
+          "width": 59,
+          "height": 28
+        },
+        {
+          "label": "切换左侧文章栏",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "即时渲染 (Ctrl+/)",
+          "width": 26,
+          "height": 22
+        },
+        {
+          "label": "源码模式 (Ctrl+/)",
+          "width": 26,
+          "height": 22
+        },
+        {
+          "label": "在博客前台查看当前文章",
+          "width": 26,
+          "height": 26
+        },
+        {
+          "label": "发布",
+          "width": 62,
+          "height": 28
+        },
+        {
+          "label": "切换右侧栏",
+          "width": 28,
+          "height": 28
+        },
+        {
+          "label": "加粗 (⌘B)",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "斜体 (⌘I)",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "删除线",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "行内代码 (⌘E)",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "标题级别",
+          "width": 50,
+          "height": 34
+        },
+        {
+          "label": "无序列表",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "有序列表",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "任务列表",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "引用块",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "代码块",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "超链接 (⌘K)",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "插入表格",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "上传图片",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "行内公式",
+          "width": 38,
+          "height": 34
+        },
+        {
+          "label": "块级公式",
+          "width": 44,
+          "height": 34
+        },
+        {
+          "label": "下划线样式（直线/波浪/双线/虚线/点线）",
+          "width": 42,
+          "height": 34
+        },
+        {
+          "label": "文字颜色",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "高亮底色",
+          "width": 34,
+          "height": 34
+        },
+        {
+          "label": "注音 (Ruby 振り仮名)",
+          "width": 39,
+          "height": 34
+        },
+        {
+          "label": "笔记",
+          "width": 185,
+          "height": 30
+        }
+      ],
+      "toolbarClient": 628,
+      "toolbarScroll": 628
+    }
+  },
+  "interactions": {
+    "searchOpen": {
+      "active": "search-input",
+      "results": 4,
+      "role": "dialog"
+    },
+    "searchAfterTab": {
+      "activeId": "",
+      "activeClass": "search-item selected",
+      "insideDialog": true
+    },
+    "searchAfterEscape": {
+      "hidden": true,
+      "activeId": "",
+      "activeClass": "search-item selected"
+    },
+    "searchAfterShiftTab": {
+      "activeId": "",
+      "activeClass": "post-tag-chip",
+      "insideDialog": false
+    },
+    "searchEmpty": "未找到匹配的文章",
+    "tagFilter": {
+      "count": "2 篇",
+      "active": "#UX2",
+      "visible": 2
+    },
+    "tagEmpty": "该标签下暂无文章",
+    "publicAnchor": {
+      "page": "2",
+      "message": "正在定位到第 2 页…",
+      "activeRef": "paper-ref active"
+    },
+    "mobilePaperSwitch": {
+      "panel": "pdf",
+      "pdfDisplay": "flex",
+      "backVisible": "flex"
+    },
+    "composerDefault": {
+      "text": "已保存--:--:--\n即时\n源码\n前台\n发布\n新建文章\n返回\nEsc\n存放目录\n根目录\n进入子目录…\nnotes\npapers\n文章路径（SLUG）\n自动跟随标题，可随时自定义\n.tydora\n输入标题或文章路径即可创建\n文档类型\n普通文档\n文章、日语笔记、技术笔记与随笔\n论文笔记\n笔记与 PDF 并排阅读、定位和引用\n初始模板（可选）\n新建模板\n管理模板\n暂无自定义模板，将创建空白文档。\n未选择模板，正文将从空白开始。\n创建并开始写作\n按 Enter 立即创建",
+      "blankChecked": true
+    }
+  },
+  "browserErrors": []
+}
