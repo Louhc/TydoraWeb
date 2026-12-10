@@ -1,0 +1,509 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
+import {
+  AlertTriangle,
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  Code2,
+  ExternalLink,
+  List as ListIcon,
+  Pencil,
+  Plus,
+  X,
+} from "lucide-react";
+import {
+  addFrontmatterField,
+  parseFrontmatter,
+  patchFrontmatterList,
+  patchFrontmatterPaper,
+  patchFrontmatterScalar,
+  removeFrontmatterField,
+  type FrontmatterPaperPatch,
+  type GenericFrontmatterField,
+} from "@shared/frontmatter-format";
+
+interface InlineEditProps {
+  value: string;
+  onCommit: (value: string) => void;
+  ariaLabel: string;
+  placeholder?: string;
+  display?: ReactNode;
+  className?: string;
+  disabled?: boolean;
+  inputMode?: "numeric";
+  onDraftChange?: (value: string) => string | null;
+}
+
+function InlineEdit({
+  value,
+  onCommit,
+  ariaLabel,
+  placeholder,
+  display,
+  className = "",
+  disabled = false,
+  inputMode,
+  onDraftChange,
+}: InlineEditProps) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const editingRef = useRef(false);
+
+  useEffect(() => {
+    if (!editingRef.current) setDraft(value);
+  }, [value]);
+
+  const start = () => {
+    if (disabled) return;
+    setDraft(value);
+    editingRef.current = true;
+    setEditing(true);
+  };
+
+  const finish = (commit: boolean) => {
+    if (!editingRef.current) return;
+    editingRef.current = false;
+    setEditing(false);
+    if (commit) onCommit(draft.trim());
+  };
+
+  if (editing) {
+    return (
+      <input
+        autoFocus
+        className={`fm-inline-input ${className}`}
+        value={draft}
+        aria-label={ariaLabel}
+        placeholder={placeholder}
+        inputMode={inputMode}
+        onChange={(event) => {
+          const next = onDraftChange ? onDraftChange(event.target.value) : event.target.value;
+          if (next !== null) setDraft(next);
+        }}
+        onBlur={() => finish(true)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            finish(true);
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            finish(false);
+          }
+        }}
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      className={`fm-inline-value ${className}`}
+      onClick={start}
+      disabled={disabled}
+      aria-label={`${ariaLabel}${disabled ? "" : "，点击编辑"}`}
+      title={disabled ? undefined : `编辑${ariaLabel}`}
+    >
+      <span>{display ?? (value || placeholder || "未设置")}</span>
+      {!disabled && <Pencil aria-hidden="true" />}
+    </button>
+  );
+}
+
+interface ChipEditorProps {
+  items: string[];
+  onChange: (items: string[]) => void;
+  addLabel: string;
+  disabled: boolean;
+}
+
+function ChipEditor({ items, onChange, addLabel, disabled }: ChipEditorProps) {
+  const [draft, setDraft] = useState("");
+
+  const addItems = (values: string[]) => {
+    const next = [...items];
+    for (const value of values) {
+      const item = value.trim();
+      if (item && !next.includes(item)) next.push(item);
+    }
+    if (next.length !== items.length) onChange(next);
+  };
+
+  const commitDraft = () => {
+    if (!draft.trim()) return;
+    addItems([draft]);
+    setDraft("");
+  };
+
+  return (
+    <div className="fm-chip-list">
+      {items.map((item) => (
+        <span className="fm-chip" key={item}>
+          <span>{item}</span>
+          {!disabled && (
+            <button
+              type="button"
+              aria-label={`删除 ${item}`}
+              onClick={() => onChange(items.filter((candidate) => candidate !== item))}
+            >
+              <X aria-hidden="true" />
+            </button>
+          )}
+        </span>
+      ))}
+      {!disabled && (
+        <input
+          className="fm-chip-input"
+          value={draft}
+          placeholder={addLabel}
+          aria-label={addLabel}
+          onChange={(event) => {
+            const value = event.target.value;
+            if (/[,，]/.test(value)) {
+              const parts = value.split(/[,，]/);
+              addItems(parts.slice(0, -1));
+              setDraft(parts[parts.length - 1]);
+            } else {
+              setDraft(value);
+            }
+          }}
+          onBlur={commitDraft}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commitDraft();
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              setDraft("");
+            }
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+interface ExternalIdProps {
+  kind: "doi" | "arxivId";
+  value: string;
+  disabled: boolean;
+  onCommit: (value: string) => void;
+}
+
+function ExternalIdField({ kind, value, disabled, onCommit }: ExternalIdProps) {
+  const label = kind === "doi" ? "DOI" : "arXiv";
+  const href = kind === "doi"
+    ? `https://doi.org/${value}`
+    : `https://arxiv.org/abs/${encodeURIComponent(value)}`;
+  return (
+    <span className={`fm-external-id ${value ? "has-value" : ""}`}>
+      <InlineEdit
+        value={value}
+        onCommit={onCommit}
+        ariaLabel={label}
+        placeholder={kind === "doi" ? "10.…" : "2601.…"}
+        display={value ? `${label} ${value}` : `+ ${label}`}
+        disabled={disabled}
+      />
+      {value && (
+        <a href={href} target="_blank" rel="noreferrer" aria-label={`打开 ${label}`} title={href}>
+          <ExternalLink aria-hidden="true" />
+        </a>
+      )}
+    </span>
+  );
+}
+
+interface AddPropertyProps {
+  fields: GenericFrontmatterField[];
+  disabled: boolean;
+  onAdd: (key: string, value: string) => boolean;
+}
+
+function AddProperty({ fields, disabled, onAdd }: AddPropertyProps) {
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState("");
+  const [value, setValue] = useState("");
+  const [error, setError] = useState("");
+
+  if (disabled) return null;
+
+  const submit = () => {
+    const normalizedKey = key.trim();
+    if (!normalizedKey || /[:\r\n]/.test(normalizedKey) || fields.some((field) => field.key === normalizedKey)) {
+      setError("属性名称为空、重复或包含无效字符");
+      return;
+    }
+    if (onAdd(normalizedKey, value.trim())) {
+      setKey("");
+      setValue("");
+      setError("");
+      setOpen(false);
+    } else {
+      setError("无法添加该属性");
+    }
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      submit();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      setOpen(false);
+      setError("");
+    }
+  };
+
+  if (!open) {
+    return (
+      <button type="button" className="fm-add-property" onClick={() => setOpen(true)}>
+        <Plus aria-hidden="true" />添加属性
+      </button>
+    );
+  }
+
+  return (
+    <div className="fm-add-property-form">
+      <input autoFocus value={key} placeholder="属性名称" aria-label="新属性名称" onChange={(event) => setKey(event.target.value)} onKeyDown={onKeyDown} />
+      <input value={value} placeholder="属性值" aria-label="新属性值" onChange={(event) => setValue(event.target.value)} onKeyDown={onKeyDown} />
+      <button type="button" onClick={submit}>添加</button>
+      <button type="button" aria-label="取消添加属性" onClick={() => { setOpen(false); setError(""); }}><X aria-hidden="true" /></button>
+      {error && <span className="fm-field-error" role="alert">{error}</span>}
+    </div>
+  );
+}
+
+interface GenericFieldsProps {
+  fields: GenericFrontmatterField[];
+  raw: string;
+  disabled: boolean;
+  compact?: boolean;
+  onRawChange: (raw: string) => void;
+}
+
+function GenericFields({ fields, raw, disabled, compact = false, onRawChange }: GenericFieldsProps) {
+  return (
+    <div className={`fm-generic-fields ${compact ? "is-compact" : ""}`}>
+      {fields.map((field) => (
+        <div className={`fm-property-row is-${field.kind}`} key={`${field.key}-${field.line}`}>
+          <span className="fm-property-key">{field.key}</span>
+          <div className="fm-property-value">
+            {field.kind === "scalar" && (
+              <InlineEdit
+                value={field.value}
+                onCommit={(value) => onRawChange(patchFrontmatterScalar(raw, field.key, value))}
+                ariaLabel={field.key}
+                disabled={disabled}
+              />
+            )}
+            {field.kind === "list" && (
+              <ChipEditor
+                items={field.items}
+                onChange={(items) => onRawChange(patchFrontmatterList(raw, field.key, items))}
+                addLabel={field.key === "tags" ? "+ 标签" : `+ ${field.key}`}
+                disabled={disabled}
+              />
+            )}
+            {field.kind === "readonly" && (
+              <code className="fm-readonly-value" title="复杂结构请在源码模式编辑">
+                {field.value.split(/\r?\n/)[0] || "复杂结构"} · 源码模式编辑
+              </code>
+            )}
+          </div>
+          {!disabled && field.kind !== "readonly" && (
+            <button
+              type="button"
+              className="fm-remove-property"
+              aria-label={`删除属性 ${field.key}`}
+              title={`删除属性 ${field.key}`}
+              onClick={() => onRawChange(removeFrontmatterField(raw, field.key))}
+            >
+              <X aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      ))}
+      {!compact && (
+        <AddProperty
+          fields={fields}
+          disabled={disabled}
+          onAdd={(key, value) => {
+            const next = addFrontmatterField(raw, key, value);
+            if (next === raw) return false;
+            onRawChange(next);
+            return true;
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function CollapseButton({ collapsed, onClick }: { collapsed: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="fm-collapse-button"
+      aria-expanded={!collapsed}
+      aria-label={collapsed ? "展开文档属性" : "收起文档属性"}
+      title={collapsed ? "展开" : "收起"}
+      onClick={onClick}
+    >
+      {collapsed ? <ChevronDown aria-hidden="true" /> : <ChevronUp aria-hidden="true" />}
+    </button>
+  );
+}
+
+export default function YamlDashboardView({ node, editor, extension, updateAttributes }: ReactNodeViewProps) {
+  const raw = String(node.attrs.raw || "");
+  const parsed = useMemo(() => parseFrontmatter(raw), [raw]);
+  const [collapsed, setCollapsed] = useState(parsed.kind === "normal");
+  const [editable, setEditable] = useState(editor.isEditable);
+
+  useEffect(() => {
+    const syncEditable = () => setEditable(editor.isEditable);
+    editor.on("transaction", syncEditable);
+    editor.on("update", syncEditable);
+    syncEditable();
+    return () => {
+      editor.off("transaction", syncEditable);
+      editor.off("update", syncEditable);
+    };
+  }, [editor]);
+
+  const onRawChange = useCallback((nextRaw: string) => {
+    if (editor.isEditable && nextRaw !== raw) updateAttributes({ raw: nextRaw });
+  }, [editor, raw, updateAttributes]);
+
+  const patchPaper = useCallback((patch: FrontmatterPaperPatch) => {
+    onRawChange(patchFrontmatterPaper(raw, patch));
+  }, [onRawChange, raw]);
+
+  if (parsed.kind === "invalid") {
+    return (
+      <NodeViewWrapper as="div" className="fm-dashboard-wrapper is-invalid" data-type="frontmatter" data-frontmatter="1" contentEditable={false}>
+        <div className="fm-invalid-heading">
+          <AlertTriangle aria-hidden="true" />
+          <div>
+            <strong>YAML 语法解析失败{parsed.line ? `（第 ${parsed.line} 行）` : ""}</strong>
+            <span>{parsed.reason}，已保护原文未做修改</span>
+          </div>
+          <button type="button" onClick={() => extension.options.onSwitchToSource?.()}>
+            <Code2 aria-hidden="true" />切至源码修复
+          </button>
+        </div>
+        <pre className="fm-invalid-source"><code>{raw}</code></pre>
+      </NodeViewWrapper>
+    );
+  }
+
+  if (parsed.kind === "paper") {
+    const { paper } = parsed;
+    const pageCount = paper.pageCount;
+    const hasPages = pageCount !== null && pageCount > 0;
+    const currentPage = paper.readingProgress.pageIndex + 1;
+    const progress = hasPages ? Math.max(0, Math.min(100, currentPage / pageCount * 100)) : 0;
+    const progressText = hasPages ? `第 ${currentPage} / ${pageCount} 页 · ${Math.round(progress)}%` : "尚未加载 PDF";
+    return (
+      <NodeViewWrapper as="div" className="fm-dashboard-wrapper is-paper" data-type="frontmatter" data-frontmatter="1" data-dashboard-kind="paper" contentEditable={false}>
+        <div className="fm-dashboard-heading">
+          <BookOpen aria-hidden="true" />
+          <span className="fm-heading-title">{paper.title || "未命名论文"}</span>
+          <span className="fm-heading-summary">{hasPages ? `${currentPage}/${pageCount} 页` : "未关联 PDF"}</span>
+          <CollapseButton collapsed={collapsed} onClick={() => setCollapsed((value) => !value)} />
+        </div>
+        <div className="fm-dashboard-body" hidden={collapsed}>
+          <div className="fm-paper-title-row">
+            <span>标题</span>
+            <InlineEdit
+              value={paper.title}
+              onCommit={(title) => patchPaper({ title })}
+              ariaLabel="论文标题"
+              placeholder="未命名论文"
+              disabled={!editable}
+              className="fm-paper-title-input"
+            />
+          </div>
+          <div className="fm-paper-meta-grid">
+            <div className="fm-paper-meta-item">
+              <span>年份</span>
+              <InlineEdit
+                value={paper.year?.toString() || ""}
+                onCommit={(value) => patchPaper({ year: value ? Number(value) : null })}
+                ariaLabel="年份"
+                placeholder="未设置"
+                disabled={!editable}
+                inputMode="numeric"
+                onDraftChange={(value) => /^\d{0,4}$/.test(value) ? value : null}
+              />
+            </div>
+            <div className="fm-paper-meta-item">
+              <span>会议 / 期刊</span>
+              <InlineEdit
+                value={paper.venue}
+                onCommit={(venue) => patchPaper({ venue })}
+                ariaLabel="会议或期刊"
+                placeholder="未设置"
+                disabled={!editable}
+              />
+            </div>
+            <ExternalIdField kind="doi" value={paper.doi} disabled={!editable} onCommit={(doi) => patchPaper({ doi })} />
+            <ExternalIdField kind="arxivId" value={paper.arxivId} disabled={!editable} onCommit={(arxivId) => patchPaper({ arxivId })} />
+          </div>
+          <div className="fm-paper-authors">
+            <span>作者</span>
+            <ChipEditor
+              items={paper.authors}
+              onChange={(authors) => patchPaper({ authors })}
+              addLabel="+ 作者"
+              disabled={!editable}
+            />
+          </div>
+          <div className="fm-reading-progress" aria-label={progressText}>
+            <div className="fm-progress-copy">
+              <span>阅读进度</span>
+              <span>{progressText}</span>
+            </div>
+            {hasPages ? (
+              <div className="fm-progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}>
+                <span style={{ width: `${progress}%` }} />
+              </div>
+            ) : (
+              <div className="fm-progress-placeholder" />
+            )}
+          </div>
+          {parsed.fields.length > 0 && (
+            <GenericFields fields={parsed.fields} raw={raw} disabled={!editable} compact onRawChange={onRawChange} />
+          )}
+        </div>
+      </NodeViewWrapper>
+    );
+  }
+
+  const tags = parsed.fields.find((field) => field.key === "tags" && field.kind === "list");
+  const summary = tags?.kind === "list" && tags.items.length > 0
+    ? tags.items.slice(0, 3).join(" · ")
+    : `${parsed.fields.length} 项属性`;
+  return (
+    <NodeViewWrapper as="div" className="fm-dashboard-wrapper is-normal" data-type="frontmatter" data-frontmatter="1" data-dashboard-kind="normal" contentEditable={false}>
+      <div className="fm-dashboard-heading">
+        <ListIcon aria-hidden="true" />
+        <span className="fm-heading-title">文档属性</span>
+        <span className="fm-heading-summary">{summary}</span>
+        <CollapseButton collapsed={collapsed} onClick={() => setCollapsed((value) => !value)} />
+      </div>
+      <div className="fm-dashboard-body" hidden={collapsed}>
+        <GenericFields fields={parsed.fields} raw={raw} disabled={!editable} onRawChange={onRawChange} />
+      </div>
+    </NodeViewWrapper>
+  );
+}

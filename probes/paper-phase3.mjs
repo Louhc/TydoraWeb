@@ -434,7 +434,8 @@ try {
   await cdp.send("Page.navigate", { url: `${base}/edit/?file=ordinary-frontmatter` });
   await sleep(400);
   await cdp.waitFor(`!document.querySelector('.paper-workspace') && !!document.querySelector('.tiptap [data-type="frontmatter"]')`, "普通 YAML 旧文档");
-  assert.equal(await cdp.eval(`document.querySelector('.tiptap [data-type="frontmatter"]').textContent`), `---\ntags: [旧文档]\ncustom: <保留> & 原文\n...`);
+  assert.equal(await cdp.eval(`document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw`), `---\ntags: [旧文档]\ncustom: <保留> & 原文\n...`);
+  assert(await cdp.eval(`document.querySelector('.fm-dashboard-wrapper[data-dashboard-kind="normal"]')?.innerText.includes('旧文档')`));
   await cdp.eval(`(() => {
     const walker = document.createTreeWalker(document.querySelector('.tiptap'), NodeFilter.SHOW_TEXT);
     let node;

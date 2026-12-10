@@ -317,6 +317,11 @@ function Workspace({
         return;
       }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
+        const active = document.activeElement;
+        const inDashboardField = active instanceof HTMLElement &&
+          Boolean(active.closest(".fm-dashboard-wrapper")) &&
+          (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+        if (inDashboardField) return;
         if (!creating && store.activeSlug && !store.readOnly) {
           e.preventDefault();
           runInsertLink({
@@ -979,6 +984,7 @@ function Workspace({
       onRubyClick={handleRubyClick}
       onLinkClick={handleLinkClick}
       onEditorReady={setActiveEditor}
+      onSwitchToSource={() => handleChangeMode("source")}
     />
   ) : (
     <div

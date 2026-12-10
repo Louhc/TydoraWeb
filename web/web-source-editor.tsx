@@ -11,7 +11,7 @@ import {
   highlightActiveLineGutter,
   placeholder,
 } from "@codemirror/view";
-import { Annotation, Compartment, EditorState } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, Transaction } from "@codemirror/state";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import {
@@ -27,6 +27,7 @@ import {
   tydoraMarkdownLanguage,
 } from "@/Editor/markdown-language";
 import type { ModeSyncAnchor } from "./editor/commands";
+import { extractRawFrontmatterBlock } from "@shared/frontmatter-format";
 
 const externalSync = Annotation.define<boolean>();
 
@@ -405,9 +406,15 @@ const WebSourceEditor = forwardRef<WebSourceHandle, WebSourceEditorProps>(
     useEffect(() => {
       const v = viewRef.current;
       if (v && value !== v.state.doc.toString()) {
+        const current = v.state.doc.toString();
+        const currentFrontmatter = extractRawFrontmatterBlock(current);
+        const nextFrontmatter = extractRawFrontmatterBlock(value);
+        const changes = currentFrontmatter && nextFrontmatter && currentFrontmatter.rest === nextFrontmatter.rest
+          ? { from: 0, to: currentFrontmatter.raw.length, insert: nextFrontmatter.raw }
+          : { from: 0, to: current.length, insert: value };
         v.dispatch({
-          changes: { from: 0, to: v.state.doc.length, insert: value },
-          annotations: externalSync.of(true),
+          changes,
+          annotations: [externalSync.of(true), Transaction.addToHistory.of(false)],
         });
       }
     }, [value]);

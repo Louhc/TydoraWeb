@@ -391,14 +391,14 @@ html.platform-macos .tiptap-editor .tiptap {
 /* ── IR 模式右侧行号 ── */
 
 /* 直接块级子元素 + 列表项，每个计为一行（ul/ol 容器本身不计；table 被 .tableWrapper 包裹） */
-.tiptap-editor .tiptap> :where(p, h1, h2, h3, h4, h5, h6, blockquote, pre, hr, .tableWrapper, .code-block-toolbar-wrapper, [data-type="frontmatter"]),
+.tiptap-editor .tiptap> :where(p, h1, h2, h3, h4, h5, h6, blockquote, pre, hr, .tableWrapper, .code-block-toolbar-wrapper),
 .tiptap-editor .tiptap li {
   counter-increment: line;
   position: relative;
 }
 
 /* 行号统一用 rem，不受元素自身字号影响 */
-.tiptap-editor .tiptap> :where(p, h1, h2, h3, h4, h5, h6, blockquote, pre, hr, .tableWrapper, .code-block-toolbar-wrapper, [data-type="frontmatter"])::before,
+.tiptap-editor .tiptap> :where(p, h1, h2, h3, h4, h5, h6, blockquote, pre, hr, .tableWrapper, .code-block-toolbar-wrapper)::before,
 .tiptap-editor .tiptap li::before {
   content: counter(line);
   position: absolute;
@@ -429,7 +429,7 @@ html.platform-macos .tiptap-editor .tiptap {
   top: 0.5rem;
 }
 /* 隐藏 IR 模式行号 */
-.hide-ir-line-numbers .tiptap> :where(p, h1, h2, h3, h4, h5, h6, blockquote, pre, hr, .tableWrapper, .code-block-toolbar-wrapper, [data-type="frontmatter"])::before,
+.hide-ir-line-numbers .tiptap> :where(p, h1, h2, h3, h4, h5, h6, blockquote, pre, hr, .tableWrapper, .code-block-toolbar-wrapper)::before,
 .hide-ir-line-numbers .tiptap li::before {
   content: none;
 }
@@ -1733,13 +1733,13 @@ html.platform-macos .tiptap-editor .tiptap {
   padding: 0 2px;
 }
 
-/* Frontmatter / metadata 块
+/* Frontmatter 源码回退块；Web 仪表盘样式由 frontmatter-dashboard.css 独立定义。
  * 勿用 overflow:hidden / clip-path + border-radius：macOS WKWebView 跨块选区后会留下幽灵高亮。
- * 圆角只靠 border-radius（背景会随圆角绘制）；结构见 Frontmatter NodeView（扁平，无 pre）。
+ * 圆角只靠 border-radius（背景会随圆角绘制）；结构见 Frontmatter 默认 NodeView（扁平，无 pre）。
  * .tiptap-export-content：导出时的编辑器 DOM 克隆（无 .tiptap-editor 祖先），样式需一并覆盖。 */
-.tiptap-editor [data-type="frontmatter"],
+.tiptap-editor [data-type="frontmatter"]:not(.fm-dashboard-wrapper),
 .tiptap-editor .frontmatter-node,
-.tiptap-export-content [data-type="frontmatter"],
+.tiptap-export-content [data-type="frontmatter"]:not(.fm-dashboard-wrapper),
 .tiptap-export-content .frontmatter-node {
   background: var(--metadata-bg, var(--bg-secondary, #f5f5f5));
   border: 1px solid var(--metadata-border, var(--border, #e0e0e0));
@@ -1751,7 +1751,7 @@ html.platform-macos .tiptap-editor .tiptap {
   clip-path: none;
 }
 
-html.platform-macos .tiptap-editor [data-type="frontmatter"],
+html.platform-macos .tiptap-editor [data-type="frontmatter"]:not(.fm-dashboard-wrapper),
 html.platform-macos .tiptap-editor .frontmatter-node {
   transform: translateZ(0);
 }
@@ -1770,14 +1770,14 @@ html.platform-macos .tiptap-editor .frontmatter-node {
   pointer-events: none;
 }
 
-.tiptap-editor [data-type="frontmatter"] .frontmatter-content,
+.tiptap-editor [data-type="frontmatter"]:not(.fm-dashboard-wrapper) .frontmatter-content,
 .tiptap-editor .frontmatter-node .frontmatter-content,
-.tiptap-editor [data-type="frontmatter"] > code,
-.tiptap-editor [data-type="frontmatter"] pre,
-.tiptap-editor [data-type="frontmatter"] pre code,
-.tiptap-export-content [data-type="frontmatter"] .frontmatter-content,
+.tiptap-editor [data-type="frontmatter"]:not(.fm-dashboard-wrapper) > code,
+.tiptap-editor [data-type="frontmatter"]:not(.fm-dashboard-wrapper) pre,
+.tiptap-editor [data-type="frontmatter"]:not(.fm-dashboard-wrapper) pre code,
+.tiptap-export-content [data-type="frontmatter"]:not(.fm-dashboard-wrapper) .frontmatter-content,
 .tiptap-export-content .frontmatter-node .frontmatter-content,
-.tiptap-export-content [data-type="frontmatter"] > code {
+.tiptap-export-content [data-type="frontmatter"]:not(.fm-dashboard-wrapper) > code {
   display: block;
   margin: 0;
   padding: 12px 16px;

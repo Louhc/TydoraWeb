@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { BookOpen, ChevronDown, ChevronUp, FileText } from "lucide-react";
+import { BookOpen, FileText } from "lucide-react";
 import {
   normalizePaperRef,
   serializePaperRef,
@@ -56,7 +56,6 @@ export default function PaperWorkspace({
   const selectionRef = useRef<EditorSelectionSnapshot | null>(null);
   const [noteWidth, setNoteWidth] = useState(42);
   const [mobilePane, setMobilePane] = useState<"notes" | "pdf">("notes");
-  const [metaOpen, setMetaOpen] = useState(false);
 
   const changeMeta = useCallback((patch: Partial<Omit<PaperMeta, "schema" | "readingProgress">> & {
     readingProgress?: Partial<PaperReadingProgress>;
@@ -186,15 +185,6 @@ export default function PaperWorkspace({
     window.addEventListener("pointerup", onUp, { once: true });
   };
 
-  const metadataFields = [
-    { key: "title", label: "论文标题", value: meta.title, placeholder: "论文标题" },
-    { key: "authors", label: "作者", value: meta.authors.join(", "), placeholder: "Alice, Bob" },
-    { key: "year", label: "年份", value: meta.year?.toString() || "", placeholder: "2026" },
-    { key: "venue", label: "Venue", value: meta.venue, placeholder: "会议或期刊" },
-    { key: "doi", label: "DOI", value: meta.doi, placeholder: "10.…" },
-    { key: "arxivId", label: "arXiv ID", value: meta.arxivId, placeholder: "2601.…" },
-  ] as const;
-
   return (
     <div ref={rootRef} className="paper-workspace" data-doc-type="paper">
       <div className="paper-mobile-tabs" role="tablist" aria-label="论文工作区">
@@ -203,36 +193,13 @@ export default function PaperWorkspace({
       </div>
 
       <section className={`paper-note-pane ${mobilePane === "notes" ? "mobile-active" : ""}`} style={{ flexBasis: `${noteWidth}%` }} aria-label="论文笔记">
-        <div className="paper-meta-heading">
-          <button type="button" onClick={() => setMetaOpen((value) => !value)} aria-expanded={metaOpen}>
-            <BookOpen />
-            <span>{meta.title || "论文笔记"}</span>
-            {metaOpen ? <ChevronUp /> : <ChevronDown />}
-          </button>
-          <span>{meta.pdfHash ? `PDF ${meta.pdfHash.slice(0, 8)}` : "尚未添加 PDF"}</span>
-        </div>
-        {metaOpen && (
-          <div className="paper-meta-form">
-            {metadataFields.map((field) => (
-              <label key={field.key}>
-                <span>{field.label}</span>
-                <input
-                  value={field.value}
-                  placeholder={field.placeholder}
-                  readOnly={readOnly}
-                  inputMode={field.key === "year" ? "numeric" : undefined}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    if (field.key === "authors") changeMeta({ authors: value.split(/[,，]/).map((item) => item.trim()).filter(Boolean) });
-                    else if (field.key === "year") changeMeta({ year: /^\d{1,4}$/.test(value) ? Number(value) : null });
-                    else if (field.key === "title") changeMeta({ title: value });
-                    else if (field.key === "venue") changeMeta({ venue: value });
-                    else if (field.key === "doi") changeMeta({ doi: value });
-                    else changeMeta({ arxivId: value });
-                  }}
-                />
-              </label>
-            ))}
+        {mode === "source" && (
+          <div className="paper-meta-heading">
+            <div className="paper-meta-source-title">
+              <BookOpen />
+              <span>{meta.title || "论文笔记"}</span>
+            </div>
+            <span>{meta.pdfHash ? `PDF ${meta.pdfHash.slice(0, 8)}` : "尚未添加 PDF"}</span>
           </div>
         )}
         <div className="paper-editor-host">{children}</div>

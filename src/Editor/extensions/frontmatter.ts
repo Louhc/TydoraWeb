@@ -1,5 +1,18 @@
 import { Node } from "@tiptap/core";
+import { Plugin } from "@tiptap/pm/state";
 import { installMarkdownRuleOnce } from "./markdown-setup";
+
+export interface FrontmatterOptions {
+  onSwitchToSource?: () => void;
+}
+
+declare module "@tiptap/core" {
+  interface Commands<ReturnType> {
+    frontmatter: {
+      updateFrontmatterSilently: (raw: string) => ReturnType;
+    };
+  }
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -8,12 +21,16 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
-export const Frontmatter = Node.create({
+export const Frontmatter = Node.create<FrontmatterOptions>({
   name: "frontmatter",
-  group: "block",
   atom: true,
-  selectable: true,
+  selectable: false,
   draggable: false,
+  isolating: true,
+
+  addOptions() {
+    return { onSwitchToSource: undefined };
+  },
 
   addAttributes() {
     return { raw: { default: "" } };
@@ -50,6 +67,59 @@ export const Frontmatter = Node.create({
         ignoreMutation: () => true,
       };
     };
+  },
+
+  addCommands() {
+    return {
+      updateFrontmatterSilently: (raw: string) => ({ state, dispatch }) => {
+        const firstChild = state.doc.firstChild;
+        if (firstChild?.type.name !== this.name || firstChild.attrs.raw === raw) return false;
+        if (dispatch) {
+          const tr = state.tr
+            .setNodeMarkup(0, undefined, { ...firstChild.attrs, raw })
+            .setMeta("addToHistory", false)
+            .setMeta("frontmatterSilent", true)
+            .setMeta("preventUpdate", true);
+          dispatch(tr);
+        }
+        return true;
+      },
+    };
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      Backspace: ({ editor }) => {
+        const { selection } = editor.state;
+        if (!selection.empty || editor.state.doc.firstChild?.type.name !== this.name) return false;
+        const { $from } = selection;
+        if ($from.parentOffset !== 0 || $from.depth < 1 || $from.index(0) !== 1) return false;
+        for (let depth = 1; depth < $from.depth; depth++) {
+          if ($from.index(depth) !== 0) return false;
+        }
+        return true;
+      },
+      "Mod-a": ({ editor }) => {
+        const { doc } = editor.state;
+        if (doc.firstChild?.type.name !== this.name) return false;
+        return editor.commands.setTextSelection({
+          from: doc.firstChild.nodeSize,
+          to: doc.content.size,
+        });
+      },
+    };
+  },
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        filterTransaction: (tr, state) => {
+          if (state.doc.firstChild?.type.name !== this.name) return true;
+          if (tr.doc.firstChild?.type.name === this.name) return true;
+          return Boolean(tr.getMeta("frontmatterExternalSetContent"));
+        },
+      }),
+    ];
   },
 
   addStorage() {

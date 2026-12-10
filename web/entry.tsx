@@ -11,6 +11,7 @@ import "@/tags/Tag.css";
 import "@/tags/TagAutocomplete.css";
 import "./web.css";
 import "./features/paper/paper.css";
+import "./features/frontmatter/frontmatter-dashboard.css";
 
 // 首帧同步套用持久化的主题（默认黑黄）
 applyThemeToDocument(loadStoredTheme());

@@ -311,7 +311,7 @@ try {
   const fileInput = await cdp.send("DOM.querySelector", { nodeId: dom.root.nodeId, selector: ".pdf-viewer input[type=file]" });
   assert(fileInput.nodeId, "未找到 PDF 上传控件");
   await cdp.send("DOM.setFileInputFiles", { nodeId: fileInput.nodeId, files: [replacementPath] });
-  await cdp.waitFor(`document.querySelector('.paper-meta-heading')?.textContent?.includes('${replacementHash.slice(0, 8)}')`, "真实文件上传与 PDF 替换", 20000);
+  await cdp.waitFor(`document.querySelector('.ProseMirror')?.editor?.state.doc.firstChild.attrs.raw.includes('${replacementHash}') && !document.querySelector('.paper-meta-heading')`, "真实文件上传与 PDF 替换", 20000);
   await cdp.waitFor(`document.querySelector('.pdf-page[data-page-index="0"] .textLayer span')`, "替换 PDF 后重新加载");
   assert.notEqual(replacementHash, initialHash);
   assert(fs.existsSync(assetPath), "替换后旧 PDF 资产必须保留");
@@ -355,7 +355,7 @@ try {
   await cdp.send("DOM.setFileInputFiles", { nodeId: createFileInput.nodeId, files: [replacementPath] });
   await cdp.waitFor(`document.querySelector('[data-pdf-selected]')?.textContent?.includes('replacement.pdf')`, "新建页 PDF 选择状态");
   await cdp.eval(`Array.from(document.querySelectorAll('button')).find((button) => button.textContent.includes('创建并开始写作')).click()`);
-  await cdp.waitFor(`document.querySelector('.paper-meta-heading')?.textContent?.includes('${replacementHash.slice(0, 8)}') && document.querySelector('.pdf-page[data-page-index="0"] .textLayer span')`, "创建后直接加载已上传 PDF", 20000);
+  await cdp.waitFor(`document.querySelector('.ProseMirror')?.editor?.state.doc.firstChild.attrs.raw.includes('${replacementHash}') && document.querySelector('.pdf-page[data-page-index="0"] .textLayer span')`, "创建后直接加载已上传 PDF", 20000);
   let createdMeta;
   for (let attempt = 0; attempt < 50; attempt++) {
     const created = shared.parseTydoraDocument(fs.readFileSync(path.join(rootDir, "vault", "created-with-pdf.tydora"), "utf8"));

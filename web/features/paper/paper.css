@@ -68,7 +68,7 @@
   font-size: 10px;
 }
 
-.paper-meta-heading button {
+.paper-meta-source-title {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -77,7 +77,7 @@
   font-size: 11px;
 }
 
-.paper-meta-heading button span {
+.paper-meta-source-title span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -87,43 +87,6 @@
   width: 13px;
   height: 13px;
   flex: none;
-}
-
-.paper-meta-form {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px 10px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border-color, var(--bg-hover));
-  background: var(--bg-secondary);
-}
-
-.paper-meta-form label {
-  min-width: 0;
-  font-size: 10px;
-  color: var(--text-tertiary);
-}
-
-.paper-meta-form label:first-child {
-  grid-column: 1 / -1;
-}
-
-.paper-meta-form input {
-  display: block;
-  width: 100%;
-  height: 28px;
-  margin-top: 3px;
-  padding: 0 7px;
-  border: 1px solid var(--border-color, var(--bg-hover));
-  border-radius: 5px;
-  outline: none;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-size: 11px;
-}
-
-.paper-meta-form input:focus {
-  border-color: var(--accent);
 }
 
 .paper-mobile-tabs {
@@ -632,16 +595,6 @@
 }
 
 @media (max-width: 480px) {
-  .paper-meta-form {
-    grid-template-columns: 1fr;
-    max-height: 240px;
-    overflow-y: auto;
-  }
-
-  .paper-meta-form label:first-child {
-    grid-column: auto;
-  }
-
   .pdf-search-bar > span {
     display: none;
   }

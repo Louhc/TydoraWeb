@@ -3,10 +3,11 @@
 // - 动态响应 editable 与外部 value 变更；
 // - 粘贴/拖放图片自动走 /api/assets 上传。
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, ReactNodeViewRenderer, useEditor } from "@tiptap/react";
 import { Extension, type Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
+import Document from "@tiptap/extension-document";
 import Paragraph from "@tiptap/extension-paragraph";
 import Bold from "@tiptap/extension-bold";
 import Italic from "@tiptap/extension-italic";
@@ -66,8 +67,21 @@ import {
 import type { ModeSyncAnchor } from "./editor/commands";
 import { isSafeNavigableHref } from "./features/overlays/LinkDialog";
 import { DARK_CODE_VARS } from "./state/useTheme";
+import { extractRawFrontmatterBlock } from "@shared/frontmatter-format";
+import YamlDashboardView from "./features/frontmatter/YamlDashboardView";
 
 export const CODE_THEME_VARS = DARK_CODE_VARS;
+
+function setExternalContent(editor: Editor, value: string): void {
+  editor
+    .chain()
+    .command(({ tr }) => {
+      tr.setMeta("frontmatterExternalSetContent", true);
+      return true;
+    })
+    .setContent(value, { emitUpdate: false })
+    .run();
+}
 
 // 混排列表分裂规则：避免普通列表与任务列表同符号连写被 markdown-it 合并成空 taskList
 const MixedListSplit = Extension.create({
@@ -123,9 +137,11 @@ export function buildWebExtensions(opts?: {
   onMathClick?: (node: any, pos: number) => void;
   onRubyClick?: (info: { base: string; rt: string; pos: number }) => void;
   onLinkClick?: (info: { text: string; href: string; from: number; to: number }) => void;
+  onSwitchToSource?: () => void;
 }) {
   return [
     StarterKit.configure({
+      document: false,
       paragraph: false,
       codeBlock: false,
       link: false,
@@ -140,15 +156,29 @@ export function buildWebExtensions(opts?: {
       heading: false,
       hardBreak: false,
     }),
-    Frontmatter,
+    Document.extend({ content: "frontmatter? block+" }),
+    Frontmatter.extend({
+      addNodeView() {
+        return ReactNodeViewRenderer(YamlDashboardView, {
+          stopEvent: ({ event }) => event.target instanceof Element &&
+            Boolean(event.target.closest(".fm-dashboard-wrapper")),
+          ignoreMutation: () => true,
+        });
+      },
+    }).configure({
+      onSwitchToSource: opts?.onSwitchToSource,
+    }),
     Paragraph.extend({
       addStorage() {
         return {
           markdown: {
-            serialize(state: any, node: any) {
+            serialize(state: any, node: any, parent: any, index: number) {
               const hasInlineAtom = node.content.content.some((c: any) => !c.isText);
               if (!hasInlineAtom && !node.textContent.trim()) {
-                state.write("\n\n");
+                const isImplicitFrontmatterBody = index === 1 &&
+                  parent.childCount === 2 &&
+                  parent.firstChild?.type.name === "frontmatter";
+                if (!isImplicitFrontmatterBody) state.write("\n\n");
                 return;
               }
               state.renderInline(node);
@@ -311,6 +341,7 @@ export interface WebEditorHandle {
   focus: () => void;
   getMarkdown: () => string;
   setContent: (md: string) => void;
+  updateFrontmatterSilently: (raw: string) => boolean;
   getCursor: () => number;
   setCursor: (pos: number) => void;
   setSelection: (from: number, to: number) => void;
@@ -340,6 +371,7 @@ interface WebEditorProps {
   onRubyClick?: (info: { base: string; rt: string; pos: number }) => void;
   onLinkClick?: (info: { text: string; href: string; from: number; to: number }) => void;
   onEditorReady?: (editor: Editor | null) => void;
+  onSwitchToSource?: () => void;
 }
 
 function buildWikiTargetSet(
@@ -371,6 +403,7 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     onRubyClick,
     onLinkClick,
     onEditorReady,
+    onSwitchToSource,
   },
   ref,
 ) {
@@ -386,6 +419,8 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
   onRubyClickRef.current = onRubyClick;
   const onLinkClickRef = useRef(onLinkClick);
   onLinkClickRef.current = onLinkClick;
+  const onSwitchToSourceRef = useRef(onSwitchToSource);
+  onSwitchToSourceRef.current = onSwitchToSource;
   const existingNotesRef = useRef(existingNotes);
   existingNotesRef.current = existingNotes;
 
@@ -411,6 +446,7 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
       onLinkClick: (info) => {
         onLinkClickRef.current?.(info);
       },
+      onSwitchToSource: () => onSwitchToSourceRef.current?.(),
     }),
     content: value,
     editorProps: {
@@ -515,10 +551,24 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     if (value === lastEmittedRef.current) return;
     const current = (editor.storage as any).markdown?.getMarkdown?.() as string | undefined;
     if (current !== value) {
+      const currentFrontmatter = typeof current === "string"
+        ? extractRawFrontmatterBlock(current)
+        : null;
+      const nextFrontmatter = extractRawFrontmatterBlock(value);
+      if (
+        currentFrontmatter &&
+        nextFrontmatter &&
+        currentFrontmatter.rest === nextFrontmatter.rest &&
+        editor.state.doc.firstChild?.type.name === "frontmatter" &&
+        editor.commands.updateFrontmatterSilently(nextFrontmatter.raw)
+      ) {
+        lastEmittedRef.current = value;
+        return;
+      }
       const scroller = scrollerRef.current;
       const savedScrollTop = scroller?.scrollTop ?? 0;
       lastEmittedRef.current = value;
-      editor.commands.setContent(value, { emitUpdate: false });
+      setExternalContent(editor, value);
       if (scroller) {
         requestAnimationFrame(() => {
           if (scrollerRef.current) scrollerRef.current.scrollTop = savedScrollTop;
@@ -675,7 +725,11 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
       setContent: (md: string) => {
         if (!editor || editor.isDestroyed) return;
         lastEmittedRef.current = md;
-        editor.commands.setContent(md, { emitUpdate: false });
+        setExternalContent(editor, md);
+      },
+      updateFrontmatterSilently: (raw: string) => {
+        if (!editor || editor.isDestroyed) return false;
+        return editor.commands.updateFrontmatterSilently(raw);
       },
       getCursor: () =>
         editor && !editor.isDestroyed ? editor.state.selection.head : 0,
@@ -741,6 +795,7 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
         if (!editor || editor.isDestroyed) return null;
         const dom = editor.view.dom;
         const clone = dom.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll('[data-type="frontmatter"]').forEach((el) => el.remove());
         const cs = getComputedStyle(dom);
         const ctx = document.createElement("canvas").getContext("2d");
         if (ctx) ctx.font = `${cs.fontSize} ${cs.fontFamily}`;
