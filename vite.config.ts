@@ -49,7 +49,12 @@ export default defineConfig({
     outDir: path.resolve(here, "web/dist"),
     emptyOutDir: true,
     assetsInlineLimit: 0,
+    manifest: true,
     rollupOptions: {
+      input: {
+        main: path.resolve(here, "web", "index.html"),
+        "paper-reader": path.resolve(here, "web", "features", "paper", "reader", "paper-reader-entry.tsx"),
+      },
       output: {
         assetFileNames: (assetInfo) => {
           const name = assetInfo.names?.[0] ?? assetInfo.name ?? "";

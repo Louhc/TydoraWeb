@@ -24,20 +24,13 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import {
-  GlobalWorkerOptions,
-  getDocument,
-  type PageViewport,
-  type PDFDocumentLoadingTask,
-  type PDFDocumentProxy,
-} from "pdfjs-dist";
-import PdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import type { PageViewport } from "pdfjs-dist";
 import type { PaperMeta, PaperRefAnchor, PaperReadingProgress } from "@shared/paper-format";
 import { resolveAssetUrl } from "../../api/notesApi";
 import PdfPageView from "./PdfPageView";
+import PdfThumbnail from "./PdfThumbnail";
 import { anchorScrollTop, clientRectToPdfRect, pdfRectToOverlay } from "./pdfCoordinates";
-
-GlobalWorkerOptions.workerSrc = PdfWorkerUrl;
+import usePdfDocument from "./shared/usePdfDocument";
 
 export interface PdfViewerHandle {
   jumpToAnchor: (anchor: PaperRefAnchor) => Promise<boolean>;
@@ -74,68 +67,6 @@ interface RegionDraft {
   currentY: number;
 }
 
-function PdfThumbnail({
-  doc,
-  pageNumber,
-  active,
-  onSelect,
-}: {
-  doc: PDFDocumentProxy;
-  pageNumber: number;
-  active: boolean;
-  onSelect: () => void;
-}) {
-  const hostRef = useRef<HTMLButtonElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [nearby, setNearby] = useState(false);
-
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setNearby(true);
-    }, { rootMargin: "200px" });
-    observer.observe(host);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!nearby) return;
-    let cancelled = false;
-    let task: { cancel: () => void } | null = null;
-    void doc.getPage(pageNumber).then((page) => {
-      if (cancelled || !canvasRef.current) return;
-      const base = page.getViewport({ scale: 1 });
-      const viewport = page.getViewport({ scale: 112 / base.width });
-      const canvas = canvasRef.current;
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      const context = canvas.getContext("2d", { alpha: false });
-      if (!context) return;
-      const render = page.render({ canvasContext: context, viewport });
-      task = render;
-      void render.promise.catch(() => {});
-    }).catch(() => {});
-    return () => {
-      cancelled = true;
-      task?.cancel();
-    };
-  }, [doc, nearby, pageNumber]);
-
-  return (
-    <button
-      ref={hostRef}
-      type="button"
-      className={`pdf-thumbnail ${active ? "active" : ""}`}
-      onClick={onSelect}
-      title={`跳转到第 ${pageNumber} 页`}
-    >
-      <canvas ref={canvasRef} />
-      <span>{pageNumber}</span>
-    </button>
-  );
-}
-
 const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer({
   meta,
   readOnly,
@@ -145,10 +76,6 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
   onBeforeInteract,
   onCreateAnchor,
 }, ref) {
-  const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [loadProgress, setLoadProgress] = useState({ loaded: 0, total: 0 });
-  const [error, setError] = useState("");
   const [pageCount, setPageCount] = useState(0);
   const [currentPage, setCurrentPage] = useState(meta.readingProgress.pageIndex);
   const [pageDraft, setPageDraft] = useState(String(meta.readingProgress.pageIndex + 1));
@@ -165,7 +92,6 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
   const [searchIndex, setSearchIndex] = useState(-1);
   const [highlight, setHighlight] = useState<{ pageIndex: number; rects: PaperRefAnchor["rects"]; nonce: number } | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [reloadNonce, setReloadNonce] = useState(0);
   const [selectionPopup, setSelectionPopup] = useState<SelectionPopup | null>(null);
   const [regionMode, setRegionMode] = useState(false);
   const [regionDraft, setRegionDraft] = useState<RegionDraft | null>(null);
@@ -190,19 +116,21 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
 
   useEffect(() => setPageDraft(String(currentPage + 1)), [currentPage]);
 
+  const { doc, loading, loadProgress, error, retry } = usePdfDocument({
+    url: resolveAssetUrl(meta.pdfUrl),
+    onPageCount: (count) => {
+      if (meta.pageCount !== count) onMetaChangeRef.current({ pageCount: count });
+    },
+  });
+
   useEffect(() => {
-    if (!meta.pdfUrl) {
-      setDoc(null);
-      setPageCount(0);
-      setError("");
-      return;
-    }
-    let disposed = false;
-    let task: PDFDocumentLoadingTask | null = null;
-    setLoading(true);
-    setError("");
-    setDoc(null);
-    setPageCount(0);
+    setPageCount(doc?.numPages || 0);
+    if (!doc) return;
+    const initialPage = Math.max(0, Math.min(meta.readingProgress.pageIndex, doc.numPages - 1));
+    setCurrentPage(initialPage);
+  }, [doc]);
+
+  useEffect(() => {
     setVisiblePages(new Set());
     setSelectionPopup(null);
     setRegionDraft(null);
@@ -210,45 +138,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
     pageViewportsRef.current.clear();
     renderWaitersRef.current.forEach((waiters) => waiters.forEach((resolve) => resolve()));
     renderWaitersRef.current.clear();
-    setLoadProgress({ loaded: 0, total: 0 });
-    GlobalWorkerOptions.workerSrc = reloadNonce === 0 ? PdfWorkerUrl : `${PdfWorkerUrl}?retry=${reloadNonce}`;
-    try {
-      task = getDocument({
-        url: resolveAssetUrl(meta.pdfUrl),
-        rangeChunkSize: 64 * 1024,
-        isEvalSupported: false,
-        disableAutoFetch: false,
-        disableStream: false,
-      });
-      task.onProgress = (progress: { loaded: number; total: number }) => {
-        if (!disposed) setLoadProgress({ loaded: progress.loaded, total: progress.total });
-      };
-      task.promise.then((loadedDoc) => {
-        if (disposed) {
-          void loadedDoc.destroy();
-          return;
-        }
-        setDoc(loadedDoc);
-        setPageCount(loadedDoc.numPages);
-        const initialPage = Math.max(0, Math.min(meta.readingProgress.pageIndex, loadedDoc.numPages - 1));
-        setCurrentPage(initialPage);
-        if (meta.pageCount !== loadedDoc.numPages) {
-          onMetaChangeRef.current({ pageCount: loadedDoc.numPages });
-        }
-      }).catch((loadError) => {
-        if (!disposed) setError((loadError as Error).message || "PDF 加载失败");
-      }).finally(() => {
-        if (!disposed) setLoading(false);
-      });
-    } catch (loadError) {
-      setError((loadError as Error).message || "PDF 加载失败");
-      setLoading(false);
-    }
-    return () => {
-      disposed = true;
-      if (task) void task.destroy();
-    };
-  }, [meta.pdfUrl, reloadNonce]);
+  }, [meta.pdfUrl]);
 
   const emitProgress = useCallback((pageIndex: number, offsetRatio = 0) => {
     const latest = latestRef.current;
@@ -319,6 +209,10 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
     waiters.forEach((resolve) => resolve());
     requestAnimationFrame(() => flushPendingScroll(pageIndex));
   }, [flushPendingScroll]);
+
+  const onPageReleased = useCallback((pageIndex: number) => {
+    pageViewportsRef.current.delete(pageIndex);
+  }, []);
 
   const waitForPage = useCallback((pageIndex: number) => {
     const latest = latestRef.current;
@@ -656,9 +550,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
         return false;
       }
       try {
-        latestRef.current.currentPage = anchor.pageIndex;
-        setCurrentPage(anchor.pageIndex);
-        setVisiblePages((previous) => new Set(previous).add(anchor.pageIndex));
+        goToPage(anchor.pageIndex);
         await waitForPage(anchor.pageIndex);
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         const pageElement = pageElementsRef.current.get(anchor.pageIndex);
@@ -682,7 +574,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
         return false;
       }
     },
-  }), [doc, emitProgress, meta.pdfHash, waitForPage]);
+  }), [doc, emitProgress, goToPage, meta.pdfHash, waitForPage]);
 
   if (!meta.pdfUrl) {
     return (
@@ -769,7 +661,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
           <span>正在加载 PDF{loadProgress.total ? ` · ${Math.round(loadProgress.loaded / loadProgress.total * 100)}%` : ""}</span>
         </div>
       )}
-      {error && <div className="pdf-error"><AlertCircle className="w-4 h-4" /><span>PDF 加载失败：{error}</span><button type="button" onClick={() => setReloadNonce((value) => value + 1)}>重试加载</button></div>}
+      {error && <div className="pdf-error"><AlertCircle className="w-4 h-4" /><span>PDF 加载失败：{error}</span><button type="button" onClick={retry}>重试加载</button></div>}
 
       <div className="pdf-body">
         {thumbnailsOpen && doc && (
@@ -802,6 +694,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
                 highlight={highlight?.pageIndex === pageIndex ? highlight : null}
                 registerPage={registerPage}
                 onRendered={onRendered}
+                onRelease={onPageReleased}
                 onSelectText={() => handleTextSelection(pageIndex)}
               />
             );

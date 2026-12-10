@@ -2,6 +2,8 @@
  * 博客外链静态资源同步器：
  * - tokens.css（直接源出 src/themes.css，前后台单一真相源）
  * - prose.css / blog.css / blog.js
+ * - paper.css（仅论文笔记静态页引用）
+ * - paper-reader（Vite manifest 中的独立 Reader 入口、依赖 chunk、CSS 与 PDF Worker）
  * - KaTeX（仅保留 .woff2 声明的精简 katex.min.css + 独立 .woff2 字体文件）
  * - 站点图标集（favicon.ico/png 各尺寸/apple-touch/android-chrome/site.webmanifest）
  *
@@ -10,7 +12,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 
 const SSG_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SSG_DIR, "..", "..");
@@ -25,16 +27,62 @@ function shortHash(parts) {
   return h.digest("hex").slice(0, 10);
 }
 
+async function syncPaperReaderAssets(outRoot) {
+  const distDir = path.join(REPO_ROOT, "web", "dist");
+  let manifest;
+  try {
+    manifest = JSON.parse(await readFile(path.join(distDir, ".vite", "manifest.json"), "utf8"));
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+  const entry = Object.values(manifest).find((item) => item?.isEntry && item?.src?.endsWith("paper-reader-entry.tsx"));
+  if (!entry?.file) throw new Error("Vite manifest 缺少 paper-reader 入口");
+
+  const files = new Set();
+  const visited = new Set();
+  const collect = (key) => {
+    if (visited.has(key)) return;
+    visited.add(key);
+    const chunk = manifest[key];
+    if (!chunk) return;
+    if (chunk.file) files.add(chunk.file);
+    for (const file of [...(chunk.css || []), ...(chunk.assets || [])]) files.add(file);
+    for (const imported of chunk.imports || []) collect(imported);
+  };
+  const entryKey = Object.keys(manifest).find((key) => manifest[key] === entry);
+  collect(entryKey);
+
+  const outputDir = path.join(outRoot, "paper-reader");
+  await rm(outputDir, { recursive: true, force: true });
+  await Promise.all(Array.from(files, async (file) => {
+    if (!file || path.isAbsolute(file) || file.split("/").includes("..")) {
+      throw new Error(`Vite manifest 包含非法资源路径：${file}`);
+    }
+    const target = path.join(outputDir, ...file.split("/"));
+    await mkdir(path.dirname(target), { recursive: true });
+    await copyFile(path.join(distDir, ...file.split("/")), target);
+  }));
+
+  return {
+    script: entry.file,
+    styles: Array.from(files).filter((file) => file.endsWith(".css")),
+    files: Array.from(files).sort(),
+  };
+}
+
 export async function syncBlogStaticAssets(staticDir) {
   const outRoot = path.join(staticDir, "static");
   const katexOutDir = path.join(outRoot, "katex");
   const katexFontsOutDir = path.join(katexOutDir, "fonts");
 
   await mkdir(katexFontsOutDir, { recursive: true });
+  const reader = await syncPaperReaderAssets(outRoot);
 
-  const [tokensCss, proseCss, blogCss, blogJs, themeInitJs] = await Promise.all([
+  const [tokensCss, proseCss, paperCss, blogCss, blogJs, themeInitJs] = await Promise.all([
     readFile(path.join(REPO_ROOT, "src", "themes.css"), "utf8"),
     readFile(path.join(SSG_DIR, "styles", "prose.css"), "utf8"),
+    readFile(path.join(SSG_DIR, "styles", "paper.css"), "utf8"),
     readFile(path.join(SSG_DIR, "styles", "blog.css"), "utf8"),
     readFile(path.join(SSG_DIR, "scripts", "blog.js"), "utf8"),
     readFile(path.join(SSG_DIR, "scripts", "theme-init.js"), "utf8"),
@@ -43,6 +91,7 @@ export async function syncBlogStaticAssets(staticDir) {
   await Promise.all([
     writeFile(path.join(outRoot, "tokens.css"), tokensCss, "utf8"),
     writeFile(path.join(outRoot, "prose.css"), proseCss, "utf8"),
+    writeFile(path.join(outRoot, "paper.css"), paperCss, "utf8"),
     writeFile(path.join(outRoot, "blog.css"), blogCss, "utf8"),
     writeFile(path.join(outRoot, "blog.js"), blogJs, "utf8"),
     writeFile(path.join(outRoot, "theme-init.js"), themeInitJs, "utf8"),
@@ -78,6 +127,7 @@ export async function syncBlogStaticAssets(staticDir) {
   await copyFile(path.join(faviconSrcDir, "favicon.ico"), path.join(staticDir, "favicon.ico"));
 
   return {
-    version: shortHash([tokensCss, proseCss, blogCss, blogJs, themeInitJs, katexCss, faviconIco]),
+    version: shortHash([tokensCss, proseCss, paperCss, blogCss, blogJs, themeInitJs, katexCss, faviconIco, JSON.stringify(reader)]),
+    reader,
   };
 }

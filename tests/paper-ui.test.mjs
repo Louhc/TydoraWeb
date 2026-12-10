@@ -47,24 +47,38 @@ const sampleAnchor = {
   suffix: "后文",
 };
 
-test("PDF coordinates survive scale and client offset changes, and scrolling covers top/middle/bottom", async () => {
+test("PDF coordinates survive scale, rotation and client offset changes, and scrolling covers top/middle/bottom", async () => {
   const { tmp, mod } = await bundle("web/features/paper/pdfCoordinates.ts");
   try {
-    for (const scale of [0.5, 1, 1.75, 4]) {
-      const viewport = {
-        convertToPdfPoint: (x, y) => [x / scale, y / scale],
-        convertToViewportRectangle: (rect) => rect.map((value) => value * scale),
-      };
-      const original = [30, 120, 270, 145];
-      const overlay = mod.pdfRectToOverlay(original, viewport);
-      const pageRect = { left: 173, top: 281, right: 773, bottom: 1181 };
-      const clientRect = {
-        left: pageRect.left + overlay.left,
-        top: pageRect.top + overlay.top,
-        right: pageRect.left + overlay.left + overlay.width,
-        bottom: pageRect.top + overlay.top + overlay.height,
-      };
-      closeToRect(mod.clientRectToPdfRect(clientRect, pageRect, viewport), original);
+    for (const rotation of [0, 90, 180, 270]) {
+      for (const scale of [0.5, 1, 1.75, 4]) {
+        const toViewport = (x, y) => {
+          if (rotation === 90) return [y * scale, x * scale];
+          if (rotation === 180) return [(612 - x) * scale, y * scale];
+          if (rotation === 270) return [(792 - y) * scale, (612 - x) * scale];
+          return [x * scale, (792 - y) * scale];
+        };
+        const toPdf = (x, y) => {
+          if (rotation === 90) return [y / scale, x / scale];
+          if (rotation === 180) return [612 - x / scale, y / scale];
+          if (rotation === 270) return [612 - y / scale, 792 - x / scale];
+          return [x / scale, 792 - y / scale];
+        };
+        const viewport = {
+          convertToPdfPoint: toPdf,
+          convertToViewportRectangle: (rect) => [...toViewport(rect[0], rect[1]), ...toViewport(rect[2], rect[3])],
+        };
+        const original = [30, 120, 270, 145];
+        const overlay = mod.pdfRectToOverlay(original, viewport);
+        const pageRect = { left: 173, top: 281, right: 773, bottom: 1181 };
+        const clientRect = {
+          left: pageRect.left + overlay.left,
+          top: pageRect.top + overlay.top,
+          right: pageRect.left + overlay.left + overlay.width,
+          bottom: pageRect.top + overlay.top + overlay.height,
+        };
+        closeToRect(mod.clientRectToPdfRect(clientRect, pageRect, viewport), original);
+      }
     }
     assert.equal(mod.anchorScrollTop({ pageTop: 100, pageHeight: 900, overlay: null, viewportHeight: 300 }), 100);
     const middle = mod.anchorScrollTop({ pageTop: 100, pageHeight: 900, overlay: { left: 0, top: 420, width: 100, height: 20 }, viewportHeight: 300 });
@@ -165,6 +179,97 @@ test("creation view defaults to a normal blank document and lists only actual cu
   }
 });
 
+test("public reader manifest requires an immutable same-origin PDF version", async () => {
+  const { tmp, mod } = await bundle("web/features/paper/reader/paperManifest.ts");
+  try {
+    const paperId = "00000000-0000-4000-8000-000000000001";
+    const pdfHash = "ab".repeat(32);
+    const valid = {
+      schema: 1,
+      paperId,
+      pdfHash,
+      pdfUrl: `/demo/assets/papers/${paperId}/${pdfHash}.pdf`,
+      pageCount: 24,
+    };
+    assert.deepEqual(mod.parsePaperReaderManifest(valid), { ...valid, anchors: [], anchorConflicts: [] });
+    const withAnchors = mod.parsePaperReaderManifest({
+      ...valid,
+      anchors: [sampleAnchor, { ...sampleAnchor, pageIndex: 4 }],
+      anchorConflicts: [sampleAnchor.anchorId],
+    });
+    assert.equal(withAnchors.anchors.length, 1);
+    assert.deepEqual(withAnchors.anchors[0], sampleAnchor);
+    assert.deepEqual(withAnchors.anchorConflicts, [sampleAnchor.anchorId]);
+    assert.throws(() => mod.parsePaperReaderManifest({ ...valid, anchors: [{ ...sampleAnchor, rects: [] }] }));
+    for (const invalid of [
+      { ...valid, pdfHash: "cd".repeat(32) },
+      { ...valid, pdfUrl: `https://example.com/assets/papers/${paperId}/${pdfHash}.pdf` },
+      { ...valid, pdfUrl: `//example.com/assets/papers/${paperId}/${pdfHash}.pdf` },
+      { ...valid, pdfUrl: `/assets/papers/${paperId}/other.pdf` },
+      { ...valid, pageCount: -1 },
+      { ...valid, paperId: "not-a-uuid" },
+    ]) {
+      assert.throws(() => mod.parsePaperReaderManifest(invalid));
+    }
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("public reader local state is version-scoped, validated and mergeable", async () => {
+  const { tmp, mod } = await bundle("web/features/paper/reader/paperReaderState.ts");
+  try {
+    const values = new Map();
+    const storage = {
+      getItem: (key) => values.get(key) || null,
+      setItem: (key, value) => values.set(key, value),
+    };
+    const paperId = "00000000-0000-4000-8000-000000000001";
+    const pdfHash = "ab".repeat(32);
+    assert.equal(mod.paperReaderStorageKey(paperId, pdfHash), `tydora:paper-reader:${paperId}:${pdfHash}`);
+    assert.deepEqual(mod.readPaperReaderState(storage, paperId, pdfHash), {
+      pageIndex: 0,
+      scale: 1,
+      scaleMode: "width",
+      notesPercent: 44,
+    });
+    mod.updatePaperReaderState(storage, paperId, pdfHash, { pageIndex: 7, scale: 1.4, scaleMode: "custom" });
+    mod.updatePaperReaderState(storage, paperId, pdfHash, { notesPercent: 51 });
+    assert.deepEqual(mod.readPaperReaderState(storage, paperId, pdfHash), {
+      pageIndex: 7,
+      scale: 1.4,
+      scaleMode: "custom",
+      notesPercent: 51,
+    });
+    assert.deepEqual(mod.readPaperReaderState(storage, paperId, "cd".repeat(32)), mod.DEFAULT_PAPER_READER_STATE);
+    values.set(mod.paperReaderStorageKey(paperId, pdfHash), JSON.stringify({ pageIndex: -4, scale: 99, scaleMode: "bad", notesPercent: 200 }));
+    assert.deepEqual(mod.readPaperReaderState(storage, paperId, pdfHash), {
+      pageIndex: 0,
+      scale: 5,
+      scaleMode: "width",
+      notesPercent: 80,
+    });
+    values.set(mod.paperReaderStorageKey(paperId, pdfHash), "not-json");
+    assert.deepEqual(mod.readPaperReaderState(storage, paperId, pdfHash), mod.DEFAULT_PAPER_READER_STATE);
+    assert.doesNotThrow(() => mod.updatePaperReaderState({ getItem: () => null, setItem: () => { throw new Error("denied"); } }, paperId, pdfHash, { pageIndex: 2 }));
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("public PaperRef URL hashes preserve encoded anchor IDs and ignore unrelated fragments", async () => {
+  const { tmp, mod } = await bundle("web/features/paper/reader/PaperAnchorNavigator.ts");
+  try {
+    const anchorId = "paper-定位 /?&#";
+    const hash = mod.paperAnchorHash(anchorId);
+    assert.equal(mod.paperAnchorIdFromHash(hash), anchorId);
+    assert.equal(mod.paperAnchorIdFromHash("#page=8"), "");
+    assert.equal(mod.paperAnchorIdFromHash("#paperref="), "");
+    assert.equal(mod.PAPER_READER_NAVIGATE_EVENT, "paper-reader:navigate");
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
 
 test("settings templates tab contains only custom template management", async () => {
   const { tmp, mod } = await bundle("web/features/settings/SettingsModal.tsx");

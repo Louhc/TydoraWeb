@@ -3,7 +3,7 @@
  */
 import path from "node:path";
 import { unlink } from "node:fs/promises";
-import { renderTydoraMarkdown } from "../dist/shared.mjs";
+import { parsePaperMeta, renderTydoraMarkdown } from "../dist/shared.mjs";
 import { syncBlogStaticAssets } from "./assets.mjs";
 import {
   postHref,
@@ -11,6 +11,8 @@ import {
   renderArchivePage,
   renderArticlePage,
   renderHomePage,
+  renderPaperArticlePage,
+  resolvePaperPdf,
 } from "./templates.mjs";
 
 function formatDate(ts) {
@@ -18,15 +20,14 @@ function formatDate(ts) {
   return Number.isNaN(d.getTime()) ? new Date().toISOString().slice(0, 10) : d.toISOString().slice(0, 10);
 }
 
-export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = false }) {
-  let cachedAssetVersion = null;
+export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = false, siteOrigin = "https://louhc.cn" }) {
+  let cachedAssets = null;
 
   async function ensureAssets(force = false) {
-    if (!cachedAssetVersion || force) {
-      const { version } = await syncBlogStaticAssets(staticDir);
-      cachedAssetVersion = version;
+    if (!cachedAssets || force) {
+      cachedAssets = await syncBlogStaticAssets(staticDir);
     }
-    return cachedAssetVersion;
+    return cachedAssets;
   }
 
   /** 读取所有已发布文章并完成服务端渲染，返回倒序列表 */
@@ -73,10 +74,13 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
     const wikiLinkResolver = (target) => wikiMap.get(target) ?? null;
 
     return rawEntries.map((entry) => {
+      const paperMeta = parsePaperMeta(entry.body);
+      const paperPdf = paperMeta ? resolvePaperPdf(basePath, paperMeta.pdfUrl) : null;
       const rendered = renderTydoraMarkdown(entry.body, {
         title: entry.title,
         basePath,
         wikiLinkResolver,
+        paper: paperPdf ? { pdfUrl: paperPdf.url } : undefined,
       });
       return {
         slug: entry.slug,
@@ -92,6 +96,9 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
         toc: rendered.toc,
         hasMath: rendered.hasMath,
         bodyHtml: rendered.html,
+        paperMeta,
+        paperAnchors: rendered.paperAnchors,
+        paperAnchorConflicts: rendered.paperAnchorConflicts,
       };
     });
   }
@@ -126,11 +133,12 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
     ]);
   }
 
-  async function writeArticleHtml(entries, index, searchIndex, assetVersion) {
+  async function writeArticleHtml(entries, index, searchIndex, assetVersion, readerAssets) {
     const post = entries[index];
     const prev = index > 0 ? entries[index - 1] : null;
     const next = index < entries.length - 1 ? entries[index + 1] : null;
-    const html = renderArticlePage({
+    const renderPage = post.paperMeta ? renderPaperArticlePage : renderArticlePage;
+    const html = renderPage({
       post,
       bodyHtml: post.bodyHtml,
       toc: post.toc,
@@ -140,6 +148,8 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
       searchIndex,
       basePath,
       assetVersion,
+      readerAssets,
+      siteOrigin,
     });
     const target = path.join(staticDir, `${post.slug}.html`);
     await vault.writeAtomic(target, html);
@@ -151,7 +161,8 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
    * 直接读取 `.tydora` 源文件生成该文章与相邻文章（刷新上下篇链接）以及首页/归档/关于页。
    */
   async function publishPost(slug) {
-    const assetVersion = await ensureAssets(false);
+    const assets = await ensureAssets(false);
+    const assetVersion = assets.version;
     const entries = await loadPublishedEntries();
     const searchIndex = buildSearchIndex(entries);
     const idx = entries.findIndex((e) => e.slug === slug);
@@ -166,7 +177,7 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
 
     let mainBytes = 0;
     for (const i of targets) {
-      const res = await writeArticleHtml(entries, i, searchIndex, assetVersion);
+      const res = await writeArticleHtml(entries, i, searchIndex, assetVersion, assets.reader);
       if (i === idx) mainBytes = res.bytes;
     }
 
@@ -182,20 +193,21 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
   /** 取消发布或删除后清理对应静态文件并重建索引 */
   async function removePostStatic(slug) {
     await unlink(path.join(staticDir, `${slug}.html`)).catch(() => {});
-    const assetVersion = await ensureAssets(false);
+    const { version: assetVersion } = await ensureAssets(false);
     const entries = await loadPublishedEntries();
     await writeIndexPages(entries, assetVersion);
   }
 
   /** 全量重建：同步最新外链静态资源 + 从 `.tydora` 源码重建全部已发布文章与索引页 */
   async function rebuildAll() {
-    const assetVersion = await ensureAssets(true);
+    const assets = await ensureAssets(true);
+    const assetVersion = assets.version;
     const entries = await loadPublishedEntries();
     const searchIndex = buildSearchIndex(entries);
 
     let rebuilt = 0;
     for (let i = 0; i < entries.length; i++) {
-      await writeArticleHtml(entries, i, searchIndex, assetVersion);
+      await writeArticleHtml(entries, i, searchIndex, assetVersion, assets.reader);
       rebuilt++;
     }
     await writeIndexPages(entries, assetVersion);

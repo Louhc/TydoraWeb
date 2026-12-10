@@ -72,9 +72,12 @@ function renderShell({
   assetVersion,
   includeProse = false,
   includeKatex = false,
+  includePaper = false,
   searchIndex = [],
   bodyHtml,
   topSlotHtml = "",
+  headHtml = "",
+  runtimeLabel = "static · zero runtime framework",
 }) {
   const v = encodeURIComponent(assetVersion || "1");
   const staticBase = siteHref(basePath, "/static");
@@ -98,6 +101,7 @@ function renderShell({
     `<link rel="stylesheet" href="${escHtml(staticBase)}/tokens.css?v=${v}">`,
     includeKatex ? `<link rel="stylesheet" href="${escHtml(staticBase)}/katex/katex.min.css?v=${v}">` : "",
     includeProse ? `<link rel="stylesheet" href="${escHtml(staticBase)}/prose.css?v=${v}">` : "",
+    includePaper ? `<link rel="stylesheet" href="${escHtml(staticBase)}/paper.css?v=${v}">` : "",
     `<link rel="stylesheet" href="${escHtml(staticBase)}/blog.css?v=${v}">`,
   ]
     .filter(Boolean)
@@ -120,6 +124,7 @@ function renderShell({
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${escHtml(title)}</title>
   ${description ? `<meta name="description" content="${escHtml(description)}">` : ""}
+  ${headHtml}
   <script src="${escHtml(staticBase)}/theme-init.js?v=${v}"></script>
   ${iconLinks}
   ${cssLinks}
@@ -154,7 +159,7 @@ function renderShell({
   <footer class="site-footer">
     <div class="site-footer-inner">
       <span>© ${new Date().getFullYear()} LOUHC's BLOG · Written &amp; Rendered with <span class="hero-accent">.tydora</span></span>
-      <span class="site-footer-mono">static · zero runtime framework</span>
+      <span class="site-footer-mono">${escHtml(runtimeLabel)}</span>
     </div>
   </footer>
 
@@ -491,5 +496,221 @@ export function renderArticlePage({
     topSlotHtml:
       '<div class="reading-progress" aria-hidden="true"><div id="reading-progress-bar" class="reading-progress-bar"></div></div>',
     bodyHtml: mainHtml,
+  });
+}
+
+
+const PAPER_PDF_PATH_RE = /^\/assets\/papers\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/([a-f0-9]{64})\.pdf$/i;
+
+export function resolvePaperPdf(basePath, pdfUrl) {
+  const match = String(pdfUrl || "").match(PAPER_PDF_PATH_RE);
+  if (!match) return { paperId: "", url: "" };
+  return {
+    paperId: match[1],
+    url: siteHref(basePath, `/assets/papers/${match[1]}/${match[2].toLowerCase()}.pdf`),
+  };
+}
+
+function paperDoiHref(value) {
+  const doi = String(value || "").trim();
+  if (!/^10\.\d{4,9}\/\S+$/i.test(doi)) return "";
+  return `https://doi.org/${doi.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+function paperArxivHref(value) {
+  const id = String(value || "").trim();
+  if (!/^(?:\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+(?:\.[a-z]{2})?\/\d{7}(?:v\d+)?)$/i.test(id)) return "";
+  return `https://arxiv.org/abs/${encodeURIComponent(id)}`;
+}
+
+function absoluteSiteUrl(siteOrigin, href) {
+  try {
+    const url = new URL(href, `${String(siteOrigin || "https://louhc.cn").replace(/\/+$/, "")}/`);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : href;
+  } catch {
+    return href;
+  }
+}
+
+export function renderPaperArticlePage({
+  post,
+  bodyHtml,
+  toc,
+  hasMath,
+  searchIndex,
+  basePath,
+  assetVersion,
+  readerAssets = null,
+  siteOrigin = "https://louhc.cn",
+}) {
+  const paper = post.paperMeta;
+  const homeUrl = siteHref(basePath, "/");
+  const editUrl = `${siteHref(basePath, "/edit/")}?file=${encodeURIComponent(post.slug)}`;
+  const pageUrl = postHref(basePath, post.slug);
+  const canonicalUrl = absoluteSiteUrl(siteOrigin, pageUrl);
+  const pdf = resolvePaperPdf(basePath, paper.pdfUrl);
+  const title = paper.title || post.title;
+  const description = post.excerpt || title;
+  const doiUrl = paperDoiHref(paper.doi);
+  const arxivUrl = paperArxivHref(paper.arxivId);
+
+  const tagsHtml = (post.tags || [])
+    .map((tag) => `<a class="post-tag-chip" href="${escHtml(homeUrl)}?tag=${encodeURIComponent(tag)}">#${escHtml(tag)}</a>`)
+    .join("");
+
+  const tocItemsHtml = (toc || [])
+    .map((item) => `<a href="#${escHtml(item.id)}" class="paper-toc-link${item.level === 3 ? " level-3" : ""}">${escHtml(item.text)}</a>`)
+    .join("");
+  const tocHtml = tocItemsHtml
+    ? `<details class="paper-notes-toc">
+        <summary><span>笔记目录</span><span>${toc.length} 节</span></summary>
+        <nav aria-label="论文笔记目录">${tocItemsHtml}</nav>
+      </details>`
+    : "";
+
+  const metadataRows = [
+    paper.authors.length
+      ? `<div class="paper-meta-row"><dt>作者</dt><dd>${escHtml(paper.authors.join(", "))}</dd></div>`
+      : "",
+    paper.year !== null
+      ? `<div class="paper-meta-row"><dt>年份</dt><dd>${paper.year}</dd></div>`
+      : "",
+    paper.venue
+      ? `<div class="paper-meta-row"><dt>发表</dt><dd>${escHtml(paper.venue)}</dd></div>`
+      : "",
+    paper.doi
+      ? `<div class="paper-meta-row"><dt>DOI</dt><dd>${doiUrl ? `<a href="${escHtml(doiUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(paper.doi)}</a>` : escHtml(paper.doi)}</dd></div>`
+      : "",
+    paper.arxivId
+      ? `<div class="paper-meta-row"><dt>arXiv</dt><dd>${arxivUrl ? `<a href="${escHtml(arxivUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(paper.arxivId)}</a>` : escHtml(paper.arxivId)}</dd></div>`
+      : "",
+    paper.pageCount !== null
+      ? `<div class="paper-meta-row"><dt>页数</dt><dd>${paper.pageCount} 页</dd></div>`
+      : "",
+  ].filter(Boolean).join("");
+
+  const manifest = {
+    schema: paper.schema,
+    paperId: pdf.paperId,
+    pdfUrl: pdf.url,
+    pdfHash: paper.pdfHash,
+    pageCount: paper.pageCount,
+    paper: {
+      title: paper.title,
+      authors: paper.authors,
+      year: paper.year,
+      venue: paper.venue,
+      doi: paper.doi,
+      arxivId: paper.arxivId,
+    },
+    post: {
+      slug: post.slug,
+      title: post.title,
+      date: post.date,
+    },
+    anchors: post.paperAnchors || [],
+    anchorConflicts: post.paperAnchorConflicts || [],
+  };
+
+  const structuredData = {
+    "@context": "https://schema.org",
+    "@type": "ScholarlyArticle",
+    headline: title,
+    description,
+    url: canonicalUrl,
+    ...(paper.authors.length
+      ? { author: paper.authors.map((name) => ({ "@type": "Person", name })) }
+      : {}),
+    ...(paper.year !== null ? { datePublished: String(paper.year) } : {}),
+    ...(paper.venue ? { publication: { "@type": "PublicationIssue", name: paper.venue } } : {}),
+    ...(doiUrl || arxivUrl ? { sameAs: [doiUrl, arxivUrl].filter(Boolean) } : {}),
+  };
+
+  const readerScript = pdf.url && readerAssets?.script
+    ? `<script type="module" src="${escHtml(siteHref(basePath, `/static/paper-reader/${readerAssets.script}`))}"></script>`
+    : "";
+  const readerStyles = readerScript
+    ? (readerAssets.styles || []).map((file) => `<link rel="stylesheet" href="${escHtml(siteHref(basePath, `/static/paper-reader/${file}`))}">`)
+    : [];
+
+  const headHtml = [
+    ...readerStyles,
+    `<link rel="canonical" href="${escHtml(canonicalUrl)}">`,
+    `<meta property="og:type" content="article">`,
+    `<meta property="og:site_name" content="LOUHC's BLOG">`,
+    `<meta property="og:locale" content="zh_CN">`,
+    `<meta property="og:title" content="${escHtml(title)}">`,
+    `<meta property="og:description" content="${escHtml(description)}">`,
+    `<meta property="og:url" content="${escHtml(canonicalUrl)}">`,
+    `<meta property="article:modified_time" content="${escHtml(post.date)}">`,
+    `<script type="application/ld+json">${safeJsonForScript(structuredData)}</script>`,
+  ].join("\n  ");
+
+  const readerFallback = pdf.url
+    ? `<div class="paper-reader-fallback" data-paper-reader-fallback>
+        ${ICON_BOOK}
+        <p>如果交互阅读器不可用，可以直接打开原始 PDF。</p>
+        <a class="paper-pdf-link" href="${escHtml(pdf.url)}" target="_blank" rel="noopener noreferrer">打开 / 下载 PDF</a>
+      </div>`
+    : `<div class="paper-reader-fallback" data-paper-reader-fallback>
+        ${ICON_BOOK}
+        <p>这篇论文笔记尚未关联有效的 PDF。</p>
+      </div>`;
+
+  const mainHtml = `<main class="paper-shell">
+    <div class="article-crumb paper-crumb">
+      <a href="${escHtml(homeUrl)}">${ICON_ARROW_L}<span>返回文章列表</span></a>
+      <a href="${escHtml(editUrl)}">${ICON_PEN}<span>编辑此文</span></a>
+    </div>
+    <div class="paper-workspace" data-mobile-panel="notes" style="--paper-notes-size: 44%;">
+      <div class="paper-mobile-tabs" role="tablist" aria-label="论文阅读面板">
+        <button type="button" id="paper-notes-tab" role="tab" aria-controls="paper-notes-panel" aria-selected="true" data-paper-panel="notes">笔记</button>
+        <button type="button" id="paper-pdf-tab" role="tab" aria-controls="paper-reader-panel" aria-selected="false" data-paper-panel="pdf" tabindex="-1">PDF</button>
+      </div>
+      <article class="paper-notes" id="paper-notes-panel" aria-labelledby="paper-notes-tab">
+        <header class="article-header paper-header">
+          <div class="paper-kind">论文笔记</div>
+          <h1 class="article-title">${escHtml(title)}</h1>
+          <div class="article-meta">
+            <span class="meta-stat article-meta-date">${ICON_CAL}<time datetime="${escHtml(post.date)}">${escHtml(post.date)}</time></span>
+            <span class="meta-stat">${ICON_FILE}${post.words} 字</span>
+            <span class="meta-stat">${ICON_CLOCK}${post.readingMinutes} min read</span>
+            ${tagsHtml ? `<div class="post-tags">${tagsHtml}</div>` : ""}
+          </div>
+          ${metadataRows ? `<dl class="paper-metadata">${metadataRows}</dl>` : ""}
+        </header>
+        ${tocHtml}
+        <div class="prose paper-prose">
+          ${bodyHtml}
+        </div>
+      </article>
+      <button type="button" class="paper-splitter" role="separator" aria-label="调整笔记与 PDF 分栏宽度" aria-orientation="vertical" aria-valuemin="20" aria-valuemax="80" aria-valuenow="44" title="拖动调整分栏，或使用左右方向键"></button>
+      <aside class="paper-reader" id="paper-reader-panel" aria-label="论文 PDF 阅读器" aria-labelledby="paper-pdf-tab">
+        <div class="paper-reader-head">
+          <button type="button" class="paper-back-notes" data-paper-back-notes>${ICON_ARROW_L}<span>返回笔记</span></button>
+          <span>论文 PDF</span>
+          ${paper.pageCount !== null ? `<span>${paper.pageCount} 页</span>` : ""}
+        </div>
+        <div id="paper-reader-root"></div>
+        ${readerFallback}
+      </aside>
+    </div>
+    <script id="paper-manifest" type="application/json">${safeJsonForScript(manifest)}</script>
+    ${readerScript}
+  </main>`;
+
+  return renderShell({
+    title: `${title} · 论文笔记 · LOUHC's BLOG`,
+    description,
+    activeNav: "home",
+    basePath,
+    assetVersion,
+    includeProse: true,
+    includeKatex: hasMath,
+    includePaper: true,
+    searchIndex,
+    headHtml,
+    bodyHtml: mainHtml,
+    runtimeLabel: "static · react reader island",
   });
 }

@@ -1,0 +1,93 @@
+#paper-reader-root:not(:empty) {
+  display: block;
+  flex: 1;
+  min-height: 0;
+}
+
+.paper-reader-app {
+  border-top: 0;
+}
+
+.paper-reader-app .pdf-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  flex: none;
+}
+
+.paper-reader-app .pdf-toolbar > button,
+.paper-reader-app .pdf-toolbar > a {
+  flex: none;
+}
+
+.paper-reader-app .pdf-toolbar svg {
+  width: 15px;
+  height: 15px;
+}
+
+.paper-reader-app .pdf-loading > svg {
+  width: 18px;
+  height: 18px;
+}
+
+.paper-reader-version-note,
+.paper-reader-anchor-message,
+.paper-reader-config-error {
+  margin: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.paper-reader-anchor-message.error,
+.paper-reader-config-error {
+  color: var(--danger);
+}
+
+.paper-reader-anchor-message.status {
+  color: var(--accent);
+}
+
+.paper-reader-app:fullscreen,
+.paper-reader-app.paper-reader-expanded {
+  width: 100vw;
+  height: 100vh;
+  background: var(--bg-secondary);
+}
+
+.paper-reader-app.paper-reader-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+.paper-reader-app:fullscreen .pdf-toolbar,
+.paper-reader-app.paper-reader-expanded .pdf-toolbar {
+  padding-inline: 16px;
+}
+
+@media (max-width: 1099px) {
+  #paper-reader-root:not(:empty) {
+    height: 72vh;
+    min-height: 420px;
+    flex: none;
+  }
+}
+
+@media (max-width: 899px) {
+  .paper-workspace[data-paper-ready="true"] #paper-reader-root:not(:empty) {
+    height: auto;
+    min-height: 0;
+    flex: 1;
+  }
+
+  .paper-reader-app .pdf-toolbar {
+    scrollbar-width: thin;
+  }
+
+  .paper-reader-app .pdf-scroller {
+    touch-action: pan-x pan-y;
+  }
+}

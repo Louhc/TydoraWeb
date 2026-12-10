@@ -50,6 +50,7 @@ export async function startBlogServer(overrides = {}) {
   const HOST = overrides.host ?? process.env.BLOG_HOST ?? "127.0.0.1";
   const NO_AUTH = overrides.noAuth !== undefined ? Boolean(overrides.noAuth) : process.env.BLOG_NO_AUTH === "1";
   const BASE = String(overrides.basePath ?? process.env.BLOG_BASE ?? "").replace(/\/+$/, "");
+  const SITE_ORIGIN = String(overrides.siteOrigin ?? process.env.BLOG_SITE_ORIGIN ?? "https://louhc.cn").replace(/\/+$/, "");
   const ADMIN_TOKEN_FILE = String(overrides.adminTokenFile ?? process.env.BLOG_ADMIN_TOKEN_FILE ?? "").trim();
   const buildId = overrides.buildId ?? (await loadServerBuildId());
 
@@ -78,6 +79,7 @@ export async function startBlogServer(overrides = {}) {
     staticDir: STATIC,
     basePath: BASE,
     noAuth: NO_AUTH,
+    siteOrigin: SITE_ORIGIN,
   });
 
   await ssg.ensureAssets(true);

@@ -13,7 +13,8 @@ interface PdfPageViewProps {
   highlight: { rects: PaperRect[]; nonce: number } | null;
   registerPage: (pageIndex: number, element: HTMLDivElement | null) => void;
   onRendered: (pageIndex: number, viewport: PageViewport) => void;
-  onSelectText: () => void;
+  onRelease?: (pageIndex: number) => void;
+  onSelectText?: () => void;
 }
 
 export default function PdfPageView({
@@ -26,12 +27,14 @@ export default function PdfPageView({
   highlight,
   registerPage,
   onRendered,
+  onRelease,
   onSelectText,
 }: PdfPageViewProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState<PageViewport | null>(null);
+  const [layoutViewport, setLayoutViewport] = useState<PageViewport | null>(null);
   const [textLayerVersion, setTextLayerVersion] = useState(0);
   const [renderError, setRenderError] = useState("");
 
@@ -44,11 +47,19 @@ export default function PdfPageView({
   useEffect(() => {
     if (!visible) {
       setViewport(null);
+      const canvas = canvasRef.current;
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      textRef.current?.replaceChildren();
+      onRelease?.(pageNumber - 1);
       return;
     }
     let cancelled = false;
     let renderTask: { cancel: () => void } | null = null;
     let textLayer: TextLayer | null = null;
+    setViewport(null);
     setRenderError("");
 
     const render = async () => {
@@ -56,7 +67,7 @@ export default function PdfPageView({
         const page = await doc.getPage(pageNumber);
         if (cancelled || !canvasRef.current || !textRef.current) return;
         const nextViewport = page.getViewport({ scale, rotation });
-        setViewport(nextViewport);
+        setLayoutViewport(nextViewport);
         const canvas = canvasRef.current;
         const outputScale = Math.min(window.devicePixelRatio || 1, 2);
         canvas.width = Math.floor(nextViewport.width * outputScale);
@@ -74,16 +85,19 @@ export default function PdfPageView({
         await task.promise;
         if (cancelled) return;
 
+        const textContentSource = await page.getTextContent();
+        if (cancelled || !textRef.current) return;
         const container = textRef.current;
         container.replaceChildren();
         container.style.setProperty("--scale-factor", String(nextViewport.scale));
         textLayer = new TextLayer({
-          textContentSource: await page.getTextContent(),
+          textContentSource,
           container,
           viewport: nextViewport,
         });
         await textLayer.render();
         if (!cancelled) {
+          setViewport(nextViewport);
           setTextLayerVersion((version) => version + 1);
           onRendered(pageNumber - 1, nextViewport);
         }
@@ -98,8 +112,15 @@ export default function PdfPageView({
       cancelled = true;
       renderTask?.cancel();
       textLayer?.cancel();
+      const canvas = canvasRef.current;
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      textRef.current?.replaceChildren();
+      onRelease?.(pageNumber - 1);
     };
-  }, [doc, pageNumber, scale, rotation, visible, onRendered]);
+  }, [doc, pageNumber, scale, rotation, visible, onRendered, onRelease]);
 
   useEffect(() => {
     const container = textRef.current;
@@ -121,8 +142,8 @@ export default function PdfPageView({
       className="pdf-page"
       data-page-index={pageNumber - 1}
       style={{
-        width: viewport ? `${viewport.width}px` : `${612 * scale}px`,
-        height: viewport ? `${viewport.height}px` : `${792 * scale}px`,
+        width: layoutViewport ? `${layoutViewport.width}px` : `${612 * scale}px`,
+        height: layoutViewport ? `${layoutViewport.height}px` : `${792 * scale}px`,
       }}
       onMouseUp={onSelectText}
     >

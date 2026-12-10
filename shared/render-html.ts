@@ -41,6 +41,7 @@ import {
   normalizeHeadingText,
   splitFrontmatter,
 } from "./tydora-format";
+import { decodePaperRef, PAPER_REF_SCHEME, type PaperRefAnchor } from "./paper-format";
 
 const lowlight = createLowlight(common);
 
@@ -57,6 +58,10 @@ export interface RenderOptions {
   basePath?: string;
   /** `[[WikiLink]]` 目标解析函数，返回链接 URL 或 null */
   wikiLinkResolver?: (target: string) => string | null;
+  /** 已按部署前缀解析且经过校验的论文 PDF URL */
+  paper?: {
+    pdfUrl: string;
+  };
 }
 
 export interface RenderedArticle {
@@ -67,6 +72,9 @@ export interface RenderedArticle {
   excerpt: string;
   tags: string[];
   hasMath: boolean;
+  paperAnchors: PaperRefAnchor[];
+  /** 同一 ID 对应不同 Anchor 内容时保留首次出现，并在此报告冲突 ID */
+  paperAnchorConflicts: string[];
 }
 
 // ── 工具函数 ────────────────────────────────────────────────────────────────
@@ -306,6 +314,36 @@ function hydrateFallbackHtmlTags(text: string): string {
   return out;
 }
 
+// ── PaperRef 行内语法（保留可见 label，完整 Anchor 仅进入 Manifest） ────────
+
+function paperRefInlineRule(state: any, silent: boolean) {
+  if (state.linkLevel > 0 || state.src[state.pos] !== "[") return false;
+  const schemeMarker = `](${PAPER_REF_SCHEME}`;
+  let labelClose = -1;
+  for (let pos = state.pos + 1; pos < state.src.length; pos++) {
+    if (state.src[pos] === "\\") {
+      pos++;
+      continue;
+    }
+    if (state.src.startsWith(schemeMarker, pos)) {
+      labelClose = pos;
+      break;
+    }
+  }
+  if (labelClose < 0) return false;
+
+  const payloadStart = labelClose + schemeMarker.length;
+  const payloadEnd = state.src.indexOf(")", payloadStart);
+  if (payloadEnd < 0) return false;
+  const anchor = decodePaperRef(state.src.slice(payloadStart, payloadEnd));
+  if (!silent) {
+    const token = state.push("paper_ref", "", 0);
+    token.meta = { anchor };
+  }
+  state.pos = payloadEnd + 1;
+  return true;
+}
+
 // ── KaTeX 数学插件（与 src/Editor/extensions/math.ts 同规则） ──────────────
 
 function isValidMathDelim(state: any, pos: number) {
@@ -506,7 +544,7 @@ const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
   ],
   allowedAttributes: {
     "*": ["class", "id", "title", "aria-label", "aria-hidden"],
-    a: ["href", "target", "rel", "class", "title", "aria-label"],
+    a: ["href", "target", "rel", "class", "title", "aria-label", "data-paper-anchor"],
     img: ["src", "alt", "title", "width", "height", "loading", "decoding", "class"],
     div: ["class", "data-lang"],
     mark: ["class", "data-color", "style"],
@@ -518,6 +556,7 @@ const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
       "data-width",
       "data-template-error",
       "data-reason",
+      "data-paper-anchor",
       "style",
     ],
     p: ["class", "style"],
@@ -721,6 +760,9 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
 
   const toc: ArticleTocItem[] = [];
   let hasMath = false;
+  const paperAnchors: PaperRefAnchor[] = [];
+  const paperAnchorById = new Map<string, PaperRefAnchor>();
+  const paperAnchorConflicts = new Set<string>();
   // 服务端受控 KaTeX 片段占位表（规避 sanitize-html 误删 MathML/SVG 根号，同时阻断用户伪造占位符）
   const katexNonce = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
   const katexPlaceholders = new Map<string, string>();
@@ -737,7 +779,8 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
     breaks: false,
   });
 
-  // 1. 数学规则
+  // 1. 数学与 PaperRef 行内规则
+  md.inline.ruler.before("link", "paper_ref", paperRefInlineRule as any);
   md.inline.ruler.after("escape", "math_inline", mathInlineRule as any);
   md.block.ruler.after("blockquote", "math_block", mathBlockRule as any, {
     alt: ["paragraph", "reference", "blockquote", "list"],
@@ -749,6 +792,28 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
   md.renderer.rules.math_block = (tokens: any, idx: number) => {
     hasMath = true;
     return stashKatex(`<div class="tydora-math-block"><div class="tydora-math-scroll">${renderKatex(tokens[idx].content, true)}</div></div>`) + "\n";
+  };
+  md.renderer.rules.paper_ref = (tokens: any, idx: number) => {
+    const anchor = tokens[idx].meta?.anchor as PaperRefAnchor | null;
+    if (!anchor) return '<span class="paper-ref paper-ref-invalid">无效论文引用</span>';
+
+    const previous = paperAnchorById.get(anchor.anchorId);
+    if (!previous) {
+      paperAnchorById.set(anchor.anchorId, anchor);
+      paperAnchors.push(anchor);
+    } else if (JSON.stringify(previous) !== JSON.stringify(anchor)) {
+      paperAnchorConflicts.add(anchor.anchorId);
+    }
+
+    const title = escAttr(anchor.quote || anchor.label);
+    const id = escAttr(anchor.anchorId);
+    const label = escHtml(anchor.label);
+    const pdfUrl = options.paper?.pdfUrl || "";
+    if (!pdfUrl) {
+      return `<span class="paper-ref paper-ref-unavailable" data-paper-anchor="${id}" title="尚未关联 PDF">${label}</span>`;
+    }
+    const href = escAttr(`${pdfUrl}#page=${anchor.pageIndex + 1}`);
+    return `<a href="${href}" class="paper-ref" data-paper-anchor="${id}" title="${title}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   };
 
   // 2. Core 规则（inline 之前）：Callout 识别、重复首 H1 裁剪、任务列表检测、Tydora 行内模板重写
@@ -994,5 +1059,7 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
     excerpt,
     tags,
     hasMath,
+    paperAnchors,
+    paperAnchorConflicts: Array.from(paperAnchorConflicts),
   };
 }

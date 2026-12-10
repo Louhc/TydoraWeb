@@ -162,8 +162,12 @@ export async function tryServeStaticFile(res, baseDir, relPath, { csp = "" } = {
 
   const ext = path.extname(target).toLowerCase();
   const data = await readFile(target);
-  const cacheControl =
-    ext === ".html" ? "no-cache, no-store, must-revalidate" : "public, max-age=3600";
+  const normalizedRelative = normalized.split(path.sep).join("/");
+  const cacheControl = ext === ".html"
+    ? "no-cache, no-store, must-revalidate"
+    : normalizedRelative.startsWith("static/paper-reader/")
+      ? "public, max-age=31536000, immutable"
+      : "public, max-age=3600";
   const headers = {
     "content-type": STATIC_MIME[ext] || "application/octet-stream",
     "cache-control": cacheControl,
