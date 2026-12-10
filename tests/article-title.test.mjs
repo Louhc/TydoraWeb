@@ -1,9 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  extractArticleH1s,
   extractFirstArticleH1,
   resolveArticleTitle,
 } from "../server/dist/shared.mjs";
+
+test("lists every valid top-level H1 with the same parser and preserves first-H1 semantics", () => {
+  const body = "---\ntitle: YAML\n---\n> # 引用\n\n# 第一 **标题**\n\n```md\n# 代码\n```\n\n第二标题\n===\n\n#   \n\n# 第三标题";
+  assert.deepEqual(extractArticleH1s(body), [
+    { text: "第一 标题", line: 6 },
+    { text: "第二标题", line: 12 },
+    { text: "第三标题", line: 17 },
+  ]);
+  assert.deepEqual(extractFirstArticleH1(body), extractArticleH1s(body)[0]);
+  assert.deepEqual(extractArticleH1s(), []);
+});
 
 test("extracts an ATX H1 after other blocks and reports its original line", () => {
   const body = "介绍段落。\n\n# 第一篇 **文章** ###\n\n正文";

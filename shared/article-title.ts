@@ -22,11 +22,12 @@ const markdown = new MarkdownIt({
   breaks: false,
 });
 
-export function extractFirstArticleH1(body?: string | null): ArticleH1 | null {
-  if (typeof body !== "string" || body.length === 0) return null;
+function parseArticleH1s(body: string | null | undefined, firstOnly = false): ArticleH1[] {
+  if (typeof body !== "string" || body.length === 0) return [];
 
   const { body: markdownBody, bodyStartLine } = splitFrontmatter(body);
   const tokens = markdown.parse(markdownBody, {});
+  const headings: ArticleH1[] = [];
 
   for (let i = 0; i < tokens.length; i++) {
     const heading = tokens[i];
@@ -40,10 +41,19 @@ export function extractFirstArticleH1(body?: string | null): ArticleH1 | null {
     if (!text) continue;
 
     const line = heading.map ? bodyStartLine + heading.map[0] + 1 : null;
-    return { text, line };
+    headings.push({ text, line });
+    if (firstOnly) break;
   }
 
-  return null;
+  return headings;
+}
+
+export function extractArticleH1s(body?: string | null): ArticleH1[] {
+  return parseArticleH1s(body);
+}
+
+export function extractFirstArticleH1(body?: string | null): ArticleH1 | null {
+  return parseArticleH1s(body, true)[0] ?? null;
 }
 
 export function resolveArticleTitle(input: {

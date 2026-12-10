@@ -42,6 +42,7 @@ import {
   splitFrontmatter,
 } from "./tydora-format";
 import { decodePaperRef, PAPER_REF_SCHEME, type PaperRefAnchor } from "./paper-format";
+import type { ArticleTitleSource } from "./article-title";
 
 const lowlight = createLowlight(common);
 
@@ -52,8 +53,12 @@ export interface ArticleTocItem {
 }
 
 export interface RenderOptions {
-  /** 文章标题（若正文首块为与 title 相同的 H1，则跳过该重复标题，不动文中其余 H1） */
+  /** 统一解析后的文章展示标题 */
   title?: string;
+  /** 仅 h1 来源会在 token 阶段隐藏对应正文标题 */
+  titleSource?: ArticleTitleSource;
+  /** 原始 Markdown 中被选中 H1 的 1-based 起始行 */
+  headingLine?: number | null;
   /** 部署路径前缀（prod 为 ""，demo 为 "/demo"） */
   basePath?: string;
   /** `[[WikiLink]]` 目标解析函数，返回链接 URL 或 null */
@@ -754,9 +759,9 @@ function transformTextTokens(
 
 export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {}): RenderedArticle {
   const basePath = (options.basePath || "").replace(/\/+$/, "");
-  const normalizedTitle = options.title ? normalizeHeadingText(options.title) : "";
-  const { body: bodyWithoutFm } = splitFrontmatter(rawMd);
+  const { body: bodyWithoutFm, bodyStartLine } = splitFrontmatter(rawMd);
   const protectedSrc = protectTemplatePipesInSource(bodyWithoutFm);
+  let selectedHeadingMap: [number, number] | null = null;
 
   const toc: ArticleTocItem[] = [];
   let hasMath = false;
@@ -816,22 +821,22 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
     return `<a href="${href}" class="paper-ref" data-paper-anchor="${id}" title="${title}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   };
 
-  // 2. Core 规则（inline 之前）：Callout 识别、重复首 H1 裁剪、任务列表检测、Tydora 行内模板重写
+  // 2. Core 规则（inline 之前）：Callout 识别、选中 H1 裁剪、任务列表检测、Tydora 行内模板重写
   md.core.ruler.before("inline", "tydora_pre_inline", (state: any) => {
     const tokens: any[] = state.tokens;
 
-    // 2a. 若文档第一个顶级块是与 title 相同的 H1，跳过该重复标题（绝不误删文中其它 H1）
-    if (
-      normalizedTitle &&
-      tokens.length >= 3 &&
-      tokens[0].type === "heading_open" &&
-      tokens[0].tag === "h1" &&
-      tokens[1].type === "inline" &&
-      tokens[2].type === "heading_close"
-    ) {
-      const h1Text = normalizeHeadingText(tokens[1].content);
-      if (h1Text === normalizedTitle) {
-        tokens.splice(0, 3);
+    // 2a. 标题来自 H1 时，只裁剪解析器选中的第一个有效顶级 H1
+    if (options.titleSource === "h1") {
+      for (let i = 0; i < tokens.length - 2; i++) {
+        const heading = tokens[i];
+        if (heading.type !== "heading_open" || heading.tag !== "h1" || heading.level !== 0) continue;
+        const sourceLine = heading.map ? bodyStartLine + heading.map[0] + 1 : null;
+        if (options.headingLine != null && sourceLine !== options.headingLine) continue;
+        if (tokens[i + 1]?.type !== "inline" || tokens[i + 2]?.type !== "heading_close") continue;
+        if (!normalizeHeadingText(tokens[i + 1].content)) continue;
+        selectedHeadingMap = heading.map ? [heading.map[0], heading.map[1]] : null;
+        tokens.splice(i, 3);
+        break;
       }
     }
 
@@ -1048,7 +1053,13 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
   }
   const words = countMarkdownWords(rawMd);
   const readingMinutes = estimateReadingMinutes(words);
-  const excerpt = extractExcerpt(rawMd, 150, options.title);
+  let excerptSource = rawMd;
+  if (selectedHeadingMap) {
+    const excerptLines = bodyWithoutFm.split(/\r?\n/);
+    excerptLines.splice(selectedHeadingMap[0], selectedHeadingMap[1] - selectedHeadingMap[0]);
+    excerptSource = excerptLines.join("\n");
+  }
+  const excerpt = extractExcerpt(excerptSource, 150);
   const tags = extractTagsFromMarkdown(rawMd);
 
   return {

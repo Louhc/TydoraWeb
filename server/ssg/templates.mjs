@@ -181,6 +181,10 @@ function renderShell({
 `;
 }
 
+function getPostDisplayTitle(post) {
+  return post.displayTitle || post.title;
+}
+
 function groupPostsByYear(posts) {
   const map = new Map();
   for (const post of posts) {
@@ -229,7 +233,7 @@ export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
 
     return `<article class="post-item${p.pinned ? " post-item-pinned" : ""}" data-tags="${escHtml(tagsAttr)}">
         <div class="post-item-head">
-          <h2 class="post-item-title">${pinBadge}<a class="post-item-link" href="${escHtml(href)}">${escHtml(p.title)}</a></h2>
+          <h2 class="post-item-title">${pinBadge}<a class="post-item-link" href="${escHtml(href)}">${escHtml(getPostDisplayTitle(p))}</a></h2>
           <time class="post-item-date" datetime="${escHtml(p.date)}">${escHtml(p.date)}</time>
         </div>
         ${p.excerpt ? `<p class="post-item-excerpt">${escHtml(p.excerpt)}</p>` : ""}
@@ -306,7 +310,7 @@ export function renderArchivePage({ posts, searchIndex, basePath, assetVersion }
           (p) => `<div class="archive-item">
           <span class="archive-dot" aria-hidden="true"></span>
           <time class="archive-date" datetime="${escHtml(p.date)}">${escHtml(p.date)}</time>
-          <a class="archive-link" href="${escHtml(postHref(basePath, p.slug))}">${escHtml(p.title)}</a>
+          <a class="archive-link" href="${escHtml(postHref(basePath, p.slug))}">${escHtml(getPostDisplayTitle(p))}</a>
           ${p.pinned ? `<span class="pin-badge pin-badge-sm">置顶</span>` : ""}
         </div>`,
         )
@@ -390,6 +394,7 @@ export function renderArticlePage({
 }) {
   const homeUrl = siteHref(basePath, "/");
   const editUrl = `${siteHref(basePath, "/edit/")}?file=${encodeURIComponent(post.slug)}`;
+  const title = getPostDisplayTitle(post);
   const hasToc = Array.isArray(toc) && toc.length > 0;
 
   const tocItemsHtml = hasToc
@@ -440,7 +445,7 @@ export function renderArticlePage({
         : `${ICON_ARROW_L}<span>上一篇</span>`;
     return `<a href="${escHtml(href)}" class="pn-card ${dir}">
       <div class="pn-label">${label}</div>
-      <div class="pn-title">${escHtml(item.title)}</div>
+      <div class="pn-title">${escHtml(getPostDisplayTitle(item))}</div>
     </a>`;
   };
 
@@ -453,7 +458,7 @@ export function renderArticlePage({
         </div>
 
         <header class="article-header">
-          <h1 class="article-title">${escHtml(post.title)}</h1>
+          <h1 class="article-title">${escHtml(title)}</h1>
           <div class="article-meta">
             ${post.pinned ? `<span class="pin-badge">${ICON_PIN}<span>置顶</span></span>` : ""}
             <span class="meta-stat article-meta-date">${ICON_CAL}<time datetime="${escHtml(post.date)}">${escHtml(post.date)}</time></span>
@@ -485,8 +490,8 @@ export function renderArticlePage({
   </main>`;
 
   return renderShell({
-    title: `${post.title} · LOUHC's BLOG`,
-    description: post.excerpt || post.title,
+    title: `${title} · LOUHC's BLOG`,
+    description: post.excerpt || title,
     activeNav: "home",
     basePath,
     assetVersion,
@@ -549,7 +554,7 @@ export function renderPaperArticlePage({
   const pageUrl = postHref(basePath, post.slug);
   const canonicalUrl = absoluteSiteUrl(siteOrigin, pageUrl);
   const pdf = resolvePaperPdf(basePath, paper.pdfUrl);
-  const title = paper.title || post.title;
+  const title = getPostDisplayTitle(post);
   const description = post.excerpt || title;
   const doiUrl = paperDoiHref(paper.doi);
   const arxivUrl = paperArxivHref(paper.arxivId);
@@ -569,6 +574,9 @@ export function renderPaperArticlePage({
     : "";
 
   const metadataRows = [
+    paper.title
+      ? `<div class="paper-meta-row"><dt>原论文</dt><dd>${escHtml(paper.title)}</dd></div>`
+      : "",
     paper.authors.length
       ? `<div class="paper-meta-row"><dt>作者</dt><dd>${escHtml(paper.authors.join(", "))}</dd></div>`
       : "",
@@ -605,7 +613,7 @@ export function renderPaperArticlePage({
     },
     post: {
       slug: post.slug,
-      title: post.title,
+      title: getPostDisplayTitle(post),
       date: post.date,
     },
     anchors: post.paperAnchors || [],

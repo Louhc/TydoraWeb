@@ -1,7 +1,7 @@
 /**
  * Tydora 公网博客轻量交互脚本（零框架依赖）：
  * - 深浅主题切换（记忆偏好，同步图标与 color-scheme）
- * - ⌘K / Ctrl+K 全局搜索（按标题、标签、摘要实时过滤 + 键盘导航）
+ * - ⌘K / Ctrl+K 全局搜索（按展示标题、备用标题、标签、摘要或 slug 实时过滤 + 键盘导航）
  * - 首页标签筛选条（支持点击与 URL ?tag= 深链）
  * - 文章页顶部阅读进度条 + 右侧目录（TOC）滚动高亮
  * - 代码块一键复制
@@ -68,11 +68,13 @@
       var hits = index.filter(function (p) {
         if (!q) return true;
         var title = String(p.title || "").toLowerCase();
+        var metadataTitle = String(p.metadataTitle || "").toLowerCase();
         var excerpt = String(p.excerpt || "").toLowerCase();
         var slug = String(p.slug || "").toLowerCase();
         var tags = Array.isArray(p.tags) ? p.tags.join(" ").toLowerCase() : "";
         return (
           title.indexOf(q) >= 0 ||
+          metadataTitle.indexOf(q) >= 0 ||
           excerpt.indexOf(q) >= 0 ||
           tags.indexOf(q) >= 0 ||
           slug.indexOf(q) >= 0

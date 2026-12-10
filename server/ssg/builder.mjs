@@ -3,7 +3,7 @@
  */
 import path from "node:path";
 import { unlink } from "node:fs/promises";
-import { parsePaperMeta, renderTydoraMarkdown } from "../dist/shared.mjs";
+import { parsePaperMeta, renderTydoraMarkdown, resolveArticleTitle } from "../dist/shared.mjs";
 import { syncBlogStaticAssets } from "./assets.mjs";
 import {
   postHref,
@@ -40,9 +40,19 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
       try {
         const doc = await vault.readDoc(slug);
         const updated = doc.updated || m.publishedAt || Date.now();
+        const metadataTitle = typeof doc.title === "string" ? doc.title : "";
+        const titleResolution = resolveArticleTitle({
+          slug,
+          metadataTitle,
+          body: doc.body || "",
+        });
         rawEntries.push({
           slug,
-          title: doc.title || slug,
+          title: titleResolution.displayTitle,
+          displayTitle: titleResolution.displayTitle,
+          metadataTitle,
+          titleSource: titleResolution.source,
+          headingLine: titleResolution.headingLine,
           body: doc.body || "",
           updated,
           date: formatDate(updated),
@@ -62,14 +72,19 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
       return (b.updated || 0) - (a.updated || 0);
     });
 
-    // 构造已发布文章映射，供 [[WikiLink]] 解析为可点击链接
+    // slug 始终优先；标题与 basename 仅在所有文章间唯一时注册为别名。
     const wikiMap = new Map();
+    const aliasOwners = new Map();
     for (const e of rawEntries) {
-      const href = postHref(basePath, e.slug);
-      wikiMap.set(e.slug, href);
-      wikiMap.set(e.title, href);
-      const baseName = e.slug.split("/").pop();
-      if (baseName && !wikiMap.has(baseName)) wikiMap.set(baseName, href);
+      wikiMap.set(e.slug, postHref(basePath, e.slug));
+      const aliases = new Set([e.displayTitle, e.slug.split("/").pop()].filter(Boolean));
+      for (const alias of aliases) {
+        if (!aliasOwners.has(alias)) aliasOwners.set(alias, e.slug);
+        else if (aliasOwners.get(alias) !== e.slug) aliasOwners.set(alias, null);
+      }
+    }
+    for (const [alias, owner] of aliasOwners) {
+      if (owner && !wikiMap.has(alias)) wikiMap.set(alias, postHref(basePath, owner));
     }
     const wikiLinkResolver = (target) => wikiMap.get(target) ?? null;
 
@@ -77,14 +92,19 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
       const paperMeta = parsePaperMeta(entry.body);
       const paperPdf = paperMeta ? resolvePaperPdf(basePath, paperMeta.pdfUrl) : null;
       const rendered = renderTydoraMarkdown(entry.body, {
-        title: entry.title,
+        title: entry.displayTitle,
+        titleSource: entry.titleSource,
+        headingLine: entry.headingLine,
         basePath,
         wikiLinkResolver,
         paper: paperPdf ? { pdfUrl: paperPdf.url } : undefined,
       });
       return {
         slug: entry.slug,
-        title: entry.title,
+        title: entry.displayTitle,
+        displayTitle: entry.displayTitle,
+        metadataTitle: entry.metadataTitle,
+        titleSource: entry.titleSource,
         date: entry.date,
         updated: entry.updated,
         pinned: entry.pinned,
@@ -106,7 +126,9 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
   function buildSearchIndex(entries) {
     return entries.map((p) => ({
       slug: p.slug,
-      title: p.title,
+      title: p.displayTitle,
+      displayTitle: p.displayTitle,
+      metadataTitle: p.metadataTitle,
       date: p.date,
       pinned: Boolean(p.pinned),
       excerpt: p.excerpt,

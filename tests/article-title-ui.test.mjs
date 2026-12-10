@@ -80,7 +80,7 @@ test("P02: HeaderBar and Sidebar render display titles while keeping metadata ed
     );
     assert.match(headerHtml, /data-display-title="true"[^>]*>正文 H1</);
     assert.match(headerHtml, /aria-label="备用标题（元数据）"[^>]*value="备用元数据"/);
-    assert.match(headerHtml, /正文存在 H1 时优先展示 H1/);
+    assert.match(headerHtml, /这是备用标题。正文存在 H1 时，博客优先显示 H1/);
 
     const readOnlyHtml = renderToStaticMarkup(
       React.createElement(header.mod.default, {
@@ -147,5 +147,34 @@ test("P02: HeaderBar and Sidebar render display titles while keeping metadata ed
   } finally {
     await rm(header.tmp, { recursive: true, force: true });
     await rm(sidebar.tmp, { recursive: true, force: true });
+  }
+});
+
+
+test("P04: NewArticleView explains title precedence and previews the metadata fallback", async () => {
+  const { tmp, mod } = await bundleModule("web/features/composer/NewArticleView.tsx");
+  try {
+    const html = renderToStaticMarkup(
+      React.createElement(mod.default, {
+        notes: [],
+        folders: [],
+        initialDir: "",
+        initialTitle: "备用输入",
+        canCancel: false,
+        templates: [{ id: "fixture", label: "测试模板", md: "# 模板展示标题\n\n正文 {{title}}" }],
+        onCreateTemplate: async () => null,
+        onOpenTemplateManager: () => {},
+        onCancel: () => {},
+        onCreate: async () => true,
+      }),
+    );
+    assert.match(html, /正文第一个一级标题（H1）优先作为博客展示标题/);
+    assert.match(html, /aria-label="备用标题（新建文章）"/);
+    assert.match(html, /data-title-preview="1" data-title-source="metadata"/);
+    assert.match(html, /data-preview-display-title="1"[^>]*>备用输入</);
+    assert.match(html, /来源：备用标题/);
+    assert.match(html, /文章路径只决定 URL/);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
   }
 });

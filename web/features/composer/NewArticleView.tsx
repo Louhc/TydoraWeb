@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { validateSlug } from "@shared/tydora-format";
+import { resolveArticleTitle } from "@shared/article-title";
 import { createInitialDocumentBody } from "@shared/paper-format";
 import type { NoteSummary } from "../../api/notesApi";
 import { renderTemplateContent, type ArticleTemplate } from "../../state/useTemplates";
@@ -226,16 +227,39 @@ export default function NewArticleView({
     [templates, templateId],
   );
 
+  const resolvedTitle = title.trim() || finalSlug.split("/").pop() || finalSlug;
+
   const previewMd = useMemo(() => {
     if (!selectedTemplate?.md) return "";
-    const previewTitle = title.trim() || finalSlug.split("/").pop() || "未命名文章";
-    const previewSlug = finalSlug || (dir ? `${dir}/${previewTitle}` : previewTitle);
+    const templateTitle = resolvedTitle || "未命名文章";
+    const previewSlug = finalSlug || (dir ? `${dir}/${templateTitle}` : templateTitle);
     return renderTemplateContent(selectedTemplate.md, {
-      title: previewTitle,
+      title: templateTitle,
       slug: previewSlug,
       dir,
     });
-  }, [selectedTemplate, title, finalSlug, dir]);
+  }, [selectedTemplate, resolvedTitle, finalSlug, dir]);
+
+  const initialMd = useMemo(
+    () => createInitialDocumentBody({
+      docType,
+      title: resolvedTitle || "未命名文章",
+      templateMd: previewMd,
+    }),
+    [docType, resolvedTitle, previewMd],
+  );
+
+  const titlePreview = useMemo(
+    () => resolveArticleTitle({ slug: finalSlug, metadataTitle: title, body: initialMd }),
+    [finalSlug, title, initialMd],
+  );
+
+  const titleSourceLabel = {
+    h1: "正文 H1",
+    metadata: "备用标题",
+    slug: "文件名",
+    fallback: "固定兜底",
+  }[titlePreview.source];
 
   const selectPdf = (file: File | undefined) => {
     if (!file) return;
@@ -256,19 +280,6 @@ export default function NewArticleView({
     }
     if (!validation.ok || submitting) return;
     setSubmitting(true);
-    const resolvedTitle = title.trim() || finalSlug.split("/").pop() || finalSlug;
-    const templateMd = selectedTemplate
-      ? renderTemplateContent(selectedTemplate.md, {
-          title: resolvedTitle,
-          slug: finalSlug,
-          dir,
-        })
-      : "";
-    const initialMd = createInitialDocumentBody({
-      docType,
-      title: resolvedTitle,
-      templateMd,
-    });
     let ok = false;
     try {
       ok = await onCreate({
@@ -327,9 +338,29 @@ export default function NewArticleView({
               }
             }}
             disabled={submitting}
-            placeholder="输入文章标题..."
+            aria-label="备用标题（新建文章）"
+            placeholder="输入备用标题..."
             className="w-full bg-transparent border-0 outline-none text-[28px] sm:text-[32px] font-bold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] leading-tight disabled:opacity-60"
           />
+          <div className="mt-3 space-y-2 text-[11px] leading-relaxed text-[var(--text-tertiary)]">
+            <p className="m-0">
+              正文第一个一级标题（H1）优先作为博客展示标题；没有 H1 时使用这里填写的备用标题。文章路径只决定 URL。
+            </p>
+            <div
+              data-title-preview="1"
+              data-title-source={titlePreview.source}
+              className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-md bg-t-panel/50 px-2.5 py-2"
+            >
+              <span className="shrink-0">预计博客标题</span>
+              <span
+                data-preview-display-title="1"
+                className="min-w-0 break-words text-xs font-medium text-[var(--text-primary)]"
+              >
+                {titlePreview.displayTitle}
+              </span>
+              <span className="shrink-0">来源：{titleSourceLabel}</span>
+            </div>
+          </div>
         </div>
 
         {/* 元数据与路径行内配置区（贴合画布，无外框弹窗感） */}

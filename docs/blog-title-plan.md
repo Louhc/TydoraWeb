@@ -1,6 +1,6 @@
 # TydoraWeb 博客标题规范化实施计划
 
-> **Status:** In Progress
+> **Status:** Completed
 >
 > **Created:** 2026-12-11
 >
@@ -136,24 +136,24 @@ API、编辑器、搜索、静态博客页面和论文笔记页面。
 
 ### 2.5 Acceptance Criteria
 
--   [ ] 全站采用同一标题优先级：第一个有效 H1 \> `.tydora` 元数据标题 \>
+-   [x] 全站采用同一标题优先级：第一个有效 H1 \> `.tydora` 元数据标题 \>
     slug basename \>「未命名文章」。
 -   [x] H1 提取能够排除
     Frontmatter、围栏代码块、引用块中的示例标题，并支持常见 Markdown H1
     写法。
--   [ ] 修改正文 H1 后，展示标题能够随文档保存和重新发布而更新。
+-   [x] 修改正文 H1 后，展示标题能够随文档保存和重新发布而更新。
 -   [x] 修改或删除 H1 不会自动修改 `.tydora` 元数据 `title`。
 -   [x] 修改 H1 不会自动修改 slug、文件路径或文章 URL。
--   [ ] 后台列表、搜索、编辑器标题和新建页预览不存在标题来源冲突。
--   [ ] 普通博客前台各页面及 SEO 使用相同的展示标题。
--   [ ] 被选作文章标题的 H1 不在正文中重复出现，后续 H1 不受影响。
--   [ ] 论文笔记页面使用笔记展示标题，原论文标题仍作为论文元数据保留。
+-   [x] 后台列表、搜索、编辑器标题和新建页预览不存在标题来源冲突。
+-   [x] 普通博客前台各页面及 SEO 使用相同的展示标题。
+-   [x] 被选作文章标题的 H1 不在正文中重复出现，后续 H1 不受影响。
+-   [x] 论文笔记页面使用笔记展示标题，原论文标题仍作为论文元数据保留。
 -   [x] 搜索旧元数据标题和 slug 仍能找到文章。
--   [ ] 重复展示标题不会导致 WikiLink 静默指向错误文章。
--   [ ] 历史文档审计为只读操作，不修改任何 `.tydora` 文件。
--   [ ] `npm run build:server`、`npm run typecheck`、`npm run build` 和
+-   [x] 重复展示标题不会导致 WikiLink 静默指向错误文章。
+-   [x] 历史文档审计为只读操作，不修改任何 `.tydora` 文件。
+-   [x] `npm run build:server`、`npm run typecheck`、`npm run build` 和
     `npm test` 全部通过。
--   [ ] Demo 与 Prod 的 URL 前缀、静态资源路径和发布行为均通过回归验证。
+-   [x] Demo 与 Prod 的 URL 前缀、静态资源路径和发布行为均通过回归验证。
 
 ### 2.6 Overall Technical Approach
 
@@ -189,9 +189,9 @@ Markdown。
 
   P02            后台 API、编辑器与搜索         后台展示标题统一，同时保护元数据和自动保存语义   P01            Completed
 
-  P03            前台博客与论文笔记             SSG、正文去重、SEO、搜索索引及 WikiLink 统一     P01、P02       In Progress
+  P03            前台博客与论文笔记             SSG、正文去重、SEO、搜索索引及 WikiLink 统一     P01、P02       Completed
 
-  P04            新建体验、历史审计与全量回归   补充用户提示、只读审计及端到端验收               P02、P03       Not Started
+  P04            新建体验、历史审计与全量回归   补充用户提示、只读审计及端到端验收               P02、P03       Completed
   ----------------------------------------------------------------------------------------------------------------------------
 
 **状态说明：**
@@ -902,7 +902,7 @@ None。P03/P04 的计划内工作不视为本 Phase 遗留问题。
 
 ### 4.3 Phase P03：前台博客与论文笔记标题统一
 
-> **Status:** In Progress
+> **Status:** Completed
 >
 > **Dependencies:** P01、P02
 
@@ -1152,122 +1152,173 @@ WikiLink 不会因为展示标题重名而静默跳转到错误文章。
 
 #### 4.3.5 Execution Report
 
-> **Execution Status:** In Progress
+> **Execution Status:** Completed
 >
 > 2026-12-11 开始实施；已完整审计 P01/P02 交接与工作区，确认 P03 尚无中断实现痕迹，
 > 后续只修改本阶段范围内的发布构建、共享渲染、模板、测试及探针。
+>
+> 2026-12-11 续作审计发现工作区实际已有未提交的 P03 实现与新增测试，与上述初始记录不一致。
+> 按要求保留并逐项审计现有改动，未重复或回退已完成工作；首轮共享构建及 24 项定向测试通过后，
+> 补齐前台旧元数据标题搜索、真实浏览器验证与本执行记录，最终完成本 Phase 全部验收。
 
 ##### Step 1：统一 SSG 文章数据
 
 **Actual Changes**
 
-Not Started。
+`loadPublishedEntries()` 直接复用 P01 的 `resolveArticleTitle()`，文章对象同时保留展示标题兼容字段
+`title`、明确的 `displayTitle`、原始 `metadataTitle`、`titleSource` 与 `headingLine`。展示标题及来源传入
+共享渲染器，首页、归档、详情、上下篇和搜索使用同一文章对象。slug、`postHref()`、URL 编码、排序、置顶、
+更新时间、标签、字数及阅读统计逻辑未改。
 
 **Modified Files**
 
-Not Started。预计涉及 `server/ssg/builder.mjs`。
+-   `server/ssg/builder.mjs`
+-   `tests/article-title-ssg.test.mjs`
 
 **Result**
 
-Not Verified。
+Verified。普通文章与论文笔记均按 H1 → 元数据 → slug 解析；真实 SSG 输出保持嵌套 slug、置顶优先及
+上下篇顺序，源文档对象在构建前后逐字段一致。Prod 与 Demo 两种前缀的定向测试均通过。
 
 ##### Step 2：修复正文 H1 去重与摘要
 
 **Actual Changes**
 
-Not Started。
+`renderTydoraMarkdown()` 新增显式 `titleSource` 与 `headingLine` 选项，仅在来源为 H1 时于 MarkdownIt
+token 阶段裁剪匹配原始行号的第一个有效顶级 H1，不再依赖首块位置或标题字符串偶然相等。摘要按同一
+token 的源行范围排除选中 H1，保留其前面的段落、图片及后续正文；Setext H1 同样适用。源 Markdown、
+后续 H1、H2/H3 TOC ID 与锚点不变，非 H1 标题来源不会触发裁剪。
 
 **Modified Files**
 
-Not Started。预计涉及 `shared/render-html.ts` 及共享渲染测试。
+-   `shared/render-html.ts`
+-   `tests/article-title-ssg.test.mjs`
 
 **Result**
 
-Not Verified。
+Verified。首块 H1、引言和图片后的 H1、Setext H1 均不重复；摘要保留引言并排除选中标题，后续 H1
+完整保留。无 H1 文档的 H2/H3 与 TOC 不变，元数据标题与正文 H1 文本相同时也不会误删正文。
 
 ##### Step 3：统一普通博客模板和 SEO
 
 **Actual Changes**
 
-Not Started。
+普通模板通过统一辅助函数读取 `displayTitle`（旧调用保留 `title` 回退），覆盖首页卡片、归档、详情主标题、
+HTML `<title>`、description 回退及上下篇卡片。SSG 搜索索引以展示标题作为 `title` / `displayTitle`，并保留
+`metadataTitle`；公网搜索脚本同时检索展示标题、旧元数据标题、摘要、标签和 slug，结果仍只展示展示标题。
+所有文本与属性继续使用既有转义，slug、编辑链接与资源路径规则未改。
 
 **Modified Files**
 
-Not Started。预计涉及 `server/ssg/templates.mjs`、SSG 测试。
+-   `server/ssg/builder.mjs`
+-   `server/ssg/scripts/blog.js`
+-   `server/ssg/templates.mjs`
+-   `tests/article-title-ssg.test.mjs`
+-   `probes/probe-p03-blog-titles.mjs`
 
 **Result**
 
-Not Verified。
+Verified。真实 SSG 与浏览器确认首页、归档、详情和搜索标题一致，HTML `<title>` 与 description 正确；
+通过新 H1、旧元数据标题和 slug 均只命中同一文章并显示 H1。Prod 根路径和 Demo `/demo` 的文章 URL、
+编辑链接、搜索链接及静态资源路径均正确。
 
 ##### Step 4：修复论文笔记标题语义
 
 **Actual Changes**
 
-Not Started。
+`renderPaperArticlePage()` 的页面主标题、HTML `<title>`、description、Open Graph、结构化数据及阅读器
+Manifest 的 `post.title` 统一使用笔记展示标题，不再由 `paper.title` 覆盖。原论文标题作为独立「原论文」
+行保留在论文元数据区域，Manifest 的 `paper.title` 语义不变。PDF URL、PaperRef 锚点、阅读进度字段、
+移动端笔记/PDF 面板与普通文章模板未改。
 
 **Modified Files**
 
-Not Started。预计涉及 `server/ssg/templates.mjs`、论文笔记相关测试。
+-   `server/ssg/templates.mjs`
+-   `tests/article-title-ssg.test.mjs`
+-   `tests/paper-ssg.test.mjs`
+-   `probes/probe-p03-blog-titles.mjs`
 
 **Result**
 
-Not Verified。
+Verified。笔记 H1 与原论文标题不同时分别显示在文章头部和论文信息区；OG、canonical、JSON-LD 及
+Manifest 字段正确，原论文标题的脚本注入转义回归通过。移动端论文笔记标题与元数据区域可见，既有
+PaperRef、PDF URL 和 Prod/Demo 阅读器资源测试全部通过。
 
 ##### Step 5：处理 WikiLink 标题别名冲突
 
 **Actual Changes**
 
-Not Started。
+SSG 先为每篇文章建立稳定 slug 映射，再统计展示标题与 basename 的所属文章。只有全局唯一的别名才注册；
+重复别名标记为歧义并保持不解析，不允许后写入覆盖先写入。别名与 slug 同名时 slug 精确链接始终优先，
+同一文章的标题与 basename 相同不会被误判为冲突。
 
 **Modified Files**
 
-Not Started。预计涉及 `server/ssg/builder.mjs`、WikiLink 相关测试。
+-   `server/ssg/builder.mjs`
+-   `tests/article-title-ssg.test.mjs`
 
 **Result**
 
-Not Verified。
+Verified。精确 slug、唯一标题及无冲突链接正常；重复标题和重复 basename 渲染为未解析 WikiLink，不静默
+跳转。标题与另一文章 slug 冲突时仍保留精确 slug 目标，嵌套完整 slug 的解析结果不变。
 
 **Additional Findings and Deviations**
 
-尚无执行结果。
+续作时确认了已有中断实现，实际审计与验证范围因此包括已有代码和测试，而非覆盖重写。审计另发现公网
+搜索脚本原本不读取 `metadataTitle`；若只将索引标题替换为 H1，会破坏全局 R9 的旧标题搜索兼容，故在本
+Phase 搜索范围内补充该字段及过滤条件，并由真实浏览器分别验证三种查询。
+
+本 Phase 未修改原始 Markdown、历史用户文档、生产 Vault、orchestrator 脚本或其测试，未提前实施 P04，
+未执行 commit、push 或部署。临时 Vault、静态目录与浏览器配置均由探针自动清理。
 
 **Unresolved Issues**
 
-None。实际开发中发现的问题应在此处追加。
+None。P04 的新建页提示、历史审计和最终全站回归属于后续计划，不视为本 Phase 遗留问题。
 
 #### 4.3.6 Testing and Verification
 
   Test                       Result    Notes
-  -------------------------- --------- --------------------------
-  SSG 普通文章标题           Not Run   H1 优先
-  首页与归档标题             Not Run   与详情页一致
-  上下篇标题                 Not Run   使用展示标题
-  搜索索引标题               Not Run   展示标题
-  HTML title / description   Not Run   SEO 一致
-  H1 前有引言                Not Run   隐藏 H1，保留引言
-  后续 H1                    Not Run   不误删
-  无 H1 文档                 Not Run   不删除正文标题
-  论文笔记标题               Not Run   使用笔记展示标题
-  原论文标题                 Not Run   继续保留在论文元数据区域
-  WikiLink 唯一标题          Not Run   正常解析
-  WikiLink 重复标题          Not Run   不发生静默覆盖
-  Demo URL                   Not Run   `/demo` 前缀正确
-  Prod URL                   Not Run   根路径正确
+  -------------------------- --------- -----------------------------------------------
+  SSG 普通文章标题           Passed    H1 优先，元数据与 slug 回退正确
+  首页与归档标题             Passed    SSG 与真实浏览器均与详情页一致
+  上下篇标题                 Passed    使用展示标题，置顶与排序未回归
+  搜索索引标题               Passed    展示标题用于结果，保留 metadataTitle
+  搜索新旧标题与 slug        Passed    三种查询均命中并只显示展示标题
+  HTML title / description   Passed    SEO 使用展示标题，摘要排除选中 H1
+  H1 前有引言                Passed    隐藏 H1，引言、图片和正文保留
+  后续 H1                    Passed    不误删，H2/H3 TOC 与锚点不变
+  无 H1 文档                 Passed    不删除正文标题，元数据同名 H1 亦保留
+  论文笔记标题               Passed    页面、OG、JSON-LD、Manifest 使用笔记标题
+  原论文标题                 Passed    保留在论文元数据区域及 paper.title
+  WikiLink 唯一标题          Passed    正常解析，精确 slug 优先且稳定
+  WikiLink 重复标题          Passed    未解析，不发生静默覆盖
+  WikiLink 重复 basename     Passed    未解析，完整嵌套 slug 不受影响
+  Demo URL                   Passed    `/demo` 文章、搜索、canonical 与资源前缀正确
+  Prod URL                   Passed    根路径文章、搜索、canonical 与资源路径正确
+  移动端论文笔记             Passed    390px 视口下标题与原论文元数据可见
+  定向自动化测试             Passed    首轮 24/24；补充后 SSG/论文 9/9
+  `npm run build:server`     Passed    共享渲染与标题解析构建成功
+  `npm run typecheck`        Passed    strict + noUnusedLocals 全部通过
+  `npm run build`            Passed    最新生产前端与服务端共享构建成功
+  `npm test`                 Passed    145/145
+  CDP 浏览器探针             Passed    Prod/Demo 均通过；最终构建后复验通过并清理环境
 
 #### 4.3.7 Phase Conclusion
 
--   **Final Status:** Planning
--   **Completed:** 已完成 SSG、普通文章模板、论文笔记模板和 WikiLink
-    相关代码调查。
--   **Remaining:** 尚未修改发布构建和页面模板。
--   **Handoff:** P04
-    在此阶段实现基础上完成后台提示、历史审计及全量回归。
+-   **Final Status:** Completed
+-   **Completed:** 已完成 SSG 展示标题数据流、正文 H1 与摘要去重、普通博客及 SEO 统一、
+    公网新旧标题搜索、论文笔记标题分离、WikiLink 歧义保护和 Prod/Demo 浏览器验收。
+    类型检查、生产构建、145 项全量自动化及最终 CDP 复验全部通过。
+-   **Remaining:** 本 Phase 无未完成项或失败测试。P04 新建体验、历史只读审计及最终全站回归未提前实施。
+-   **Handoff:** P04 应继续复用 `displayTitle` / `metadataTitle` 语义和共享标题解析器；公网搜索索引中的
+    `title` 是展示标题，`metadataTitle` 仅用于兼容检索。正文去重依赖 `titleSource === "h1"` 与
+    `headingLine`，不得改写原始 Markdown；WikiLink 重名保持未解析，slug 精确链接不可被别名覆盖。
 
 ------------------------------------------------------------------------
 
 ### 4.4 Phase P04：新建体验、历史审计与全量回归
 
-> **Status:** Planning
+> **Status:** Completed
 >
 > **Dependencies:** P02、P03
 
@@ -1476,100 +1527,165 @@ npm test
 
 #### 4.4.5 Execution Report
 
-> **Execution Status:** Not Started
+> **Execution Status:** Completed
+>
+> 2026-12-11 已完整审阅 P01–P03 交接及工作区。续作审计发现实际已有未提交的 P04 新建页、
+> 编辑器提示、审计脚本、测试与探针实现，与此前“尚无中断实现痕迹”的初始记录不一致；按要求保留并
+> 逐项审计现有改动，未重复或回退已完成工作。
+>
+> 2026-12-11 已完成全部实现审计、探针修正与补充、四条完整构建/测试命令及隔离 Prod/Demo、
+> 移动端和真实 PDF 浏览器回归，本 Phase 验收条件全部通过。
 
 ##### Step 1：优化新建文章页提示与预览
 
 **Actual Changes**
 
-Not Started。
+新建页直接调用共享 `resolveArticleTitle()`，输入为当前 slug、原始备用标题和经既有
+`renderTemplateContent()` / `createInitialDocumentBody()` 生成的初始正文，因此预览与真实创建、
+论文 Frontmatter 及正式标题解析使用同一数据流。标题输入附近明确说明 H1 优先、备用标题回退和
+路径只决定 URL；预览同时显示预计博客标题与“正文 H1 / 备用标题 / 文件名 / 固定兜底”来源。
+标题输入、默认 slug 联动、自定义路径、模板切换、文档类型和创建载荷保持原有行为，派生展示标题
+不会作为元数据提交。
 
 **Modified Files**
 
-Not Started。预计涉及 `web/features/composer/NewArticleView.tsx`。
+-   `web/features/composer/NewArticleView.tsx`
+-   `tests/article-title-ui.test.mjs`
+-   `probes/probe-p04-new-article.mjs`
 
 **Result**
 
-Not Verified。
+Verified。真实浏览器依次验证空白固定兜底、H1 模板、无 H1 模板备用标题、修改备用标题即时更新、
+清空标题后的 slug basename 回退及再次切换 H1 模板；创建后 API 元数据标题、原始 Markdown、
+Revision 和展示标题均正确。390px 新建页无横向溢出，原有创建流程通过。
 
 ##### Step 2：优化编辑器标题语义提示
 
 **Actual Changes**
 
-Not Started。
+编辑器顶部把当前 `displayTitle` 明确标为“博客”展示标题，下方独立保留“备用标题”输入；输入仍只
+操作 `store.title`。Tooltip 明确“这是备用标题。正文存在 H1 时，博客优先显示 H1”，并同时显示文档
+路径。只读文档只显示派生展示标题，不出现可编辑元数据输入，不改变权限行为。
 
 **Modified Files**
 
-Not Started。最终文件以实际 UI 调查为准。
+-   `web/features/toolbar/HeaderBar.tsx`
+-   `tests/article-title-ui.test.mjs`
+-   `probes/probe-p04-new-article.mjs`
 
 **Result**
 
-Not Verified。
+Verified。组件测试及真实双标签浏览器确认 H1 与备用标题可辨认；修改 H1 不写回备用标题，删除 H1
+回退备用标题，修改备用标题不覆盖正文 H1。4 次自动保存载荷均无 `displayTitle`，跨标签同步、
+路径专用重命名和只读写入 403 均通过；390px 后台编辑器展示标题可见且没有横向溢出。
 
 ##### Step 3：增加只读历史标题审计
 
 **Actual Changes**
 
-Not Started。
+共享解析模块新增 `extractArticleH1s()`，与 `extractFirstArticleH1()` 共用同一个 MarkdownIt
+顶级 H1 解析实现，用于统计有效 H1 数量，没有另建扫描规则。新增
+`scripts/audit-blog-titles.mjs`：递归、排序扫描指定 Vault 的 `.tydora`，通过正式
+`parseTydoraDocument()` 和 `resolveArticleTitle()` 生成全部约定字段；标记重复展示标题、多 H1、
+H1 与元数据不一致、slug/fixed fallback，并汇总无 H1 和各来源数量。目录/文件读取及解析异常按 slug
+单独进入 `errors`，不会当作空文档。默认输出终端，支持 `--json`；只有显式 `--output` 才以 `wx`
+写入新报告文件，已有文件拒绝覆盖。审计本身不写文档、索引、`meta.json` 或发布文件。
 
 **Modified Files**
 
-Not Started。预计新增 `scripts/audit-blog-titles.mjs` 或等价脚本。
+-   `shared/article-title.ts`
+-   `scripts/audit-blog-titles.mjs`
+-   `tests/article-title.test.mjs`
+-   `tests/article-title-audit.test.mjs`
 
 **Result**
 
-Not Verified。
+Verified。临时 Vault 中相同输入连续审计结果完全一致，执行前后 Vault 与相邻 `meta.json` 快照逐字
+一致；5 篇夹具正确识别重复标题、无 H1、metadata/slug/fixed fallback、多 H1 和 H1/元数据不一致。
+模拟 EACCES 与损坏文档均可见且不计入正常文档，CLI 以非零状态提示异常；显式导出成功，重复导出
+拒绝覆盖且原报告不变。未扫描或修改生产 Vault，因此生产历史数据实际规模不在本次记录中。
 
 ##### Step 4：执行全量构建、自动化和 UI 回归
 
 **Actual Changes**
 
-Not Started。
+执行全部规定命令，并在最新生产前端与共享构建上运行 P02、P03、P04 和论文公开阅读器自清理
+CDP 探针。P04 探针补充真实新建入口、正确取消发布路由及移动端后台标题断言；P03 回归探针补充
+普通文章 390px 标题边界与横向溢出断言。未修改产品保存、发布或 PDF 实现来规避验证。
 
 **Modified Files**
 
-Not Started。
+-   `probes/probe-p04-new-article.mjs`
+-   `probes/probe-p03-blog-titles.mjs`
+-   `docs/blog-title-plan.md`
 
 **Result**
 
-Not Verified。
+Verified。`npm run build:server`、`npm run typecheck`、`npm run build` 和 `npm test` 全部通过，
+全量自动化 151/151。P04 覆盖新建、创建、自动保存、搜索、旧 Revision 409、发布/取消发布及移动端；
+P02 覆盖后台列表/搜索、双标签、重命名和只读；P03 覆盖隔离 Prod/Demo 首页、归档、详情、SEO、
+普通/论文标题和移动端；`paper-public-phase4` 使用真实临时 PDF 验证桌面/移动端阅读、PaperRef
+自动切换与高亮定位、缩略图、缩放、阅读状态、全屏、无 JS 降级和零 Runtime 异常。所有临时服务、
+浏览器配置和 Vault 均由探针清理。
 
 **Additional Findings and Deviations**
 
-尚无执行结果。
+首次 P04 探针未进入功能断言：空库 `/edit/` 需要点击真实“新建文章”入口，探针却直接等待表单；
+修正前置操作后，又发现探针把取消发布误写为 `POST /api/unpublish` 加请求体，而正式路由是
+`POST /api/unpublish/:slug`。两处均为探针错误，分别修正后完整通过，未因此修改产品行为。
+最终补充移动端后台与普通公网文章标题断言后再次通过。
+
+生产构建仅有现存的大 chunk 和 Lucide `use client` 警告，无构建错误。本 Phase 未批量改写历史文档、
+未操作生产 Vault、未执行 commit、push 或部署，未修改 orchestrator 脚本或其测试。
 
 **Unresolved Issues**
 
-None。实际开发中发现的问题应在此处追加。
+None。生产历史文章的冲突规模需用户在明确选择的 Vault 上自行运行只读审计确认；本 Phase 按范围
+不主动扫描生产数据，这不影响脚本能力与阶段验收。
 
 #### 4.4.6 Testing and Verification
 
   Test                     Result    Notes
-  ------------------------ --------- -----------------
-  新建页 H1 预览           Not Run   模板含 H1
-  新建页备用标题回退       Not Run   模板无 H1
-  新建页 slug 回退         Not Run   标题为空
-  标题提示文案             Not Run   简洁且语义准确
-  历史文档审计             Not Run   只读
-  审计重复标题             Not Run   能识别重复项
-  审计读取异常             Not Run   错误可见
-  `npm run build:server`   Not Run   共享构建
-  `npm run typecheck`      Not Run   TypeScript 检查
-  `npm run build`          Not Run   生产构建
-  `npm test`               Not Run   全量自动化测试
-  后台桌面端               Not Run   标题和列表
-  后台移动端               Not Run   标题布局
-  普通博客页面             Not Run   标题一致
-  论文笔记页面             Not Run   标题和 PDF 阅读
-  Demo / Prod              Not Run   路径前缀
+  ------------------------ --------- ----------------------------------------------------------
+  新建页 H1 预览           Passed    H1 模板显示“模板展示标题”，来源为 h1
+  新建页备用标题回退       Passed    无 H1 模板及标题编辑即时更新，来源为 metadata
+  新建页 slug 回退         Passed    标题为空时显示 p04-created，来源为 slug
+  新建页固定兜底           Passed    空白初始状态显示“未命名文章”，来源为 fallback
+  标题提示文案             Passed    新建页与编辑器均准确区分 H1、备用标题和路径
+  历史文档审计             Passed    连续结果稳定，Vault/meta.json 前后逐字一致
+  审计重复标题             Passed    重复组与涉及文档均标记 potentialConflict
+  审计读取异常             Passed    EACCES、解析错误按 slug 可见，CLI 非零提示
+  审计显式导出             Passed    `--output` 仅创建新文件，重复执行拒绝覆盖
+  `npm run build:server`   Passed    共享构建成功
+  `npm run typecheck`      Passed    strict + noUnusedLocals 全部通过
+  `npm run build`          Passed    最新生产前端与共享构建成功，仅有既有体积警告
+  `npm test`               Passed    151/151
+  新建流程                 Passed    模板切换、创建、元数据/Markdown/Revision 正确
+  自动保存与 Revision      Passed    3 次 P04 PUT 无 displayTitle；旧 Revision 返回 409
+  跨标签与搜索             Passed    P02 双标签同步，H1/旧元数据/slug 检索一致
+  重命名与只读权限         Passed    路径专用重命名不改标题；只读 PUT 403
+  发布与取消发布           Passed    静态详情生成、H1 去重，取消后详情 404
+  后台桌面端               Passed    列表、编辑器展示标题、备用标题和搜索一致
+  后台移动端               Passed    390px 新建页与编辑器无横向溢出，标题可见
+  普通博客页面             Passed    Prod/Demo 首页、归档、详情、SEO 与搜索一致
+  普通文章移动端           Passed    Prod/Demo 390px 标题在视口内且无横向溢出
+  论文笔记页面             Passed    笔记 H1 与原论文标题分离，Manifest/SEO 正确
+  PDF 与 PaperRef          Passed    真实 PDF 桌面/移动阅读、自动切换、高亮定位通过
+  Demo / Prod              Passed    两种隔离实例的文章、资源、搜索和 canonical 前缀正确
+  WikiLink / 发布导航      Passed    全量 SSG 测试覆盖歧义保护、置顶和上下篇
+  浏览器运行异常           Passed    P02/P03/P04 与论文公开阅读器均为 0
 
 #### 4.4.7 Phase Conclusion
 
--   **Final Status:** Planning
--   **Completed:** 已完成新建页、编辑器、审计脚本和回归测试方案设计。
--   **Remaining:** 尚未实施。
--   **Handoff:**
-    完成本阶段后，任务进入全局验收；任何未通过项目都必须修复或明确记录，不得仅凭构建成功宣布完成。
+-   **Final Status:** Completed
+-   **Completed:** 已交付新建页规则说明与实时标题来源预览、编辑器展示/备用标题语义提示、
+    共享全量 H1 枚举、只读历史审计及测试；四条命令、151 项自动化和全部要求的后台、公网、
+    Demo/Prod、移动端、PDF/PaperRef 浏览器回归均通过。
+-   **Remaining:** 本 Phase 无未完成实现或失败测试。生产历史数据未被扫描或改写；部署和历史文章
+    是否人工补充 H1 均不属于本 Phase。
+-   **Handoff:** 全局实现与验收已完成，可由编排器统一提交、推送和部署。历史审计命令为
+    `node scripts/audit-blog-titles.mjs <vault-dir>`，可选 `--json` 或显式
+    `--output <new-file>`；不得把审计报告导出参数误解为自动修复能力。
 
 ```{=html}
 <!-- AGENT-FILL:END | PHASE-DETAILS -->
@@ -1584,7 +1700,8 @@ None。实际开发中发现的问题应在此处追加。
 ```
 ### 5.1 Integration Testing
 
-以下为计划中的集成验证，尚未执行：
+以下为全局集成验证清单。P03 已覆盖公网站点的新旧标题、论文笔记、WikiLink 与隔离
+Prod/Demo 验证；涉及后台修改、新建流程和最终组合的验证仍随 P04 执行：
 
 1.  新建文档时输入备用标题，正文模板包含不同 H1，验证后台和前台均显示
     H1。
@@ -1615,29 +1732,35 @@ None。实际开发中发现的问题应在此处追加。
 
   Acceptance Criteria    Result       Notes
   ---------------------- ------------ ----------
-  统一标题优先级         Partially Verified  P01 契约及 P02 后台通过；P03 前台待接入
+  统一标题优先级         Verified     P01 契约、P02 后台及 P03 前台均通过
   H1 解析边界正确        Verified     P01 独立测试通过
-  元数据标题不被覆盖     Verified     P02 API、自动保存、跨标签及浏览器验证通过
-  后台展示标题一致       Partially Verified  P02 列表、编辑器、标签和搜索统一；新建预览待 P04
-  搜索新旧标题兼容       Verified     P02 新 H1、旧元数据和 slug 检索通过
-  普通博客页面标题一致   Unverified   等待 P03
-  正文 H1 不重复         Unverified   等待 P03
-  论文笔记标题分离       Unverified   等待 P03
-  WikiLink 冲突处理      Unverified   等待 P03
-  新建页标题预览         Unverified   等待 P04
-  历史审计只读           Unverified   等待 P04
-  全量构建与测试         Unverified   等待 P04
-  Demo / Prod 回归       Unverified   等待 P04
+  元数据标题不被覆盖     Verified     P02 API、自动保存及 P03 SSG 源文档不变验证通过
+  后台展示标题一致       Verified     P02 列表、编辑器、标签和搜索统一；P04 新建预览通过
+  搜索新旧标题兼容       Verified     P02 后台及 P03/P04 公网新 H1、旧元数据和 slug 检索通过
+  普通博客页面标题一致   Verified     P03 SSG 与 P04 Prod/Demo 真实浏览器复验通过
+  正文 H1 不重复         Verified     P03 首块、引言后、Setext 与后续 H1 测试及 P04 发布复验通过
+  论文笔记标题分离       Verified     P03 页面、SEO、Manifest 与 P04 移动端/PDF 复验通过
+  WikiLink 冲突处理      Verified     P03 唯一/重复标题、重复 basename 与 slug 测试通过
+  新建页标题预览         Verified     P04 H1/metadata/slug/fallback、模板切换与真实创建通过
+  历史审计只读           Verified     P04 稳定性、异常、重复标题、禁止覆盖及快照不变测试通过
+  全量构建与测试         Verified     P04 四条命令全部通过，npm test 151/151
+  Demo / Prod 回归       Verified     P04 隔离实例页面、资源、canonical、移动端与发布路径通过
 
 ### 5.4 Verification Conclusion
 
 P01 已完成共享标题解析实现与验证。P02 已完成后台 API、编辑器、双标签同步和搜索接入，
-其 `npm run build:server`、`npm run typecheck`、`npm run build`、全量 `npm test`
-（135/135）及隔离 Demo CDP 探针均通过。P03/P04 尚未执行，因此公网 SSG、正文去重、
-论文模板、WikiLink、新建页、历史审计和完整 Demo / Prod 验收仍未完成。
+其四条构建/测试命令、当时全量 `npm test`（135/135）及隔离 Demo CDP 探针均通过。
+P03 已完成公网 SSG、正文去重、论文模板、WikiLink 和公网搜索兼容，四条构建/测试命令、
+当时全量 `npm test`（145/145）及隔离 Prod/Demo CDP 探针均通过。
 
-最终验收必须以实际代码变更、自动化测试结果和页面验证结果为依据。未执行或无法验证
-的全局项目继续保留为 Unverified 或 Partially Verified。
+P04 已完成新建页实时预览与提示、编辑器备用标题语义、共享全量 H1 枚举和只读历史审计。
+最终 `npm run build:server`、`npm run typecheck`、`npm run build`、`npm test` 全部通过，
+全量自动化 151/151；P02/P03/P04 自清理浏览器探针及真实 PDF `paper-public-phase4` 均通过。
+后台桌面/移动端、新建与创建、自动保存、Revision、跨标签、只读、重命名、发布/取消发布、
+普通博客、论文笔记、PaperRef、Demo/Prod 与移动布局均完成实际复验。全局验收项目均为 Verified。
+
+生产 Vault 按任务约束未被扫描或修改，历史审计仅以临时 Vault 验证；这意味着生产历史冲突数量
+仍应由用户在选定 Vault 上运行只读脚本获取，而不是在本计划中虚构统计。部署仍由后续统一流程执行。
 
 ```{=html}
 <!-- AGENT-FILL:END | GLOBAL-VERIFICATION -->
@@ -1652,40 +1775,46 @@ P01 已完成共享标题解析实现与验证。P02 已完成后台 API、编�
 ```
 ### 6.1 Delivery Summary
 
-当前已完成 P01 共享标题解析契约及 P02 后台 API、编辑器与搜索标题统一，包括实现、
-独立测试、真实 API/浏览器验证和执行记录。P03/P04 仍处于计划阶段，其技术设计、实施
-步骤和验收要求保留在下文。
+当前已完成 P01 共享标题解析契约、P02 后台 API/编辑器/搜索标题统一、P03 前台博客与
+论文笔记标题统一及 P04 新建体验、编辑器提示、历史只读审计和最终回归，包括实现、独立测试、
+真实 SSG/API/浏览器验证和执行记录。全部 Phase 与全局验收均已完成。
 
-P02 未修改公网 SSG、文章模板或历史文档，未执行部署。
+所有阶段均未修改历史文档或生产 Vault，未执行部署。P04 仅在临时 Vault 验证审计只读性，
+生产历史冲突实际数量未作无依据统计。
 
 ### 6.2 Technical Changes
 
-P01/P02 已交付的核心技术变化：
+P01/P02/P03 已交付的核心技术变化：
 
 -   新增 `extractFirstArticleH1()` 与 `resolveArticleTitle()` 共享实现。
 -   从共享入口导出并通过服务端构建，建立 15 项独立标题解析测试。
 -   列表/详情 API 增加 `displayTitle`，保留现有 `title` 元数据语义。
 -   后台展示、编辑器实时派生、跨标签同步和双标题搜索索引统一，保存载荷不混入展示标题。
 -   新增 P02 后端、前端组件及自清理双标签 CDP 验证。
+-   SSG 文章对象、页面、SEO 和搜索统一展示标题，公网保留旧元数据标题与 slug 检索。
+-   渲染期按标题来源和原始行号隐藏选中 H1，摘要同步排除且不修改源 Markdown。
+-   论文笔记标题与原论文元数据分离，WikiLink 重名别名不再静默覆盖。
+-   新增 P03 SSG 自动化及自清理 Prod/Demo CDP 验证。
 
-后续 Phase 计划中的核心技术变化：
+P04 已交付的核心技术变化：
 
--   统一 SSG 标题数据流，修复正文 H1 去重和论文笔记标题覆盖问题。
--   增加 WikiLink 重名保护、新建页标题预览和历史标题审计。
+-   新建页复用统一解析器和真实初始正文数据流，实时预览展示标题及 H1/metadata/slug/fallback 来源。
+-   编辑器明确区分博客展示标题与备用元数据标题，保存语义和只读行为不变。
+-   共享新增 `extractArticleH1s()`，历史审计复用正式文档与标题解析器。
+-   新增稳定、只读的历史标题报告，覆盖重复标题、冲突、回退、读取异常与显式不可覆盖导出。
+-   新增 P04 组件/审计测试和自清理浏览器探针，最终四条命令、151 项自动化及 PDF/PaperRef 回归通过。
 
-后续项目均为计划内容，不代表已经实现。
+以上均为已实现且已验证内容，不再包含未实施的计划项目。
 
 ### 6.3 Known Issues
 
 当前已知问题与待确认事项：
 
 1.  现有 `extractTocFromMarkdown()` 采用逐行规则，H1
-    提取应使用与渲染一致的 MarkdownIt 解析语义。
-2.  论文笔记模板目前可能使用原论文标题覆盖笔记标题。
-3.  WikiLink 标题别名存在重复时的映射歧义。
-4.  历史文档中可能存在大量没有 H1、依赖元数据标题或 slug
-    的文章，需要通过只读审计确认实际规模。
-5.  若历史文档大量使用 YAML `title` 字段，Agent
+    提取已使用与渲染一致的 MarkdownIt 解析语义；P03 去重也复用该解析结果。
+2.  P04 已提供并通过临时 Vault 验证只读审计，可识别没有 H1、依赖元数据标题或 slug、重复标题及
+    其他潜在冲突；按任务约束未扫描生产 Vault，生产实际规模需用户指定 Vault 后运行脚本获取。
+3.  若历史文档大量使用 YAML `title` 字段，Agent
     应先报告样本和影响，不得自行将其提升为新的标题权威来源。
 
 ### 6.4 Deployment Notes
@@ -1699,24 +1828,25 @@ P01/P02 已交付的核心技术变化：
 
 ### 6.5 Final Status
 
-**Overall Status:** In Progress
+**Overall Status:** Completed
 
 **Completion Summary:**
 
-P01 已完成统一标题解析契约、共享导出和测试。P02 已完成后台 API、编辑器与搜索接入，
-要求内的共享构建、严格类型检查、生产构建、全量 135 项自动化测试及 CDP 浏览器验收
-均通过。P03/P04 的 SSG、论文笔记、WikiLink、新建体验和历史文档审计尚未实施。
+P01 已完成统一标题解析契约、共享导出和测试。P02 已完成后台 API、编辑器与搜索接入。
+P03 已完成 SSG、正文去重、公网搜索、SEO、论文笔记与 WikiLink。P04 已完成新建页实时预览、
+编辑器提示、共享全量 H1 枚举、历史只读审计及最终全站集成回归。最终严格类型检查、生产构建、
+全量 151 项自动化测试及隔离 Prod/Demo、移动端、真实 PDF/PaperRef 浏览器验收全部通过。
 
 **Remaining Work:**
 
-按顺序执行 P03、P04；公网页面、全站集成和完整 Demo / Prod 验收仍未运行。
+本任务范围内无剩余实现或失败验证。生产 Vault 未按约束主动扫描；若需要生产历史统计，由用户
+明确选择 Vault 运行只读审计。提交、推送与部署由编排器后续统一执行，不属于本 Phase 自动操作。
 
 **Final Conclusion:**
 
-后续从 P03 开始实施，并继续遵守 P01 → P02 → P03 → P04 的依赖顺序。P03 必须复用
-P01 的标题解析契约与 P02 的 `displayTitle` 语义，不应在后台和 SSG 中分别实现不同的
-标题提取规则。普通可逆开发可以自主执行；若发现历史数据需要批量改写、`.tydora` 格式
-升级或生产部署等超出范围的操作，应暂停并先向用户说明。
+P01 → P02 → P03 → P04 已按依赖顺序全部完成。统一规则始终为第一个有效 H1 → `.tydora`
+元数据备用标题 → slug basename →「未命名文章」；原始 Markdown、元数据、slug、Revision、
+docId 和权限语义保持兼容。历史审计只提供检查报告，不自动修复。任务已达到全局验收条件。
 
 ```{=html}
 <!-- AGENT-FILL:END | FINAL-DELIVERY -->

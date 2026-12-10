@@ -146,7 +146,11 @@ test("paper template emits safe Manifest, metadata, SEO and Demo URLs while ordi
 
   const structured = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(structured["@type"], "ScholarlyArticle");
-  assert.equal(structured.headline, maliciousTitle);
+  assert.equal(structured.headline, "阅读笔记");
+  assert.match(html, /<h1 class="article-title">阅读笔记<\/h1>/);
+  assert.match(html, /<title>阅读笔记 · 论文笔记 · LOUHC&#39;s BLOG<\/title>/);
+  assert.ok(html.includes('<dt>原论文</dt><dd>Paper &lt;/script&gt;&lt;script&gt;alert(&quot;title&quot;)&lt;/script&gt;</dd>'));
+  assert.equal(manifest.post.title, "阅读笔记");
   assert.deepEqual(structured.author.map((author) => author.name), ["Alice", "张三"]);
 
   const ordinary = renderArticlePage({
@@ -205,6 +209,9 @@ test("SSG builder selects paper and ordinary templates with correct Prod and Dem
       assert.doesNotMatch(ordinary, /paper-manifest|paper\.css|paper-workspace/);
       assert.match(paper, /class="paper-workspace"/);
       assert.match(paper, /完整|论文章节/);
+      assert.match(paper, /<h1 class="article-title">Paper Note<\/h1>/);
+      assert.match(paper, /<dt>原论文<\/dt><dd>Builder Paper<\/dd>/);
+      assert.doesNotMatch(paper, /<h1 class="article-title">Builder Paper<\/h1>/);
 
       const manifest = readJsonBlock(paper, "paper-manifest");
       const prefix = basePath;

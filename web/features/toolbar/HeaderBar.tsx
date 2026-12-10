@@ -125,7 +125,7 @@ export default function HeaderBar({
         {hasActiveNote && (
           <div
             className="flex items-center gap-1 min-w-0 max-w-full"
-            title={`展示标题：${displayTitle}\n备用标题（元数据）：${title || "（空）"}\n文档路径：${activeSlug}.tydora`}
+            title={`博客展示标题：${displayTitle}\n备用标题（元数据）：${title || "（空）"}\n正文存在 H1 时，博客优先显示 H1。\n文档路径：${activeSlug}.tydora`}
           >
             {dirPath && (
               <>
@@ -138,20 +138,24 @@ export default function HeaderBar({
             )}
 
             {readOnly ? (
-              <span className="inline-flex items-center gap-1.5 px-1.5 sm:px-2 py-1 text-[13px] font-medium text-[var(--text-primary)] truncate max-w-full sm:max-w-[240px]">
+              <span className="inline-flex items-center gap-1.5 px-1.5 sm:px-2 py-1 text-[13px] font-medium text-[var(--text-primary)] truncate max-w-full sm:max-w-[240px]" aria-label="博客展示标题">
                 <Lock className="w-3 h-3 text-[var(--text-tertiary)] shrink-0" />
                 <span data-display-title className="truncate">{displayTitle}</span>
               </span>
             ) : (
               <div className="min-w-0 max-w-full sm:max-w-[300px] xl:max-w-[400px] flex flex-col items-start">
-                <span
-                  data-display-title
-                  className="max-w-full px-1.5 sm:px-2 text-[13px] leading-4 font-medium text-[var(--text-primary)] truncate"
-                >
-                  {displayTitle}
-                </span>
+                <div className="max-w-full flex items-center">
+                  <span className="pl-1.5 sm:pl-2 text-[9px] leading-4 text-[var(--text-tertiary)] shrink-0">博客</span>
+                  <span
+                    data-display-title
+                    aria-label="博客展示标题"
+                    className="max-w-full px-1 sm:px-2 text-[13px] leading-4 font-medium text-[var(--text-primary)] truncate"
+                  >
+                    {displayTitle}
+                  </span>
+                </div>
                 <label className="max-w-full flex items-center px-1.5 sm:px-2 text-[10px] leading-4 text-[var(--text-tertiary)]">
-                  <span className="shrink-0">备用</span>
+                  <span className="shrink-0">备用标题</span>
                   <input
                     type="text"
                     value={title}
@@ -163,7 +167,7 @@ export default function HeaderBar({
                     }}
                     placeholder="元数据标题"
                     aria-label="备用标题（元数据）"
-                    title="备用标题（元数据）：正文存在 H1 时优先展示 H1；此处只编辑备用标题，不修改文件路径"
+                    title="这是备用标题。正文存在 H1 时，博客优先显示 H1。此处不修改文件路径"
                     className="min-w-0 w-full px-1 py-0 rounded text-[10px] leading-4 text-[var(--text-tertiary)] bg-transparent border border-transparent hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-secondary)] focus:border-t-accent/60 focus:text-[var(--text-primary)] focus:outline-none transition-colors truncate"
                   />
                 </label>
