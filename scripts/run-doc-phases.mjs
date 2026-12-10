@@ -1,0 +1,813 @@
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const defaultRoot = path.resolve(here, "..");
+const modelAlias = "kimi-code/k3.1-pro";
+const modelId = "k3.1-pro";
+const modelEffort = "high";
+const workspaceId = process.env.KIMI_DESKTOP_WORKSPACE_ID || "wm_4b55be91-7b69-46b0-9c3e-c7cf3790c73d";
+const runsDir = path.join(defaultRoot, "archive", "phase-runs");
+const lockPath = path.join(runsDir, "orchestrator.lock");
+
+function phaseStatus(section) {
+  return section.match(/^>\s*\*\*Status:\*\*\s*([^\r\n]+)/m)?.[1]?.trim() ?? "Unknown";
+}
+
+export function collectPhasePlan(root = defaultRoot) {
+  const docsDir = path.join(root, "docs");
+  const documents = readdirSync(docsDir)
+    .filter((name) => name.endsWith(".md") && name !== "template.md")
+    .sort();
+  const plan = [];
+
+  for (const name of documents) {
+    const absolutePath = path.join(docsDir, name);
+    const document = path.relative(root, absolutePath).replaceAll("\\", "/");
+    const markdown = readFileSync(absolutePath, "utf8");
+    const heading = /^###\s+\d+\.\d+\s+Phase\s+(P\d+)[：:][^\r\n]+/gm;
+    const matches = [...markdown.matchAll(heading)];
+
+    for (let index = 0; index < matches.length; index += 1) {
+      const match = matches[index];
+      const start = match.index;
+      const end = matches[index + 1]?.index ?? markdown.length;
+      const section = markdown.slice(start, end);
+      const title = match[0].replace(/^###\s+\d+\.\d+\s+Phase\s+P\d+[：:]\s*/, "").trim();
+      const status = phaseStatus(section);
+      plan.push({
+        id: match[1],
+        title,
+        document,
+        absolutePath,
+        status,
+        section: section.trim(),
+        skipped: /^(Completed|Skipped)$/i.test(status),
+      });
+    }
+  }
+
+  return plan;
+}
+
+export function buildPhasePrompt(phase, root = defaultRoot) {
+  return `你是 TydoraWeb 的单阶段执行 Agent。工作区是 ${root}。本次只执行 ${phase.document} 中的 Phase ${phase.id}：${phase.title}。
+
+强制规则：
+1. 先完整阅读 AGENTS.md、${phase.document} 全文，尤其是本 Phase 的目标、范围、技术设计、实施步骤、验收条件，以及前置 Phase 的实际交接记录。遵守项目及子目录 AGENTS.md。
+2. 只实施 Phase ${phase.id}，不要提前实施后续 Phase，不要重做已完成 Phase，也不要执行另一份文档中的 Phase。若发现其他 Phase 的问题，只在当前文档中交接记录。若代码或文档已有本 Phase 的中断执行痕迹，先审计现有改动并继续完成，不要重复或回退已完成工作。
+3. 全自动完成调查、代码修改和真实验证，不进入 Plan mode，不调用 AskUserQuestion，不启动其他 Kimi 会话或编排器。普通可逆工作直接执行；若确实被阻塞，记录原因并结束，不要等待用户。
+4. 保留工作区已有改动，不覆盖、清理或回退他人修改。不要自行 commit、push 或部署，由编排器在 Phase 验收后提交，并在每个文档任务全部完成后推送和部署。不要操作生产 Vault，不批量修改历史用户文档。
+5. 严格遵守该文档的 In Scope / Out of Scope。显示层不得改变原始 Markdown；需要浏览器验证时使用最新代码和临时数据并自行清理运行环境。
+6. 完成本 Phase 要求的实现与测试。TS 改动必须通过 npm run typecheck；按文档执行对应构建、自动化测试和浏览器探针。未执行或未通过的项目必须如实记录，不得伪造成功。
+7. 持续更新 ${phase.document} 中本 Phase 的 Status、Execution Report、Testing and Verification、Phase Conclusion 及第三章路线图；保留历史执行记录。只有实际完成本 Phase 验收后才能标记 Completed。最后不要修改 orchestrator 脚本或其测试。
+8. 最终回复简要列出实际修改、测试和遗留问题。最后一行必须单独输出 PHASE_RESULT: COMPLETED；若未完整完成则输出 PHASE_RESULT: BLOCKED。
+
+当前 Phase 原文如下，仅用于定位；仍以工作区文档全文为准：
+${phase.section}`;
+}
+
+function resolveCliEntry() {
+  if (process.env.KIMI_CLI_ENTRY) {
+    const configured = path.resolve(process.env.KIMI_CLI_ENTRY);
+    if (!existsSync(configured)) throw new Error(`KIMI_CLI_ENTRY 不存在：${configured}`);
+    return configured;
+  }
+
+  const candidates = [
+    path.join(path.dirname(process.execPath), "node_modules", "@moonshot-ai", "kimi-code", "dist", "main.mjs"),
+    path.resolve(path.dirname(process.execPath), "..", "lib", "node_modules", "@moonshot-ai", "kimi-code", "dist", "main.mjs"),
+  ];
+  const entry = candidates.find((candidate) => existsSync(candidate));
+  if (!entry) {
+    throw new Error("找不到全局 @moonshot-ai/kimi-code；请设置 KIMI_CLI_ENTRY 为其 dist/main.mjs");
+  }
+  return entry;
+}
+
+function runCli(entry, args) {
+  return spawnSync(process.execPath, [entry, ...args], {
+    cwd: defaultRoot,
+    encoding: "utf8",
+    shell: false,
+  });
+}
+
+function preflight(entry) {
+  const version = runCli(entry, ["--version"]);
+  if (version.status !== 0) throw new Error(`kimi --version 失败：${version.stderr || version.stdout}`);
+
+  const providers = runCli(entry, ["provider", "list", "--json"]);
+  if (providers.status !== 0) throw new Error(`无法读取模型配置：${providers.stderr || providers.stdout}`);
+  const model = JSON.parse(providers.stdout).models?.[modelAlias];
+  if (!model || model.model !== modelId) throw new Error(`模型别名 ${modelAlias} 未配置或指向错误模型`);
+  if (model.defaultEffort !== modelEffort) {
+    throw new Error(`${modelAlias} 的默认思考强度为 ${model.defaultEffort ?? "unknown"}，要求 ${modelEffort}`);
+  }
+  return version.stdout.trim();
+}
+
+function processIsRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+function acquireLock(runId) {
+  mkdirSync(runsDir, { recursive: true });
+  if (existsSync(lockPath)) {
+    let lock;
+    try {
+      lock = JSON.parse(readFileSync(lockPath, "utf8"));
+    } catch {
+      lock = null;
+    }
+    if (lock?.pid && processIsRunning(lock.pid)) {
+      throw new Error(`已有编排器正在运行：PID ${lock.pid}，Run ${lock.runId ?? "unknown"}`);
+    }
+    unlinkSync(lockPath);
+  }
+
+  const fd = openSync(lockPath, "wx");
+  writeFileSync(fd, JSON.stringify({ pid: process.pid, runId, startedAt: new Date().toISOString() }, null, 2));
+  closeSync(fd);
+}
+
+function releaseLock() {
+  try {
+    const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+    if (lock.pid === process.pid) unlinkSync(lockPath);
+  } catch (error) {
+    if (error.code !== "ENOENT") console.error(`[orchestrator] 无法释放锁：${error.message}`);
+  }
+}
+
+function writeJson(file, value) {
+  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+function appendEvent(file, event) {
+  writeFileSync(file, `${JSON.stringify(event)}\n`, { flag: "a" });
+}
+
+function startServer(entry) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [entry, "web", "--json", "--web-title", "TydoraWeb Phase Orchestrator"], {
+      cwd: defaultRoot,
+      env: process.env,
+      shell: false,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let remainder = "";
+    let stderr = "";
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill();
+      reject(new Error(`Kimi Server 启动超时：${stderr.slice(-2000)}`));
+    }, 30000);
+
+    child.stdout.on("data", (chunk) => {
+      remainder += chunk.toString("utf8");
+      const lines = remainder.split(/\r?\n/);
+      remainder = lines.pop() ?? "";
+      for (const line of lines) {
+        if (!line.trim() || settled) continue;
+        try {
+          const ready = JSON.parse(line);
+          if (!ready.origin || !ready.ws_url || !ready.token) continue;
+          settled = true;
+          clearTimeout(timer);
+          resolve({
+            child,
+            origin: ready.origin,
+            wsUrl: ready.ws_url,
+            token: ready.token,
+            stderr: () => stderr,
+          });
+        } catch {
+          // Startup diagnostics are written to stderr; stdout carries the ready JSON.
+        }
+      }
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr = `${stderr}${chunk.toString("utf8")}`.slice(-50000);
+    });
+    child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("exit", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new Error(`Kimi Server 启动退出，code=${code}：${stderr.slice(-2000)}`));
+    });
+  });
+}
+
+async function api(server, route, { method = "GET", body } = {}) {
+  const response = await fetch(`${server.origin}${route}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${server.token}`,
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (response.status === 204) return null;
+  const text = await response.text();
+  let envelope;
+  try {
+    envelope = JSON.parse(text);
+  } catch {
+    throw new Error(`${method} ${route} 返回非 JSON，HTTP ${response.status}`);
+  }
+  if (!response.ok || envelope.code !== 0) {
+    throw new Error(`${method} ${route} 失败：HTTP ${response.status}，code=${envelope.code}，${envelope.msg}`);
+  }
+  return envelope.data;
+}
+
+async function validateWorkspace(server) {
+  const data = await api(server, "/api/v1/workspaces");
+  const workspace = data.items?.find((item) => item.id === workspaceId);
+  if (!workspace) throw new Error(`Desktop 工作区 ${workspaceId} 未注册`);
+  if (path.resolve(workspace.root) !== defaultRoot) {
+    throw new Error(`Desktop 工作区根目录不匹配：${workspace.root}，要求 ${defaultRoot}`);
+  }
+  if (workspace.kind !== "managed") throw new Error(`工作区 ${workspaceId} 不是 managed 类型`);
+  return workspace;
+}
+
+async function stopServer(server) {
+  if (!server || server.child.exitCode !== null) return;
+  try {
+    await api(server, "/api/v1/shutdown", { method: "POST", body: {} });
+  } catch (error) {
+    console.error(`[orchestrator] Server 正常关闭失败：${error.message}`);
+  }
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (server.child.exitCode === null) server.child.kill();
+      resolve();
+    }, 5000);
+    server.child.once("exit", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+function subscribe(server, sessionId, eventPath) {
+  const ws = new WebSocket(server.wsUrl, [`kimi-code.bearer.${server.token}`]);
+  let readySettled = false;
+  let resolveReady;
+  let rejectReady;
+  const ready = new Promise((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
+  const readyTimer = setTimeout(() => {
+    if (readySettled) return;
+    readySettled = true;
+    rejectReady(new Error("订阅 session 超时"));
+  }, 30000);
+
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: "subscribe", request_id: "orchestrator-subscribe", session_id: sessionId }));
+  };
+  ws.onmessage = (message) => {
+    const frame = JSON.parse(message.data.toString());
+    appendEvent(eventPath, frame);
+    if (frame.session_id && frame.session_id !== sessionId) return;
+    if (frame.type === "turns" && !readySettled) {
+      readySettled = true;
+      clearTimeout(readyTimer);
+      resolveReady();
+    }
+    if (frame.type === "turns.failed" && !readySettled) {
+      readySettled = true;
+      clearTimeout(readyTimer);
+      rejectReady(new Error(`订阅失败：${frame.code} ${frame.msg}`));
+    }
+  };
+  ws.onerror = () => {
+    if (readySettled) return;
+    readySettled = true;
+    clearTimeout(readyTimer);
+    rejectReady(new Error("session WebSocket 连接失败"));
+  };
+  ws.onclose = () => {
+    if (readySettled) return;
+    readySettled = true;
+    clearTimeout(readyTimer);
+    rejectReady(new Error("session WebSocket 在订阅完成前关闭"));
+  };
+  return { ws, ready };
+}
+
+async function waitForTurn(server, sessionId, promptId) {
+  while (true) {
+    const data = await api(server, `/api/v1/sessions/${sessionId}/agents/main/turns?page_size=10`);
+    const turn = data.turns?.find((candidate) => candidate.items?.some((item) =>
+      item.type === "user_message" && item.prompt_ids?.includes(promptId)));
+    if (turn?.status === "ended") return turn;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+}
+
+export function quotaKindFromError(error) {
+  const message = typeof error === "string"
+    ? error
+    : [error?.message, error?.reason, error?.msg].filter(Boolean).join(" ");
+  if (/5-hour usage limit/i.test(message)) return "limit5h";
+  if (/weekly \(7-day\) usage limit/i.test(message)) return "limit7d";
+  if (/monthly usage limit for this billing cycle/i.test(message)) return "monthTotal";
+  return null;
+}
+
+export function selectQuotaReset(usage, kind, now = Date.now()) {
+  if (usage?.kind !== "ok") return null;
+  const source = usage.quota?.usages;
+  const usages = Array.isArray(source)
+    ? source.map((entry) => [entry.key ?? entry.kind ?? entry.type ?? entry.name, entry])
+    : Object.entries(source ?? {});
+  const futureReset = ([, entry]) => {
+    if (!entry?.resetAt) return false;
+    const timestamp = Date.parse(entry.resetAt);
+    return Number.isFinite(timestamp) && timestamp > now;
+  };
+  const exact = usages
+    .filter(([key]) => key === kind)
+    .filter(futureReset)
+    .map(([, entry]) => entry.resetAt)
+    .sort();
+  if (exact.length) return exact[0];
+  if (kind === "monthTotal") {
+    const monthly = usages
+      .filter(([key]) => key === "monthCode")
+      .filter(futureReset)
+      .map(([, entry]) => entry.resetAt)
+      .sort();
+    if (monthly.length) return monthly[0];
+  }
+  return null;
+}
+
+async function waitForQuotaReset(server, kind, onWait) {
+  let usage = null;
+  try {
+    usage = await api(server, "/api/v1/oauth/usage");
+  } catch {
+    // Fall back to a conservative retry interval when account usage is unavailable.
+  }
+  const resetAt = selectQuotaReset(usage, kind);
+  const fallbackMs = kind === "limit5h" ? 5 * 60 * 1000 : kind === "limit7d" ? 60 * 60 * 1000 : 6 * 60 * 60 * 1000;
+  const nextAttemptAt = resetAt
+    ? new Date(Date.parse(resetAt) + 5000).toISOString()
+    : new Date(Date.now() + fallbackMs).toISOString();
+  await onWait({ resetAt, nextAttemptAt });
+  let remaining = Date.parse(nextAttemptAt) - Date.now();
+  while (remaining > 0) {
+    await new Promise((resolve) => setTimeout(resolve, Math.min(remaining, 60 * 60 * 1000)));
+    remaining = Date.parse(nextAttemptAt) - Date.now();
+  }
+  return { resetAt, nextAttemptAt };
+}
+
+async function runPhaseTurn(server, sessionId, text) {
+  try {
+    const promptId = `phase-${randomUUID()}`;
+    const prompt = await api(server, `/api/v1/sessions/${sessionId}/prompts`, {
+      method: "POST",
+      body: {
+        prompt_id: promptId,
+        content: [{ type: "text", text }],
+        model: modelAlias,
+        thinking: modelEffort,
+        permission_mode: "auto",
+        plan_mode: false,
+      },
+    });
+    if (prompt.status === "blocked" || prompt.status === "failed") {
+      return { outcome: "failed", end_reason: "blocked", error: { message: `Phase prompt 未启动，status=${prompt.status}` } };
+    }
+    return await waitForTurn(server, sessionId, promptId);
+  } catch (error) {
+    if (quotaKindFromError(error)) {
+      return { outcome: "failed", end_reason: "error", error: { message: error.message } };
+    }
+    throw error;
+  }
+}
+
+export function turnAssistantResult(turn) {
+  const text = (turn.items ?? [])
+    .filter((item) => item.type === "assistant_message")
+    .map((item) => item.text)
+    .join("\n");
+  const matches = [...text.matchAll(/PHASE_RESULT:\s*(COMPLETED|BLOCKED)/g)];
+  return matches.at(-1)?.[1] ?? null;
+}
+
+async function executePhase(server, phase, runDir, { onSession, onQuota }) {
+  const base = `${phase.document.replace(/[^a-z0-9]+/gi, "-")}-${phase.id}`;
+  const eventPath = path.join(runDir, `${base}.jsonl`);
+  const title = `[Auto] ${path.basename(phase.document, ".md")} ${phase.id} ${phase.title}`;
+  const session = await api(server, "/api/v1/sessions", {
+    method: "POST",
+    body: {
+      workspace_id: workspaceId,
+      metadata: { cwd: defaultRoot },
+      title,
+      agent_config: {
+        model: modelAlias,
+        thinking: modelEffort,
+        permission_mode: "auto",
+        plan_mode: false,
+      },
+    },
+  });
+  if (session.workspace_id !== workspaceId) {
+    throw new Error(`session ${session.id} 属于 ${session.workspace_id}，不是目标 Desktop 工作区`);
+  }
+  await onSession(session);
+
+  const subscription = subscribe(server, session.id, eventPath);
+  const quotaWaits = [];
+  let promptText = buildPhasePrompt(phase);
+  try {
+    await subscription.ready;
+    while (true) {
+      const turn = await runPhaseTurn(server, session.id, promptText);
+      const quotaKind = turn.outcome !== "completed" ? quotaKindFromError(turn.error) : null;
+      if (quotaKind) {
+        const attempt = quotaWaits.length + 1;
+        const wait = { kind: quotaKind, attempt, startedAt: new Date().toISOString(), message: turn.error.message };
+        quotaWaits.push(wait);
+        await onQuota({ status: "waiting_for_quota", ...wait });
+        const reset = await waitForQuotaReset(server, quotaKind, async (schedule) => {
+          Object.assign(wait, schedule);
+          await onQuota({ status: "waiting_for_quota", ...wait });
+        });
+        Object.assign(wait, reset, { finishedAt: new Date().toISOString() });
+        await onQuota({ status: "running", ...wait });
+        promptText = `刚才当前 Phase 因账户 ${quotaKind} 限额耗尽而中断。现在已到重试时间。请保留并审计现有代码、文档和会话上下文，从中断处继续完成当前 Phase，不要重做已完成工作，不要执行其他 Phase。完成后仍按最初要求更新文档并输出 PHASE_RESULT。`;
+        continue;
+      }
+      return {
+        sessionId: session.id,
+        workspaceId: session.workspace_id,
+        code: turn.outcome === "completed" ? 0 : 1,
+        turnOutcome: turn.outcome,
+        turnEndReason: turn.end_reason ?? null,
+        turnError: turn.error?.message ?? null,
+        result: turnAssistantResult(turn),
+        quotaResumeCount: quotaWaits.length,
+        quotaWaits,
+        eventPath,
+      };
+    }
+  } finally {
+    subscription.ws.close();
+  }
+}
+
+function gitResult(args, options = {}) {
+  const result = spawnSync("git", args, {
+    cwd: defaultRoot,
+    encoding: "utf8",
+    shell: false,
+    maxBuffer: 20 * 1024 * 1024,
+    ...options,
+  });
+  if (result.error || result.status !== 0) {
+    throw new Error(`git ${args.join(" ")} 失败：${result.error?.message ?? result.stderr ?? result.stdout}`);
+  }
+  return result.stdout;
+}
+
+function fingerprint(relativePath) {
+  try {
+    return createHash("sha256").update(readFileSync(path.join(defaultRoot, relativePath))).digest("hex");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function worktreeSnapshot() {
+  const split = (output) => output.split("\0").filter(Boolean);
+  const tracked = split(gitResult(["diff", "--name-only", "-z", "HEAD", "--"]));
+  const untracked = split(gitResult(["ls-files", "--others", "--exclude-standard", "-z"]));
+  return Object.fromEntries([...new Set([...tracked, ...untracked])].sort().map((file) => [file, fingerprint(file)]));
+}
+
+export function changedPathsSinceSnapshot(before, after) {
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((file) => before[file] !== after[file])
+    .sort();
+}
+
+function resumedPhaseSnapshot() {
+  const preserved = new Set([
+    "AGENTS.md",
+    "docs/template.md",
+    "docs/frontmatter-dashboard-implementation-plan.md",
+    "docs/paper-notes-plan.md",
+    "docs/paper-reader-ssg-react-islands-plan.md",
+    "docs/web-version-plan.md",
+  ]);
+  return Object.fromEntries(Object.entries(worktreeSnapshot()).filter(([file]) => preserved.has(file)));
+}
+
+function phaseCommitMessage(phase) {
+  const scope = phase.document === "docs/blog-title-plan.md" ? "blog" : "ux";
+  const type = scope === "ux" && phase.id === "P05" ? "docs" : "feat";
+  return {
+    subject: `${type}(${scope}): 完成 ${phase.id} ${phase.title}`,
+    body: `- 完成 ${phase.document} 的 ${phase.id}\n- 通过该 Phase 要求的构建、测试与验收`,
+  };
+}
+
+function commitPhase(phase, before) {
+  const paths = changedPathsSinceSnapshot(before, worktreeSnapshot());
+  if (paths.length) gitResult(["add", "-A", "--", ...paths]);
+  const staged = gitResult(["diff", "--cached", "--name-only"]).split(/\r?\n/).filter(Boolean);
+  const unexpected = staged.filter((file) => !paths.includes(file));
+  if (unexpected.length) throw new Error(`暂存区包含非本 Phase 文件：${unexpected.join(", ")}`);
+  const message = phaseCommitMessage(phase);
+  gitResult(["commit", ...(paths.length ? [] : ["--allow-empty"]), "-m", message.subject, "-m", message.body]);
+  return { hash: gitResult(["rev-parse", "HEAD"]).trim(), paths, subject: message.subject };
+}
+
+function runDelivery(command, args, logFile, env) {
+  const result = spawnSync(command, args, {
+    cwd: defaultRoot,
+    env,
+    encoding: "utf8",
+    shell: false,
+    maxBuffer: 50 * 1024 * 1024,
+    timeout: 30 * 60 * 1000,
+  });
+  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  writeFileSync(logFile, output);
+  if (result.error || result.status !== 0) {
+    throw new Error(`${command} ${args.join(" ")} 失败：${result.error?.message ?? output.slice(-3000)}`);
+  }
+  return output;
+}
+
+export function deploymentOutputPassed(output) {
+  const routes = ["/", "/edit/", "/demo/", "/demo/edit/"];
+  return output.includes("DEPLOY DONE") && routes.every((route) => {
+    const escaped = route.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`^${escaped}\\s+->\\s+200\\s*$`, "m").test(output);
+  });
+}
+
+function pushAndDeploy(document, runDir) {
+  const base = path.basename(document, ".md");
+  const pushEnv = {
+    ...process.env,
+    HTTPS_PROXY: "http://127.0.0.1:7890",
+    HTTP_PROXY: "http://127.0.0.1:7890",
+  };
+  const pushOutput = runDelivery(
+    "git",
+    ["push", "origin", "main"],
+    path.join(runDir, `${base}-push.log`),
+    pushEnv,
+  );
+  const deployEnv = { ...process.env };
+  for (const key of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) {
+    delete deployEnv[key];
+  }
+  const deployOutput = runDelivery(
+    "powershell.exe",
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(defaultRoot, "deploy", "deploy.ps1")],
+    path.join(runDir, `${base}-deploy.log`),
+    deployEnv,
+  );
+  if (!deploymentOutputPassed(deployOutput)) {
+    throw new Error(`${document} 部署输出缺少 DEPLOY DONE 或四路由 200，详见 ${base}-deploy.log`);
+  }
+  return { document, commit: gitResult(["rev-parse", "HEAD"]).trim(), pushed: true, deployed: true, verified: true, pushOutput: pushOutput.slice(-1000), deployOutput: deployOutput.slice(-3000) };
+}
+
+async function watchCurrentAndResume(pid, stateFile) {
+  console.log(`[quota-watch] 监视现有编排器 PID ${pid}，正常完成或非限额失败时不会重启。`);
+  while (processIsRunning(pid)) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  const state = JSON.parse(readFileSync(stateFile, "utf8"));
+  if (state.status === "completed") {
+    console.log("[quota-watch] 现有流程已全部完成，无需续跑。");
+    return;
+  }
+  if (state.status === "failed" && quotaKindFromError(state.failure)) {
+    console.log(`[quota-watch] 检测到可重置限额：${state.failure.reason}；交给新版编排器等待并续跑。`);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    return main();
+  }
+  throw new Error(`现有流程已退出，但不是可自动续跑的限额失败：${state.status} ${state.failure?.reason ?? ""}`);
+}
+
+async function main() {
+  const dryRun = process.argv.includes("--dry-run");
+  const entry = resolveCliEntry();
+  const plan = collectPhasePlan();
+  const pending = plan.filter((phase) => !phase.skipped);
+  const cliVersion = preflight(entry);
+
+  console.log(`[orchestrator] Kimi Code ${cliVersion}; model=${modelAlias}; effort=${modelEffort}; workspace=${workspaceId}`);
+  for (const phase of plan) {
+    console.log(`[orchestrator] ${phase.skipped ? "SKIP" : "QUEUE"} ${phase.document} ${phase.id} [${phase.status}] ${phase.title}`);
+  }
+  if (!pending.length) {
+    console.log("[orchestrator] 没有待执行 Phase。");
+    return;
+  }
+  if (dryRun) {
+    const server = await startServer(entry);
+    try {
+      const workspace = await validateWorkspace(server);
+      console.log(`[orchestrator] Desktop 工作区验证通过：${workspace.id} root=${workspace.root}`);
+      console.log(`[orchestrator] Dry run：将串行创建 ${pending.length} 个 Desktop 自动会话，本次未创建任何会话。`);
+    } finally {
+      await stopServer(server);
+    }
+    return;
+  }
+
+  const runId = new Date().toISOString().replace(/[:.]/g, "-");
+  const runDir = path.join(runsDir, runId);
+  acquireLock(runId);
+  mkdirSync(runDir, { recursive: true });
+  const statePath = path.join(runDir, "state.json");
+  let server;
+  const state = {
+    runId,
+    pid: process.pid,
+    status: "running",
+    mode: "desktop-workspace-api",
+    workspaceId,
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    cliVersion,
+    modelAlias,
+    modelId,
+    modelEffort,
+    taskDeliveries: [],
+    phases: plan.map((phase) => ({
+      id: phase.id,
+      document: phase.document,
+      title: phase.title,
+      initialStatus: phase.status,
+      status: phase.skipped ? "skipped" : "pending",
+      sessionId: null,
+      workspaceId: null,
+      turnOutcome: null,
+      result: null,
+    })),
+  };
+  writeJson(statePath, state);
+  console.log(`[orchestrator] Run ${runId} 已启动；状态：${path.relative(defaultRoot, statePath)}`);
+
+  try {
+    server = await startServer(entry);
+    await validateWorkspace(server);
+    state.server = { origin: server.origin, wsUrl: server.wsUrl };
+    writeJson(statePath, state);
+
+    let resumeDirtyPhase = process.argv.includes("--resume-dirty-phase");
+    for (const phase of plan) {
+      const item = state.phases.find((candidate) => candidate.document === phase.document && candidate.id === phase.id);
+      if (phase.skipped) continue;
+      const beforePhase = resumeDirtyPhase ? resumedPhaseSnapshot() : worktreeSnapshot();
+      resumeDirtyPhase = false;
+      item.status = "running";
+      item.startedAt = new Date().toISOString();
+      writeJson(statePath, state);
+      console.log(`[orchestrator] START ${phase.document} ${phase.id}: ${phase.title}`);
+
+      const execution = await executePhase(server, phase, runDir, {
+        onSession: async (session) => {
+          item.sessionId = session.id;
+          item.workspaceId = session.workspace_id;
+          writeJson(statePath, state);
+          console.log(`[orchestrator] DESKTOP SESSION ${phase.document} ${phase.id} session=${session.id} workspace=${session.workspace_id}`);
+        },
+        onQuota: async (quota) => {
+          item.status = quota.status;
+          item.quota = quota;
+          item.quotaWaits = Math.max(item.quotaWaits ?? 0, quota.attempt);
+          writeJson(statePath, state);
+          console.log(`[orchestrator] QUOTA ${phase.document} ${phase.id} status=${quota.status} kind=${quota.kind} attempt=${quota.attempt}`);
+        },
+      });
+      Object.assign(item, {
+        sessionId: execution.sessionId,
+        workspaceId: execution.workspaceId,
+        turnOutcome: execution.turnOutcome,
+        turnEndReason: execution.turnEndReason,
+        turnError: execution.turnError,
+        result: execution.result,
+        quotaResumeCount: execution.quotaResumeCount,
+        quotaWaits: execution.quotaWaits,
+        events: path.relative(defaultRoot, execution.eventPath),
+        finishedAt: new Date().toISOString(),
+      });
+      const latest = collectPhasePlan().find((candidate) => candidate.document === phase.document && candidate.id === phase.id);
+      item.documentStatus = latest?.status ?? "Missing";
+      const passed = execution.code === 0 && execution.result === "COMPLETED" && latest?.status === "Completed";
+      item.status = passed ? "completed" : "failed";
+      writeJson(statePath, state);
+
+      if (!passed) {
+        state.status = "failed";
+        state.failure = {
+          document: phase.document,
+          phase: phase.id,
+          reason: execution.code !== 0
+            ? `turn=${execution.turnOutcome}/${execution.turnEndReason ?? "unknown"} ${execution.turnError ?? ""}`
+            : execution.result !== "COMPLETED"
+              ? `Phase 结果为 ${execution.result ?? "missing"}`
+              : `文档 Status 为 ${latest?.status ?? "Missing"}，不是 Completed`,
+        };
+        state.finishedAt = new Date().toISOString();
+        writeJson(statePath, state);
+        throw new Error(`${phase.document} ${phase.id} 未通过：${state.failure.reason}；后续 Phase 已停止`);
+      }
+      item.status = "committing";
+      writeJson(statePath, state);
+      const commit = commitPhase(phase, beforePhase);
+      item.commit = commit;
+      item.status = "completed";
+      writeJson(statePath, state);
+      console.log(`[orchestrator] COMMIT ${phase.document} ${phase.id} ${commit.hash} ${commit.subject}`);
+
+      const taskPhases = collectPhasePlan().filter((candidate) => candidate.document === phase.document);
+      const taskComplete = taskPhases.every((candidate) => candidate.skipped);
+      const delivered = state.taskDeliveries.some((delivery) => delivery.document === phase.document);
+      if (taskComplete && !delivered) {
+        state.delivery = { document: phase.document, status: "pushing-and-deploying", startedAt: new Date().toISOString() };
+        writeJson(statePath, state);
+        console.log(`[orchestrator] DELIVERY ${phase.document} push + deploy`);
+        const delivery = pushAndDeploy(phase.document, runDir);
+        state.taskDeliveries.push(delivery);
+        state.delivery = { ...delivery, status: "completed", finishedAt: new Date().toISOString() };
+        writeJson(statePath, state);
+        console.log(`[orchestrator] DEPLOYED ${phase.document} ${delivery.commit}`);
+      }
+      console.log(`[orchestrator] DONE ${phase.document} ${phase.id}`);
+    }
+    state.status = "completed";
+    state.finishedAt = new Date().toISOString();
+    writeJson(statePath, state);
+    console.log(`[orchestrator] 全部 ${pending.length} 个待执行 Phase 已完成。`);
+  } catch (error) {
+    if (state.status !== "failed") {
+      state.status = "failed";
+      state.finishedAt = new Date().toISOString();
+      state.failure = { reason: error.message };
+      writeJson(statePath, state);
+    }
+    console.error(`[orchestrator] FAILED ${error.message}`);
+    process.exitCode = 1;
+  } finally {
+    await stopServer(server);
+    releaseLock();
+  }
+}
+
+const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
+if (invokedPath === fileURLToPath(import.meta.url)) {
+  const watchIndex = process.argv.indexOf("--watch-current");
+  const action = watchIndex >= 0
+    ? watchCurrentAndResume(Number(process.argv[watchIndex + 1]), path.resolve(process.argv[watchIndex + 2]))
+    : main();
+  action.catch((error) => {
+    console.error(`[orchestrator] ${error.stack || error.message}`);
+    process.exitCode = 1;
+  });
+}

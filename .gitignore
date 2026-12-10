@@ -1,6 +1,7 @@
 node_modules/
 web/dist/
 server/dist/
+archive/phase-runs/
 *.log
 .DS_Store
 Thumbs.db

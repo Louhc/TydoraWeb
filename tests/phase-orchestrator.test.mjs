@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import {
+  buildPhasePrompt,
+  changedPathsSinceSnapshot,
+  collectPhasePlan,
+  deploymentOutputPassed,
+  quotaKindFromError,
+  selectQuotaReset,
+  turnAssistantResult,
+} from "../scripts/run-doc-phases.mjs";
+
+function fixture(t) {
+  const root = mkdtempSync(path.join(tmpdir(), "tydora-phase-orchestrator-"));
+  mkdirSync(path.join(root, "docs"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test("collectPhasePlan keeps document order and skips completed phases", (t) => {
+  const root = fixture(t);
+  writeFileSync(path.join(root, "docs", "template.md"), "# Template\n");
+  writeFileSync(
+    path.join(root, "docs", "b.md"),
+    `# B
+
+### 4.1 Phase P01：已完成
+> **Status:** Completed
+
+### 4.2 Phase P02：待执行
+> **Status:** Planning
+`,
+  );
+  writeFileSync(
+    path.join(root, "docs", "a.md"),
+    `# A
+
+### 4.1 Phase P01：第一
+> **Status:** Not Started
+
+### 4.2 Phase P02：第二
+> **Status:** In Progress
+`,
+  );
+
+  const plan = collectPhasePlan(root);
+  assert.deepEqual(
+    plan.map(({ document, id, skipped }) => ({ document, id, skipped })),
+    [
+      { document: "docs/a.md", id: "P01", skipped: false },
+      { document: "docs/a.md", id: "P02", skipped: false },
+      { document: "docs/b.md", id: "P01", skipped: true },
+      { document: "docs/b.md", id: "P02", skipped: false },
+    ],
+  );
+  assert.equal(plan.filter((phase) => !phase.skipped).length, 3);
+});
+
+test("buildPhasePrompt isolates one phase and requires an explicit result", (t) => {
+  const root = fixture(t);
+  writeFileSync(
+    path.join(root, "docs", "plan.md"),
+    `# Plan
+
+### 4.1 Phase P01：唯一阶段
+> **Status:** Planning
+
+#### 4.1.1 Objectives and Scope
+只修改当前阶段。
+`,
+  );
+  const [phase] = collectPhasePlan(root);
+  const prompt = buildPhasePrompt(phase, root);
+
+  assert.match(prompt, /只执行 docs\/plan\.md 中的 Phase P01/);
+  assert.match(prompt, /不要提前实施后续 Phase/);
+  assert.match(prompt, /不要自行 commit、push 或部署/);
+  assert.match(prompt, /每个文档任务全部完成后推送和部署/);
+  assert.match(prompt, /PHASE_RESULT: COMPLETED/);
+  assert.match(prompt, /只修改当前阶段/);
+});
+
+test("quotaKindFromError only accepts quota windows that reset automatically", () => {
+  assert.equal(quotaKindFromError("You've reached your 5-hour usage limit"), "limit5h");
+  assert.equal(quotaKindFromError("You've reached your weekly (7-day) usage limit"), "limit7d");
+  assert.equal(quotaKindFromError("You've reached your monthly usage limit for this billing cycle"), "monthTotal");
+  assert.equal(quotaKindFromError("Your credit balance is insufficient"), null);
+  assert.equal(quotaKindFromError("The engine is currently overloaded"), null);
+  assert.equal(quotaKindFromError("Your current subscription does not have access to k3.1-pro"), null);
+});
+
+test("selectQuotaReset selects the matching future reset in object and array shapes", () => {
+  const now = Date.parse("2026-12-11T00:00:00.000Z");
+  const resetAt = "2026-12-11T05:00:00.000Z";
+  assert.equal(selectQuotaReset({
+    kind: "ok",
+    quota: { usages: { limit5h: { usedRatio: 1, resetAt } } },
+  }, "limit5h", now), resetAt);
+  assert.equal(selectQuotaReset({
+    kind: "ok",
+    quota: { usages: [{ kind: "limit7d", usedRatio: 1, resetAt }] },
+  }, "limit7d", now), resetAt);
+  assert.equal(selectQuotaReset({
+    kind: "ok",
+    quota: { usages: { monthCode: { usedRatio: 1, resetAt } } },
+  }, "monthTotal", now), resetAt);
+  assert.equal(selectQuotaReset({
+    kind: "ok",
+    quota: { usages: { limit5h: { usedRatio: 1, resetAt: "2026-12-10T23:00:00.000Z" } } },
+  }, "limit5h", now), null);
+  assert.equal(selectQuotaReset({ kind: "error", message: "unavailable" }, "limit5h", now), null);
+});
+
+test("turnAssistantResult reads only assistant output from the completed turn", () => {
+  const turn = {
+    items: [
+      { type: "user_message", text: "PHASE_RESULT: COMPLETED" },
+      { type: "assistant_message", text: "正在执行" },
+      { type: "assistant_message", text: "已完成\nPHASE_RESULT: COMPLETED" },
+    ],
+  };
+  assert.equal(turnAssistantResult(turn), "COMPLETED");
+  assert.equal(turnAssistantResult({ items: [{ type: "user_message", text: "PHASE_RESULT: COMPLETED" }] }), null);
+  assert.equal(turnAssistantResult({ items: [{ type: "assistant_message", text: "PHASE_RESULT: BLOCKED" }] }), "BLOCKED");
+});
+
+test("changedPathsSinceSnapshot excludes pre-existing untouched user changes", () => {
+  const before = { "AGENTS.md": "user", "docs/plan.md": "old", "deleted.md": null };
+  const after = { "AGENTS.md": "user", "docs/plan.md": "new", "deleted.md": null, "new.ts": "created" };
+  assert.deepEqual(changedPathsSinceSnapshot(before, after), ["docs/plan.md", "new.ts"]);
+  assert.deepEqual(changedPathsSinceSnapshot({ "old.ts": "same" }, {}), ["old.ts"]);
+});
+
+test("deploymentOutputPassed requires completion and all four routes", () => {
+  const valid = `/              -> 200\n/edit/         -> 200\n/demo/         -> 200\n/demo/edit/    -> 200\nDEPLOY DONE\n`;
+  assert.equal(deploymentOutputPassed(valid), true);
+  assert.equal(deploymentOutputPassed(valid.replace("/demo/         -> 200", "/demo/         -> 500")), false);
+  assert.equal(deploymentOutputPassed(valid.replace("DEPLOY DONE", "DONE")), false);
+});
