@@ -32,10 +32,13 @@
   min-width: 26px;
   height: 26px;
   padding: 0 5px;
+  border: 0;
   border-radius: 4px;
+  background: transparent;
   color: inherit;
   font-size: 10px;
   text-decoration: none;
+  cursor: pointer;
 }
 
 .pdf-toolbar button:hover,
@@ -49,6 +52,7 @@
 .pdf-toolbar button:disabled,
 .pdf-search-bar button:disabled {
   opacity: 0.35;
+  cursor: default;
 }
 
 .pdf-toolbar-separator {
@@ -205,6 +209,7 @@
 
 .pdf-page .textLayer ::selection {
   background: rgba(var(--accent-rgb, 137, 180, 250), 0.36);
+  color: transparent;
 }
 
 .pdf-page .pdf-search-hit {

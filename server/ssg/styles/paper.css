@@ -80,16 +80,6 @@
   margin-bottom: 24px;
 }
 
-.paper-kind {
-  margin-bottom: 8px;
-  color: var(--accent);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
 .paper-metadata {
   display: grid;
   gap: 8px;

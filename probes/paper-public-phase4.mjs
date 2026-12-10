@@ -238,6 +238,30 @@ try {
   assert(desktop.overflow <= 1, `桌面横向溢出 ${desktop.overflow}`);
   console.log("[PASS] 桌面 44%/56% 双栏、78vh、独立滚动、sticky 工具栏、紧凑目录与富文本");
 
+  const selectionAndToolbar = await cdp.eval(`(() => {
+    const span = document.querySelector('.pdf-page[data-page-index="0"] .textLayer span');
+    const range = document.createRange();
+    range.selectNodeContents(span);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const button = document.querySelector('.pdf-toolbar button[title="放大"]');
+    const buttonStyle = getComputedStyle(button);
+    return {
+      selectedText: selection.toString(),
+      selectionColor: getComputedStyle(span, '::selection').color,
+      selectionBackground: getComputedStyle(span, '::selection').backgroundColor,
+      buttonBackground: buttonStyle.backgroundColor,
+      buttonBorder: buttonStyle.borderTopWidth,
+    };
+  })()`);
+  assert(selectionAndToolbar.selectedText.includes("Phase 4 Reader"), JSON.stringify(selectionAndToolbar));
+  assert(["transparent", "rgba(0, 0, 0, 0)"].includes(selectionAndToolbar.selectionColor), JSON.stringify(selectionAndToolbar));
+  assert.notEqual(selectionAndToolbar.selectionBackground, "rgba(0, 0, 0, 0)", JSON.stringify(selectionAndToolbar));
+  assert(["transparent", "rgba(0, 0, 0, 0)"].includes(selectionAndToolbar.buttonBackground), JSON.stringify(selectionAndToolbar));
+  assert.equal(selectionAndToolbar.buttonBorder, "0px", JSON.stringify(selectionAndToolbar));
+  console.log("[PASS] PDF 选区仅显示高亮底色的透明文字层，工具栏按钮无原生灰底与边框");
+
   await cdp.eval(`document.querySelectorAll('.paper-toc-link')[1].click()`);
   await cdp.waitFor(`document.querySelector('.paper-notes').scrollTop > 100`, "目录只滚动笔记左栏");
   await sleep(800);

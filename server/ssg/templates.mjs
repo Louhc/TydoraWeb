@@ -669,7 +669,6 @@ export function renderPaperArticlePage({
       </div>
       <article class="paper-notes" id="paper-notes-panel" aria-labelledby="paper-notes-tab">
         <header class="article-header paper-header">
-          <div class="paper-kind">论文笔记</div>
           <h1 class="article-title">${escHtml(title)}</h1>
           <div class="article-meta">
             <span class="meta-stat article-meta-date">${ICON_CAL}<time datetime="${escHtml(post.date)}">${escHtml(post.date)}</time></span>
@@ -688,7 +687,6 @@ export function renderPaperArticlePage({
       <aside class="paper-reader" id="paper-reader-panel" aria-label="论文 PDF 阅读器" aria-labelledby="paper-pdf-tab">
         <div class="paper-reader-head">
           <button type="button" class="paper-back-notes" data-paper-back-notes>${ICON_ARROW_L}<span>返回笔记</span></button>
-          <span>论文 PDF</span>
           ${paper.pageCount !== null ? `<span>${paper.pageCount} 页</span>` : ""}
         </div>
         <div id="paper-reader-root"></div>

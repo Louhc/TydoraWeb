@@ -136,6 +136,8 @@ test("paper template emits safe Manifest, metadata, SEO and Demo URLs while ordi
   assert.match(html, /data-paper-panel="pdf" tabindex="-1">PDF<\/button>/);
   assert.match(html, /class="paper-splitter" role="separator"[^>]*aria-valuenow="44"/);
   assert.match(html, /class="paper-back-notes" data-paper-back-notes/);
+  assert.doesNotMatch(html, /<div class="paper-kind">论文笔记<\/div>/);
+  assert.doesNotMatch(html, /<span>论文 PDF<\/span>/);
   assert.match(html, /<script type="module" src="\/demo\/static\/paper-reader\/assets\/paper-reader-test.js"><\/script>/);
   assert.match(html, /<link rel="stylesheet" href="\/demo\/static\/paper-reader\/assets\/paper-reader-test.css">/);
   assert.match(html, /href="\/demo\/assets\/papers\/[^"]+" target="_blank"[^>]*>打开 \/ 下载 PDF/);
