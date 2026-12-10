@@ -580,8 +580,8 @@ function pushAndDeploy(document, runDir) {
     HTTP_PROXY: "http://127.0.0.1:7890",
   };
   const pushOutput = runDelivery(
-    "git",
-    ["push", "origin", "main"],
+    "powershell.exe",
+    ["-NoProfile", "-Command", "git push origin main"],
     path.join(runDir, `${base}-push.log`),
     pushEnv,
   );
