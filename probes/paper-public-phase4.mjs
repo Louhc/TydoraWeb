@@ -238,6 +238,21 @@ try {
   assert(desktop.overflow <= 1, `桌面横向溢出 ${desktop.overflow}`);
   console.log("[PASS] 桌面 44%/56% 双栏、78vh、独立滚动、sticky 工具栏、紧凑目录与富文本");
 
+  const notesWheelPoint = await cdp.eval(`(() => {
+    const notes = document.querySelector('.paper-notes');
+    const rect = notes.getBoundingClientRect();
+    const x = rect.left + Math.min(160, rect.width / 2);
+    const y = rect.top + Math.min(160, rect.height / 2);
+    return { x, y, hit: document.elementFromPoint(x, y)?.outerHTML.slice(0, 300) };
+  })()`);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: notesWheelPoint.x, y: notesWheelPoint.y, deltaX: 0, deltaY: 240 });
+  await cdp.waitFor(`document.querySelector('.paper-notes').scrollTop > 100`, "左栏真实鼠标滚轮滚动");
+  const notesWheel = await cdp.eval(`({ notes: document.querySelector('.paper-notes').scrollTop, pdf: document.querySelector('.pdf-scroller').scrollTop, window: window.scrollY })`);
+  assert.equal(notesWheel.pdf, 0);
+  assert.equal(notesWheel.window, 0);
+  await cdp.eval(`document.querySelector('.paper-notes').scrollTop = 0`);
+  console.log("[PASS] 左栏响应真实鼠标滚轮，PDF 与页面不联动");
+
   const selectionAndToolbar = await cdp.eval(`(() => {
     const span = document.querySelector('.pdf-page[data-page-index="0"] .textLayer span');
     const range = document.createRange();
@@ -321,6 +336,18 @@ try {
   await cdp.eval(`document.getElementById('theme-toggle').click()`);
   await cdp.waitFor(`document.documentElement.dataset.theme === 'black-yellow'`, "恢复 Dark");
   console.log("[PASS] Light/Dark 工具栏与工作区主题切换");
+
+  await cdp.eval(`document.querySelector('.paper-prose').textContent = '短笔记'; window.scrollTo(0, 0)`);
+  const shortNotesWheelPoint = await cdp.eval(`(() => {
+    const notes = document.querySelector('.paper-notes');
+    const rect = notes.getBoundingClientRect();
+    return { x: rect.left + 160, y: rect.top + 160, scrollable: notes.scrollHeight > notes.clientHeight };
+  })()`);
+  assert.equal(shortNotesWheelPoint.scrollable, false);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: shortNotesWheelPoint.x, y: shortNotesWheelPoint.y, deltaX: 0, deltaY: 240 });
+  await cdp.waitFor(`window.scrollY > 100`, "短笔记左栏滚轮传递给页面");
+  assert.equal(await cdp.eval(`document.querySelector('.paper-notes').scrollTop`), 0);
+  console.log("[PASS] 短笔记左栏无内部滚动时，鼠标滚轮继续滚动页面");
 
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
