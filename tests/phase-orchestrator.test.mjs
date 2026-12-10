@@ -8,6 +8,7 @@ import {
   changedPathsSinceSnapshot,
   collectPhasePlan,
   deploymentOutputPassed,
+  parseRotatedToken,
   quotaKindFromError,
   selectQuotaReset,
   turnAssistantResult,
@@ -139,4 +140,10 @@ test("deploymentOutputPassed requires completion and all four routes", () => {
   assert.equal(deploymentOutputPassed(valid), true);
   assert.equal(deploymentOutputPassed(valid.replace("/demo/         -> 200", "/demo/         -> 500")), false);
   assert.equal(deploymentOutputPassed(valid.replace("DEPLOY DONE", "DONE")), false);
+});
+
+test("parseRotatedToken parses the official CLI output without persisting it", () => {
+  assert.equal(parseRotatedToken("The previous token is now invalid.\nNew server token: test-token-123\n"), "test-token-123");
+  assert.equal(parseRotatedToken("\u001b[1mNew server token:\u001b[22m token-with-ansi\n"), "token-with-ansi");
+  assert.equal(parseRotatedToken("rotation failed"), null);
 });

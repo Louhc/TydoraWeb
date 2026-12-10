@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -10,6 +10,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -165,63 +166,65 @@ function appendEvent(file, event) {
   writeFileSync(file, `${JSON.stringify(event)}\n`, { flag: "a" });
 }
 
-function startServer(entry) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [entry, "web", "--json", "--web-title", "TydoraWeb Phase Orchestrator"], {
-      cwd: defaultRoot,
-      env: process.env,
-      shell: false,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let remainder = "";
-    let stderr = "";
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      child.kill();
-      reject(new Error(`Kimi Server 启动超时：${stderr.slice(-2000)}`));
-    }, 30000);
+export function parseRotatedToken(output) {
+  const clean = output.replace(/\x1b\[[0-9;]*m/g, "");
+  return clean.match(/New server token:\s*([^\s]+)/)?.[1] ?? null;
+}
 
-    child.stdout.on("data", (chunk) => {
-      remainder += chunk.toString("utf8");
-      const lines = remainder.split(/\r?\n/);
-      remainder = lines.pop() ?? "";
-      for (const line of lines) {
-        if (!line.trim() || settled) continue;
-        try {
-          const ready = JSON.parse(line);
-          if (!ready.origin || !ready.ws_url || !ready.token) continue;
-          settled = true;
-          clearTimeout(timer);
-          resolve({
-            child,
-            origin: ready.origin,
-            wsUrl: ready.ws_url,
-            token: ready.token,
-            stderr: () => stderr,
-          });
-        } catch {
-          // Startup diagnostics are written to stderr; stdout carries the ready JSON.
-        }
+function desktopToken(entry) {
+  if (process.env.KIMI_DESKTOP_TOKEN) return process.env.KIMI_DESKTOP_TOKEN;
+  const result = runCli(entry, ["web", "rotate-token"]);
+  if (result.error || result.status !== 0) {
+    throw new Error(`无法通过官方 rotate-token 获取 Desktop 认证：${result.error?.message ?? result.stderr}`);
+  }
+  const token = parseRotatedToken(result.stdout);
+  if (!token) throw new Error("rotate-token 输出中未找到新令牌");
+  return token;
+}
+
+function desktopInstances() {
+  const home = process.env.KIMI_CODE_HOME || path.join(homedir(), ".kimi-code");
+  const directory = path.join(home, "server", "instances");
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => {
+      try {
+        return JSON.parse(readFileSync(path.join(directory, name), "utf8"));
+      } catch {
+        return null;
       }
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr = `${stderr}${chunk.toString("utf8")}`.slice(-50000);
-    });
-    child.on("error", (error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.on("exit", (code) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      reject(new Error(`Kimi Server 启动退出，code=${code}：${stderr.slice(-2000)}`));
-    });
-  });
+    })
+    .filter((instance) => instance?.product === "kimi-code-desktop" && instance.port > 0 && processIsRunning(instance.pid))
+    .sort((a, b) => (b.started_at ?? 0) - (a.started_at ?? 0));
+}
+
+async function connectDesktopServer(entry) {
+  const instances = desktopInstances();
+  if (!instances.length) throw new Error("未发现正在运行的 Kimi Code Desktop Server");
+  const token = desktopToken(entry);
+  for (const instance of instances) {
+    const host = ["0.0.0.0", "::", "::1"].includes(instance.host) ? "127.0.0.1" : instance.host;
+    const origin = `http://${host}:${instance.port}`;
+    try {
+      const response = await fetch(`${origin}/api/v1/meta`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const envelope = await response.json();
+      if (!response.ok || envelope.code !== 0) continue;
+      return {
+        origin,
+        wsUrl: `${origin.replace(/^http/, "ws")}/api/v1/ws`,
+        token,
+        owned: false,
+        product: "kimi-code-desktop",
+        pid: instance.pid,
+      };
+    } catch {
+      // Try the next registered Desktop instance.
+    }
+  }
+  throw new Error("Desktop Server 认证或连接失败");
 }
 
 async function api(server, route, { method = "GET", body } = {}) {
@@ -258,23 +261,8 @@ async function validateWorkspace(server) {
   return workspace;
 }
 
-async function stopServer(server) {
-  if (!server || server.child.exitCode !== null) return;
-  try {
-    await api(server, "/api/v1/shutdown", { method: "POST", body: {} });
-  } catch (error) {
-    console.error(`[orchestrator] Server 正常关闭失败：${error.message}`);
-  }
-  await new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      if (server.child.exitCode === null) server.child.kill();
-      resolve();
-    }, 5000);
-    server.child.once("exit", () => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });
+async function stopServer() {
+  // The Desktop-owned server must stay running after the orchestrator exits.
 }
 
 function subscribe(server, sessionId, eventPath) {
@@ -647,7 +635,7 @@ async function main() {
     return;
   }
   if (dryRun) {
-    const server = await startServer(entry);
+    const server = await connectDesktopServer(entry);
     try {
       const workspace = await validateWorkspace(server);
       console.log(`[orchestrator] Desktop 工作区验证通过：${workspace.id} root=${workspace.root}`);
@@ -668,7 +656,7 @@ async function main() {
     runId,
     pid: process.pid,
     status: "running",
-    mode: "desktop-workspace-api",
+    mode: "desktop-owned-server-api",
     workspaceId,
     startedAt: new Date().toISOString(),
     finishedAt: null,
@@ -693,9 +681,9 @@ async function main() {
   console.log(`[orchestrator] Run ${runId} 已启动；状态：${path.relative(defaultRoot, statePath)}`);
 
   try {
-    server = await startServer(entry);
+    server = await connectDesktopServer(entry);
     await validateWorkspace(server);
-    state.server = { origin: server.origin, wsUrl: server.wsUrl };
+    state.server = { origin: server.origin, wsUrl: server.wsUrl, product: server.product, pid: server.pid, owned: false };
     writeJson(statePath, state);
 
     const taskBaselines = new Map();
