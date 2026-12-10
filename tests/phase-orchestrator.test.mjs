@@ -12,6 +12,7 @@ import {
   quotaKindFromError,
   selectQuotaReset,
   turnAssistantResult,
+  turnsAssistantResult,
 } from "../scripts/run-doc-phases.mjs";
 
 function fixture(t) {
@@ -146,4 +147,13 @@ test("parseRotatedToken parses the official CLI output without persisting it", (
   assert.equal(parseRotatedToken("The previous token is now invalid.\nNew server token: test-token-123\n"), "test-token-123");
   assert.equal(parseRotatedToken("\u001b[1mNew server token:\u001b[22m token-with-ansi\n"), "token-with-ansi");
   assert.equal(parseRotatedToken("rotation failed"), null);
+});
+
+test("turnsAssistantResult finds the final marker after background notification turns", () => {
+  const turns = [
+    { items: [{ type: "assistant_message", text: "首轮完成，等待探针清理" }] },
+    { items: [{ type: "assistant_message", text: "清理完成\nPHASE_RESULT: COMPLETED" }] },
+  ];
+  assert.equal(turnsAssistantResult(turns), "COMPLETED");
+  assert.equal(turnsAssistantResult([turns[0]]), null);
 });

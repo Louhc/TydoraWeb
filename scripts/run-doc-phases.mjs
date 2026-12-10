@@ -382,6 +382,22 @@ async function waitForQuotaReset(server, kind, onWait) {
   return { resetAt, nextAttemptAt };
 }
 
+async function waitForSessionSettled(server, sessionId) {
+  while (true) {
+    const data = await api(server, `/api/v1/sessions/${sessionId}:wait`, {
+      method: "POST",
+      body: { timeout_ms: 15000 },
+    });
+    if (data.pending_interactions?.length) {
+      throw new Error(`session ${sessionId} 出现未处理的人工交互`);
+    }
+    if (data.session?.activity !== "turn") {
+      const history = await api(server, `/api/v1/sessions/${sessionId}/agents/main/turns?page_size=50`);
+      return history.turns ?? [];
+    }
+  }
+}
+
 async function runPhaseTurn(server, sessionId, text) {
   try {
     const promptId = `phase-${randomUUID()}`;
@@ -399,7 +415,11 @@ async function runPhaseTurn(server, sessionId, text) {
     if (prompt.status === "blocked" || prompt.status === "failed") {
       return { outcome: "failed", end_reason: "blocked", error: { message: `Phase prompt 未启动，status=${prompt.status}` } };
     }
-    return await waitForTurn(server, sessionId, promptId);
+    const target = await waitForTurn(server, sessionId, promptId);
+    if (target.outcome !== "completed") return target;
+    const turns = await waitForSessionSettled(server, sessionId);
+    const latest = turns.filter((turn) => turn.kind === "agent").at(-1) ?? target;
+    return { ...latest, phaseResult: turnsAssistantResult(turns) };
   } catch (error) {
     if (quotaKindFromError(error)) {
       return { outcome: "failed", end_reason: "error", error: { message: error.message } };
@@ -415,6 +435,10 @@ export function turnAssistantResult(turn) {
     .join("\n");
   const matches = [...text.matchAll(/PHASE_RESULT:\s*(COMPLETED|BLOCKED)/g)];
   return matches.at(-1)?.[1] ?? null;
+}
+
+export function turnsAssistantResult(turns) {
+  return turns.map((turn) => turnAssistantResult(turn)).filter(Boolean).at(-1) ?? null;
 }
 
 async function executePhase(server, phase, runDir, { onSession, onQuota }) {
@@ -469,7 +493,7 @@ async function executePhase(server, phase, runDir, { onSession, onQuota }) {
         turnOutcome: turn.outcome,
         turnEndReason: turn.end_reason ?? null,
         turnError: turn.error?.message ?? null,
-        result: turnAssistantResult(turn),
+        result: turn.phaseResult ?? turnAssistantResult(turn),
         quotaResumeCount: quotaWaits.length,
         quotaWaits,
         eventPath,
@@ -623,6 +647,15 @@ function pushAndDeploy(document, runDir) {
     throw new Error(`${document} 部署输出缺少 DEPLOY DONE 或四路由 200，详见 ${base}-deploy.log`);
   }
   return { document, commit: gitResult(["rev-parse", "HEAD"]).trim(), pushed: true, deployed: true, verified: true, pushOutput: pushOutput.slice(-1000), deployOutput: deployOutput.slice(-3000) };
+}
+
+async function waitSessionAndContinue(sessionId) {
+  const entry = resolveCliEntry();
+  const server = await connectDesktopServer(entry);
+  console.log(`[orchestrator] 等待现有 Desktop session ${sessionId} 完全空闲，不创建重复 Phase session。`);
+  await waitForSessionSettled(server, sessionId);
+  console.log(`[orchestrator] 现有 session ${sessionId} 已空闲，重新核对文档并续跑。`);
+  return main();
 }
 
 async function watchCurrentAndResume(pid, stateFile) {
@@ -815,10 +848,13 @@ async function main() {
 
 const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
 if (invokedPath === fileURLToPath(import.meta.url)) {
+  const waitSessionIndex = process.argv.indexOf("--wait-session");
   const watchIndex = process.argv.indexOf("--watch-current");
-  const action = watchIndex >= 0
-    ? watchCurrentAndResume(Number(process.argv[watchIndex + 1]), path.resolve(process.argv[watchIndex + 2]))
-    : main();
+  const action = waitSessionIndex >= 0
+    ? waitSessionAndContinue(process.argv[waitSessionIndex + 1])
+    : watchIndex >= 0
+      ? watchCurrentAndResume(Number(process.argv[watchIndex + 1]), path.resolve(process.argv[watchIndex + 2]))
+      : main();
   action.catch((error) => {
     console.error(`[orchestrator] ${error.stack || error.message}`);
     process.exitCode = 1;
