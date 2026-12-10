@@ -5,7 +5,7 @@
 - 日期：2026-12-10
 - 项目仓库：https://github.com/Louhc/TydoraWeb
 - 审查基线：`main` / `origin/main` / HEAD = `a2099c34534b18aa2eda65a9735d291e2208d3f17df4da82abfac8cf7f172e27`
-- 当前状态：Phase 0、Phase 1、Phase 2、Phase 3、Phase 4 已完成；Phase 5 的构建、本地 Prod/Demo 与服务器 Nginx 语法验收已完成，生产发布待执行；Phase 6 本地综合回归已通过，最终生产验收待 Phase 5 发布
+- 当前状态：Phase 0、Phase 1、Phase 2、Phase 3、Phase 4、Phase 5、Phase 6 均已完成；代码已提交、推送并部署，Prod/Demo 公网验收通过
 - 关联文档：`docs/paper-notes-plan.md` 记录后台论文笔记功能，本计划只覆盖公开前台架构升级
 
 ## 项目目标
@@ -605,7 +605,7 @@ Phase 5 仅处理构建与资源部署验收：检查独立 Reader 闭包、Work
 
 ### Phase 5 完成记录（2026-12-10）
 
-**状态：构建与本地部署验收已完成；生产发布与公网访问验收尚未完成。** 本阶段没有擅自提交、推送或修改线上服务。服务器仍运行审查基线 `a2099c34`，因此不能把本地 Prod/Demo 探针或服务器 Nginx 语法检查写成生产 Reader 已上线。
+**状态：已完成。** 功能提交 `66bcb8c2` 已推送 `origin/main` 并部署到服务器；Prod/Demo 静态重建、Nginx 安装、公网 HTTPS Reader/Worker/PDF Range 与缓存验收全部通过。临时验收论文和 PDF 已清理。
 
 #### 1. 完成内容
 
@@ -619,6 +619,7 @@ Phase 5 仅处理构建与资源部署验收：检查独立 Reader 闭包、Work
 - `server/http-utils.mjs`：直连静态服务的 Reader Hash 资源缓存策略。
 - `deploy/nginx/homepage.conf`：Prod/Demo Reader 与论文 PDF 的 immutable 缓存及资产沙盒配置。
 - `probes/paper-public-phase5.mjs`：构建与部署资源契约探针。
+- `probes/server/paper-production-acceptance.mjs`：固定 slug、自清理的 Prod/Demo 临时论文与 PDF 公网验收夹具。
 - `docs/paper-reader-ssg-react-islands-plan.md`：状态与本记录。
 
 #### 3. 关键实现细节
@@ -634,16 +635,20 @@ Phase 5 仅处理构建与资源部署验收：检查独立 Reader 闭包、Work
 - Reader manifest 闭包与实际复制文件集合完全一致，所有复制产物与 `web/dist` 逐字节一致；重复同步得到相同资源版本。
 - 将候选 `homepage.conf` 上传到服务器 `/tmp`，通过临时主配置执行真实 `nginx/1.18.0` 的 `nginx -t`：语法与配置测试成功；随后删除临时文件，未安装配置或 reload Nginx。
 - `node probes/paper-public-phase2.mjs`：真实浏览器 Prod/Demo Reader、Worker、Range、下载、无 JS 和普通文章隔离回归全部通过。
+- 标准 bundle 部署执行 `deploy-remote.sh` 成功：服务器 HEAD 为 `66bcb8c2`，生产构建通过；Prod 重建 44 篇、Demo 重建 6 篇，`/`、`/edit/`、`/demo/`、`/demo/edit/` 均为 200，重定向与鉴权状态正常。
+- `apply-nginx-fix.sh` 最终全部通过，3081 仅监听 `127.0.0.1` 与 `::1`。首次 reload 后旧 master 仍保留通配 socket；确认有效配置只有回环 listen 后正常重启 Nginx，再复跑全部断言通过。
+- 公网 HTTPS 自动检查：Prod/Demo 论文 HTML 为 200/no-cache 且 CSP 正确；入口、CSS、Worker 均为 200、正确 MIME 和一年 immutable；PDF HEAD 为 200、`Accept-Ranges: bytes`，`bytes=0-1023` 返回真实 206、正确 Content-Range 与 1024 字节；普通首页无 Reader。
+- Kimi Code 内置真实浏览器打开公网 Prod：完整静态正文和 PDF 首页正常，PaperRef 点击更新 `#paperref=production-acceptance-anchor` 并跳到第 2 页，顺时针旋转后第 2 页横向显示正常。Demo 公网页面也成功渲染 PDF 与工具栏。
+- 临时夹具清理后，Prod/Demo 测试页面和 PDF 公网均为 404；递归检查两套静态 HTML 无测试 slug 引用，随后分别全量重建索引。
 
 #### 5. 尚未解决的问题
 
-- **生产环境尚未部署当前工作区。** `deploy/deploy.ps1` / `deploy.sh` 只打包本地 `main` Git bundle；当前 Phase 0–6 改动均未提交，直接运行会再次部署旧基线。遵循项目“不自行 commit/push”约定，本阶段没有绕过标准流程上传脏工作区。
-- 线上当前没有已发布论文页，生产部署后仍需建立临时验收论文，实测公网 Prod/Demo 页面、Worker MIME、immutable 缓存与 PDF 206，再清理临时内容。
-- 原生 Fullscreen API 的生产环境复核仍待发布后进行；当前自动化环境只实际走通过沉浸式降级路径。
+- 原生 Fullscreen API 在内置浏览器中触发站点权限提示，未要求用户额外授权，因此仍未把原生成功路径标为已验收；沉浸式降级路径已在 Phase 4 真实浏览器中通过，不阻塞本次 SSG/Reader 部署交付。
+- 公开旋转不持久化，刷新后恢复为 0；页码、缩放和分栏恢复不受影响。
 
 #### 6. 下一阶段计划
 
-用户明确授权提交后，按 Conventional Commits 提交并推送，运行标准 `deploy/deploy.ps1` 或 `deploy.sh`，再安装并校验 Nginx 配置、重建 Prod/Demo 静态页并执行公网验收。Phase 6 的本地综合回归已经完成，见下节；只有上述生产链路通过后才将两个阶段标为最终完成。
+Phase 5 与 Phase 6 均已完成并上线。后续若需单独验收原生 Fullscreen，可在用户明确允许站点全屏权限的浏览器中复测；其他已知本地与生产验收项均已关闭。
 
 ## 八、SEO、渐进增强与状态边界
 
@@ -706,7 +711,7 @@ npm run build
 
 ### Phase 6 完成记录（2026-12-10）
 
-**状态：本地自动化、真实浏览器综合回归与性能验收已完成；最终生产验收待 Phase 5 发布。** 为响应一次完成 Phase 5 及后续阶段的请求，本地 Phase 6 已实施并验证，但不以本地结果替代尚未执行的生产公网验收。
+**状态：已完成。** 本地自动化、真实浏览器综合回归、性能验收及生产公网复核均已通过；功能随 `66bcb8c2` 部署，临时生产夹具已清理。
 
 #### 1. 完成内容
 
@@ -746,16 +751,16 @@ npm run build
 - `npm test`：最终 114/114 通过，0 失败。首次全量运行暴露新增 270° 逆变换测试公式错误，修正后隔离测试与完整套件均通过；未修改无关实现或测试。
 - `npm run typecheck`：通过。
 - `npm run build`：通过；Reader 入口约 22.15 KiB，共享 React/PDF.js chunk 约 590.45 KiB，Worker 约 1.34 MiB，仅有既有大 chunk 警告。
+- 生产公网复核：Prod/Demo HTTPS 页面、React Reader、PDF Worker、PaperRef 第 2 页定位、公开旋转、MIME、一年 immutable 和真实 PDF 206 全部通过；测试内容清理与全站引用扫描通过。详见 Phase 5 测试记录。
 
 #### 5. 尚未解决的问题
 
-- 生产环境尚未发布当前代码，公网 Prod/Demo 页面、Nginx Range/Worker/缓存和原生 Fullscreen 仍待线上复核；具体阻塞原因见 Phase 5。
-- 原生 Fullscreen 成功路径已实现，但当前自动化浏览器环境实际仍只覆盖固定视口沉浸式降级。
+- 原生 Fullscreen 成功路径在内置浏览器中需要用户批准站点权限，本次未额外请求授权；已验收的沉浸式降级路径不受影响。
 - 公开旋转不写入本地阅读状态；刷新后恢复页码、缩放和分栏，但旋转重置为 0。这是当前明确行为，不影响 Anchor 坐标正确性。
 
 #### 6. 下一阶段计划
 
-完成 Phase 5 所述提交授权、标准部署和公网验收后，本阶段即可转为最终完成；本地没有已知未修复的功能或测试失败。
+全部计划阶段已完成并部署。后续仅按实际产品需求迭代；原生 Fullscreen 可在用户授权站点权限后单独补测。
 
 #### 7. 最终实施报告
 
@@ -800,7 +805,7 @@ npm run build
 
 **桌面/移动与普通博客：** 1440px/1200px 桌面双栏、窗口 resize、分栏拖动、独立滚动、主题、搜索、下载和旋转通过；390px 竖屏、844px 横屏、标签切换、滚动恢复和双指缩放通过；普通博客布局、TOC、主题、图片、数学、代码、复制、搜索和阅读进度通过。
 
-**已知限制：** 仅剩生产发布与线上验收，以及自动化环境无法实际进入原生 Fullscreen 的限制；不得将本报告中的本地结果理解为线上已经上线。
+**已知限制：** 功能已上线并完成 Prod/Demo 公网验收。唯一保留的验收限制是内置浏览器的原生 Fullscreen 需要用户批准站点权限；沉浸式降级已通过。公开旋转按设计不持久化。
 
 ## 十、架构复杂度约束
 
