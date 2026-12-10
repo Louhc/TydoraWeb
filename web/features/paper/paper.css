@@ -459,11 +459,24 @@
 }
 
 .pdf-error {
+  align-items: flex-start;
   color: var(--danger);
 }
 
+.pdf-error > svg {
+  flex: none;
+  margin-top: 4px;
+}
+
+.pdf-error > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .pdf-error button {
+  flex: none;
   border: 1px solid currentColor;
+  white-space: nowrap;
 }
 
 .pdf-empty {

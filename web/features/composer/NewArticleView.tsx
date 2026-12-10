@@ -7,12 +7,14 @@ import {
   Check,
   FilePlus2,
   FileText,
+  FileUp,
   Folder,
   FolderPlus,
   Loader2,
   Plus,
   RotateCcw,
   SlidersHorizontal,
+  X,
 } from "lucide-react";
 import { validateSlug } from "@shared/tydora-format";
 import { createInitialDocumentBody } from "@shared/paper-format";
@@ -27,7 +29,6 @@ interface NewArticleViewProps {
   initialTitle?: string;
   canCancel: boolean;
   templates: ReadonlyArray<ArticleTemplate>;
-  defaultTemplateId: string;
   onCreateTemplate: (input: { label: string; desc?: string; md: string }) => Promise<ArticleTemplate | null>;
   onOpenTemplateManager: () => void;
   onCancel: () => void;
@@ -36,6 +37,7 @@ interface NewArticleViewProps {
     title: string;
     initialMd: string;
     docType: "normal" | "paper";
+    pdfFile: File | null;
   }) => Promise<boolean>;
 }
 
@@ -86,7 +88,6 @@ export default function NewArticleView({
   initialTitle = "",
   canCancel,
   templates,
-  defaultTemplateId,
   onCreateTemplate,
   onOpenTemplateManager,
   onCancel,
@@ -100,12 +101,15 @@ export default function NewArticleView({
   const [slugPart, setSlugPart] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
   const [docType, setDocType] = useState<"normal" | "paper">("normal");
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [pdfError, setPdfError] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [inlineCreateOpen, setInlineCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const titleInputRef = useRef<HTMLInputElement>(null);
   const customDirInputRef = useRef<HTMLInputElement>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
 
   // 新建页始终以空白为默认；已选模板被删除时回到空白。
   useEffect(() => {
@@ -120,6 +124,8 @@ export default function NewArticleView({
     setSlugTouched(false);
     setSlugPart("");
     setDocType("normal");
+    setPdfFile(null);
+    setPdfError("");
     setTemplateId("");
     setSubmitting(false);
     titleInputRef.current?.focus();
@@ -231,6 +237,17 @@ export default function NewArticleView({
     });
   }, [selectedTemplate, title, finalSlug, dir]);
 
+  const selectPdf = (file: File | undefined) => {
+    if (!file) return;
+    if (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name)) {
+      setPdfFile(null);
+      setPdfError("请选择 PDF 文件");
+      return;
+    }
+    setPdfFile(file);
+    setPdfError("");
+  };
+
   const handleSubmit = async () => {
     if (inlineCreateOpen) return;
     if (customDirOpen) {
@@ -259,6 +276,7 @@ export default function NewArticleView({
         title: resolvedTitle,
         initialMd,
         docType,
+        pdfFile: docType === "paper" ? pdfFile : null,
       });
     } finally {
       // 创建成功时保持 submitting 直到父组件卸载新建视图，避免列表刷新瞬间误报“同名路径已存在”红字
@@ -545,7 +563,13 @@ export default function NewArticleView({
                       name="document-type"
                       value={item.id}
                       checked={active}
-                      onChange={() => setDocType(item.id)}
+                      onChange={() => {
+                        setDocType(item.id);
+                        if (item.id === "normal") {
+                          setPdfFile(null);
+                          setPdfError("");
+                        }
+                      }}
                       disabled={submitting}
                       className="sr-only"
                     />
@@ -559,8 +583,59 @@ export default function NewArticleView({
               })}
             </div>
             {docType === "paper" && (
-              <div className="rounded-lg border border-t-border/40 px-3 py-2 text-[11px] text-[var(--text-tertiary)]">
-                可以先创建空白论文笔记，PDF 可在创建后的工作区中上传或替换。
+              <div className="rounded-lg border border-t-border/40 px-3 py-2.5 space-y-2">
+                <input
+                  ref={pdfInputRef}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  data-pdf-input="1"
+                  className="hidden"
+                  disabled={submitting}
+                  onChange={(event) => {
+                    selectPdf(event.target.files?.[0]);
+                    event.target.value = "";
+                  }}
+                />
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => pdfInputRef.current?.click()}
+                    disabled={submitting}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/50 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-t-accent/50 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <FileUp className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    {pdfFile ? "更换 PDF" : "选择 PDF"}
+                  </button>
+                  <span className="text-[11px] text-[var(--text-tertiary)]">
+                    可选，创建论文笔记时自动上传；也可以稍后在阅读器中上传。
+                  </span>
+                </div>
+                {pdfFile && (
+                  <div data-pdf-selected="1" className="flex items-center gap-2 min-w-0 text-[11px]">
+                    <FileText className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
+                    <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]" title={pdfFile.name}>{pdfFile.name}</span>
+                    <span className="shrink-0 text-[var(--text-tertiary)]">
+                      {pdfFile.size >= 1024 * 1024 ? `${(pdfFile.size / 1024 / 1024).toFixed(2)} MB` : `${Math.max(1, Math.ceil(pdfFile.size / 1024))} KB`}
+                    </span>
+                    <button
+                      type="button"
+                      data-pdf-remove="1"
+                      aria-label="移除所选 PDF"
+                      title="移除所选 PDF"
+                      onClick={() => setPdfFile(null)}
+                      disabled={submitting}
+                      className="p-1 rounded text-[var(--text-tertiary)] hover:text-[var(--danger)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-50"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+                {pdfError && (
+                  <div data-pdf-error="1" className="flex items-center gap-1.5 text-[11px] text-[var(--danger)]">
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    {pdfError}
+                  </div>
+                )}
               </div>
             )}
           </fieldset>
@@ -605,7 +680,6 @@ export default function NewArticleView({
               )}
               {templates.map((t) => {
                 const active = selectedTemplate?.id === t.id;
-                const isDef = t.id === defaultTemplateId;
                 return (
                   <button
                     key={t.id}
@@ -627,9 +701,7 @@ export default function NewArticleView({
                         自定义
                       </span>
                     )}
-                    {isDef && t.id !== "blank" && (
-                      <span className="text-[9.5px] text-[var(--text-tertiary)]">默认</span>
-                    )}
+
                     {t.desc && (
                       <span className="text-[10px] text-[var(--text-tertiary)] hidden sm:inline">
                         {t.desc}

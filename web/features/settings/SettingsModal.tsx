@@ -53,17 +53,13 @@ interface SettingsModalProps {
   activeMd: string;
   hasActiveNote: boolean;
   showLogout: boolean;
-  builtinTemplates: ReadonlyArray<ArticleTemplate>;
   customTemplates: ReadonlyArray<ArticleTemplate>;
-  allTemplates: ReadonlyArray<ArticleTemplate>;
-  defaultTemplateId: string;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onResetSettings: () => void;
   onThemeChange: (next: ThemeId) => void;
   onCreateTemplate: (input: { label: string; desc?: string; md: string }) => Promise<ArticleTemplate | null>;
   onUpdateTemplate: (id: string, patch: { label: string; desc?: string; md: string }) => Promise<boolean>;
   onDeleteTemplate: (id: string) => Promise<boolean>;
-  onSetDefaultTemplate: (id: string) => Promise<void>;
   onLogout: () => void;
   onClose: () => void;
 }
@@ -92,7 +88,7 @@ const NAV_ITEMS: ReadonlyArray<NavDef> = [
     id: "templates",
     label: "文章模板",
     icon: LayoutTemplate,
-    keywords: ["模板", "template", "新建", "自定义模板", "默认模板", "大纲", "变量", "占位符"],
+    keywords: ["模板", "template", "新建", "自定义模板", "变量", "占位符"],
   },
   {
     id: "theme",
@@ -390,17 +386,13 @@ export default function SettingsModal({
   activeMd,
   hasActiveNote,
   showLogout,
-  builtinTemplates,
   customTemplates,
-  allTemplates,
-  defaultTemplateId,
   onUpdateSettings,
   onResetSettings,
   onThemeChange,
   onCreateTemplate,
   onUpdateTemplate,
   onDeleteTemplate,
-  onSetDefaultTemplate,
   onLogout,
   onClose,
 }: SettingsModalProps) {
@@ -853,29 +845,6 @@ export default function SettingsModal({
 
             {activeTab === "templates" && (
               <>
-                <SettingsCard title="默认新建模板">
-                  <SettingsRow
-                    title="默认选中的初始模板"
-                    desc="点击「新建文章」时默认预选该模板，随时可在新建页切换"
-                    control={
-                      <select
-                        aria-label="默认新建模板"
-                        data-default-template-select="1"
-                        value={defaultTemplateId}
-                        onChange={(e) => void onSetDefaultTemplate(e.target.value)}
-                        className="h-8 px-2.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] cursor-pointer max-w-[200px]"
-                      >
-                        {allTemplates.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.label}
-                            {t.builtin ? "（内置）" : ""}
-                          </option>
-                        ))}
-                      </select>
-                    }
-                  />
-                </SettingsCard>
-
                 <section className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
                     <h3 className="text-[11px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wider">
@@ -947,7 +916,6 @@ export default function SettingsModal({
                   ) : (
                     <div className="rounded-xl bg-t-bg/60 border border-t-border/45 divide-y divide-t-border/35 overflow-hidden">
                       {customTemplates.map((tpl) => {
-                        const isDef = defaultTemplateId === tpl.id;
                         return (
                           <div
                             key={tpl.id}
@@ -959,11 +927,7 @@ export default function SettingsModal({
                                 <span className="text-[13px] font-medium text-[var(--text-primary)] truncate">
                                   {tpl.label}
                                 </span>
-                                {isDef && (
-                                  <span className="px-1.5 py-0.5 rounded bg-t-accent/15 text-[var(--accent)] text-[10px] font-medium shrink-0">
-                                    默认
-                                  </span>
-                                )}
+
                               </div>
                               {tpl.desc && (
                                 <div className="text-[11px] text-[var(--text-tertiary)] truncate">
@@ -976,16 +940,7 @@ export default function SettingsModal({
                             </div>
 
                             <div className="flex items-center gap-1 shrink-0 pt-0.5">
-                              {!isDef && (
-                                <button
-                                  type="button"
-                                  title="设为默认新建模板"
-                                  onClick={() => void onSetDefaultTemplate(tpl.id)}
-                                  className="px-2 py-1 rounded-md text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                                >
-                                  设为默认
-                                </button>
-                              )}
+
                               <button
                                 type="button"
                                 title="编辑模板"
@@ -1019,32 +974,6 @@ export default function SettingsModal({
                     </div>
                   )}
                 </section>
-
-                <SettingsCard title="内置模板（可基于此派生自定义模板）">
-                  {builtinTemplates.map((tpl) => (
-                    <SettingsRow
-                      key={tpl.id}
-                      title={tpl.label}
-                      desc={tpl.desc}
-                      control={
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setTplDraft({
-                              mode: "create",
-                              label: `${tpl.label}（自定义）`,
-                              desc: tpl.desc,
-                              md: tpl.md,
-                            })
-                          }
-                          className="px-2.5 py-1 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-t-accent/60 transition-colors cursor-pointer"
-                        >
-                          基于此新建
-                        </button>
-                      }
-                    />
-                  ))}
-                </SettingsCard>
               </>
             )}
 

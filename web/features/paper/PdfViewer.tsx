@@ -211,6 +211,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
     renderWaitersRef.current.forEach((waiters) => waiters.forEach((resolve) => resolve()));
     renderWaitersRef.current.clear();
     setLoadProgress({ loaded: 0, total: 0 });
+    GlobalWorkerOptions.workerSrc = reloadNonce === 0 ? PdfWorkerUrl : `${PdfWorkerUrl}?retry=${reloadNonce}`;
     try {
       task = getDocument({
         url: resolveAssetUrl(meta.pdfUrl),

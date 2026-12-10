@@ -143,7 +143,6 @@ test("creation view defaults to a normal blank document and lists only actual cu
         { id: "custom-japanese", label: "我的日语模板", desc: "自定义", md: "## 单词" },
         { id: "custom-railgun", label: "我的 Railgun 模板", desc: "", md: "## 设计" },
       ],
-      defaultTemplateId: "custom-japanese",
       onCreateTemplate: async () => null,
       onOpenTemplateManager: () => {},
       onCancel: () => {},
@@ -152,6 +151,7 @@ test("creation view defaults to a normal blank document and lists only actual cu
     assert.equal((html.match(/name="document-type"/g) || []).length, 2);
     assert.match(html, /data-doc-type="normal"[^>]*data-active="1"/);
     assert.match(html, /data-doc-type="paper"[^>]*data-active="0"/);
+    assert.doesNotMatch(html, /data-pdf-input/);
     assert.match(html, /我的日语模板/);
     assert.match(html, /我的 Railgun 模板/);
     assert.doesNotMatch(html, /data-template-option="blank"/);
@@ -165,3 +165,40 @@ test("creation view defaults to a normal blank document and lists only actual cu
   }
 });
 
+
+test("settings templates tab contains only custom template management", async () => {
+  const { tmp, mod } = await bundle("web/features/settings/SettingsModal.tsx");
+  try {
+    const SettingsModal = mod.default;
+    const html = renderToStaticMarkup(React.createElement(SettingsModal, {
+      open: true,
+      initialTab: "templates",
+      settings: {},
+      theme: "dark-yellow",
+      resolvedCodeTheme: "dark",
+      activeSlug: "note",
+      activeTitle: "笔记",
+      activeMd: "# 正文",
+      hasActiveNote: true,
+      showLogout: false,
+      customTemplates: [{ id: "custom", label: "研究模板", desc: "自定义", md: "## 研究" }],
+      onUpdateSettings: () => {},
+      onResetSettings: () => {},
+      onThemeChange: () => {},
+      onCreateTemplate: async () => null,
+      onUpdateTemplate: async () => true,
+      onDeleteTemplate: async () => true,
+      onLogout: () => {},
+      onClose: () => {},
+    }));
+    assert.match(html, /自定义模板（1）/);
+    assert.match(html, /研究模板/);
+    assert.match(html, /当前文章存为模板/);
+    assert.match(html, /新建模板/);
+    assert.match(html, /编辑模板/);
+    assert.match(html, /删除模板/);
+    assert.doesNotMatch(html, /默认新建模板|设为默认|内置模板|data-default-template-select/);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});

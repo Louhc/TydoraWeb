@@ -53,6 +53,9 @@ export default defineConfig({
       output: {
         assetFileNames: (assetInfo) => {
           const name = assetInfo.names?.[0] ?? assetInfo.name ?? "";
+          if (/^pdf\.worker\.min\.mjs$/i.test(name)) {
+            return "assets/pdf.worker.min-[hash].js";
+          }
           if (/\.woff2?$/i.test(name)) {
             return "assets/fonts/[name]-[hash][extname]";
           }

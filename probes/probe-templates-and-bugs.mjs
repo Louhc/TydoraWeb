@@ -1,10 +1,10 @@
 /**
  * 自清理 CDP 探针：全面验证
  * 1) 自定义新建文章模板（含 {{date}} 当天日期占位符）：
- *    - 设置 → 「文章模板」创建含 {{title}} 与 {{date}} 的自定义模板（点击占位符芯片插入），设为默认并编辑；
- *    - 刷新页面验证服务端 GET /api/templates 跨会话持久化；
- *    - 打开新建文章视图验证默认自动选中该模板、实时预览替换为今天 YYYY-MM-DD、创建后正文带入标题与当天日期；
- *    - 验证新建页内联「+ 新建模板」、设置页「当前文章存为模板」、删除默认模板自动回退 blank。
+ *    - 设置 → 「文章模板」只显示自定义模板，创建含 {{title}} 与 {{date}} 的模板（点击占位符芯片插入）；
+ *    - 刷新页面验证 Demo localOnly 模板的 localStorage 跨会话持久化；
+ *    - 打开新建文章视图验证默认空白，手动选择模板后实时预览替换为今天 YYYY-MM-DD、创建后正文带入标题与当天日期；
+ *    - 验证新建页内联「+ 新建模板」、设置页「当前文章存为模板」与删除自定义模板。
  * 2) Bug 1 & Bug 2：博客端 ==简写== 包 Ruby / 单等号 + 编辑器加载解析 ==纯文本== & =={{Ruby|...}}== + 逐字节往返序列化。
  * 3) Bug 3：坏参数 {{Ruby|a|b|c}} 三端一致判据（博客 SSG 错误块不静默改字、编辑器 WYSIWYM 错误块、源码模式错误高亮）。
  * 4) Bug 4：meta description 不泄漏 setext 下划线（=== / ---）。
@@ -144,12 +144,12 @@ try {
 
   // 预置目标文章与综合审计文章并发布
   assert.equal(
-    (await apiJson("PUT", "/api/notes/wiki-target", { title: "wiki目标", md: "# wiki目标\n\n目标正文。\n" }, buildId)).status,
-    200,
+    (await apiJson("POST", "/api/notes", { slug: "wiki-target", title: "wiki目标", md: "# wiki目标\n\n目标正文。\n" }, buildId)).status,
+    201,
   );
   assert.equal(
-    (await apiJson("PUT", "/api/notes/audit-all", { title: "综合审计", md: AUDIT_MD }, buildId)).status,
-    200,
+    (await apiJson("POST", "/api/notes", { slug: "audit-all", title: "综合审计", md: AUDIT_MD }, buildId)).status,
+    201,
   );
   assert.equal((await apiJson("POST", "/api/publish", { slug: "wiki-target" }, buildId)).status, 200);
   assert.equal((await apiJson("POST", "/api/publish", { slug: "audit-all" }, buildId)).status, 200);
@@ -398,24 +398,25 @@ try {
   await evalJs(`document.querySelector('[data-tpl-submit="1"]').click()`);
   await sleep(250);
 
-  // 设为默认模板
-  await evalJs(`(() => {
-    const item = document.querySelector('[data-custom-template-row]');
-    const btn = [...item.querySelectorAll('button')].find((b) => b.textContent.includes('设为默认'));
-    if (!btn) throw new Error('Set default button not found');
-    btn.click();
-  })()`);
-  await sleep(250);
+  const settingsSections = await evalJs(`({
+    defaultSelect: !!document.querySelector('[data-default-template-select="1"]'),
+    setDefault: [...document.querySelectorAll('button')].some((b) => b.textContent.includes('设为默认')),
+    builtin: document.body.innerText.includes('内置模板'),
+    customRow: !!document.querySelector('[data-custom-template-row]'),
+  })`);
+  assert.deepEqual(settingsSections, { defaultSelect: false, setDefault: false, builtin: false, customRow: true });
 
-  // 验证服务端持久化 GET /api/templates
+  // Demo localOnly 模式验证 localStorage 持久化，服务端共享模板保持为空
+  const cachedTemplates = await evalJs(`JSON.parse(localStorage.getItem('tydora-web-templates') || '{}')`);
+  assert.equal(cachedTemplates.templates.length, 1);
+  assert.equal(cachedTemplates.templates[0].label, "每日研究日志");
+  assert.ok(cachedTemplates.templates[0].md.includes("{{date}}"), `Template md should keep {{date}} placeholder: ${cachedTemplates.templates[0].md}`);
+  assert.equal(cachedTemplates.defaultTemplateId, "blank");
   const tplRes = await apiJson("GET", "/api/templates", undefined, buildId);
   assert.equal(tplRes.status, 200);
-  assert.equal(tplRes.data.templates.length, 1);
-  assert.equal(tplRes.data.templates[0].label, "每日研究日志");
-  assert.ok(tplRes.data.templates[0].md.includes("{{date}}"), `Template md should keep {{date}} placeholder: ${tplRes.data.templates[0].md}`);
-  assert.equal(tplRes.data.defaultTemplateId, tplRes.data.templates[0].id);
+  assert.equal(tplRes.data.templates.length, 0);
 
-  // 刷新页面后验证模板与默认选中持久化
+  // 刷新页面后验证模板持久化
   await cdp("Page.navigate", { url: `${BASE_URL}/edit/?file=audit-all` });
   for (let i = 0; i < 40; i++) {
     const ready = await evalJs(`!!document.querySelector('[data-sidebar-settings="1"]')`);
@@ -432,7 +433,14 @@ try {
   })()`);
   await sleep(250);
 
-  // 输入标题并检查默认模板自动选中 + 实时预览包含今天日期
+  const initialCompose = await evalJs(`({
+    active: !!document.querySelector('[data-template-option][data-active="1"]'),
+    blank: !!document.querySelector('[data-blank-document-hint="1"]'),
+  })`);
+  assert.deepEqual(initialCompose, { active: false, blank: true }, "新建文章必须默认不选模板并从空白开始");
+
+  // 手动选择模板，输入标题并检查实时预览包含今天日期
+  await evalJs(`document.querySelector('[data-template-option]').click()`);
   await setControlValue('input[placeholder="输入文章标题..."]', "周日实验记录");
   await sleep(120);
   const composeCheck = await evalJs(`(() => {
@@ -443,7 +451,7 @@ try {
       preview,
     };
   })()`);
-  assert.ok(composeCheck.activeLabel.includes("每日研究日志"), `Default custom template not auto-selected: ${JSON.stringify(composeCheck)}`);
+  assert.ok(composeCheck.activeLabel.includes("每日研究日志"), `Manually selected custom template not active: ${JSON.stringify(composeCheck)}`);
   assert.ok(composeCheck.preview.includes("周日实验记录") && composeCheck.preview.includes(TODAY), `Live preview missing title or today's date (${TODAY}): ${composeCheck.preview}`);
 
   // 提交创建文章并校验服务器落盘内容包含当天日期
@@ -458,9 +466,9 @@ try {
   assert.equal(createdNote.status, 200);
   assert.ok(createdNote.data.md.includes(`> 日期：${TODAY}`), `Created note should contain today's date (${TODAY}), got:\n${createdNote.data.md}`);
   assert.ok(createdNote.data.md.includes("# 周日实验记录"), `Created note should contain interpolated title`);
-  console.log(`[PASS] 5. Custom template + {{date}} (${TODAY}) persisted on server, live-previewed, and interpolated into new note`);
+  console.log(`[PASS] 5. Custom template + {{date}} (${TODAY}) persisted locally, live-previewed, and interpolated into new note`);
 
-  // 测试内联新建模板 + 设置页「当前文章存为模板」+ 删除自定义模板回退 blank
+  // 测试内联新建模板 + 设置页「当前文章存为模板」+ 删除自定义模板
   await evalJs(`(() => {
     const btn = [...document.querySelectorAll('aside button')].find((b) => (b.title || '').includes('新建文章') || b.textContent.includes('新建'));
     btn.click();
@@ -496,13 +504,13 @@ try {
   })()`);
   assert.deepEqual(whiteBorders, [], `Found leaked white borders: ${JSON.stringify(whiteBorders)}`);
 
-  // 删除所有自定义模板 → 默认回退 blank
+  // 删除自定义模板后仍保持空白默认
   await evalJs(`document.querySelector('[aria-label="删除模板 每日研究日志"]').click()`);
   await sleep(200);
   const tplAfterDel = await apiJson("GET", "/api/templates", undefined, buildId);
-  assert.equal(tplAfterDel.data.defaultTemplateId, "blank", "Deleting default template should reset defaultTemplateId to blank");
+  assert.equal(tplAfterDel.data.defaultTemplateId, "blank");
   assert.equal(pageErrors.length, 0, `Unexpected runtime errors: ${JSON.stringify(pageErrors)}`);
-  console.log("[PASS] 6. Inline template creation, delete fallback to blank, 0 white borders, 0 runtime errors! ALL CHECKS PASSED.");
+  console.log("[PASS] 6. Inline template creation, custom template deletion, 0 white borders, 0 runtime errors! ALL CHECKS PASSED.");
 } finally {
   try {
     ws?.close();

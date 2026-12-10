@@ -58,6 +58,7 @@ class CDP {
     this.pending = new Map();
     this.errors = [];
     this.pdfResponses = [];
+    this.workerRequests = [];
     this.ready = new Promise((resolve, reject) => {
       this.ws.addEventListener("open", resolve);
       this.ws.addEventListener("error", reject);
@@ -71,6 +72,8 @@ class CDP {
         else resolve(message.result);
       } else if (message.method === "Runtime.exceptionThrown") {
         this.errors.push(message.params?.exceptionDetails?.exception?.description || message.params?.exceptionDetails?.text || "unknown exception");
+      } else if (message.method === "Network.requestWillBeSent" && message.params?.request?.url?.includes("pdf.worker")) {
+        this.workerRequests.push(message.params.request.url);
       } else if (message.method === "Network.responseReceived" && message.params?.response?.url?.includes("/assets/papers/")) {
         this.pdfResponses.push({ url: message.params.response.url, status: message.params.response.status });
       }
@@ -303,6 +306,7 @@ try {
   const replacementHash = crypto.createHash("sha256").update(replacementPdf).digest("hex");
   const replacementPath = path.join(tmp, "replacement.pdf");
   fs.writeFileSync(replacementPath, replacementPdf);
+  await cdp.waitFor(`!!document.querySelector('.pdf-viewer input[type=file]')`, "PDF 替换控件");
   const dom = await cdp.send("DOM.getDocument", { depth: 1 });
   const fileInput = await cdp.send("DOM.querySelector", { nodeId: dom.root.nodeId, selector: ".pdf-viewer input[type=file]" });
   assert(fileInput.nodeId, "未找到 PDF 上传控件");
@@ -325,12 +329,44 @@ try {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await cdp.send("Page.navigate", { url: `${base}/edit/?file=paper-bad` });
   await cdp.waitFor(`document.querySelector('.pdf-error button')?.textContent === '重试加载'`, "PDF 加载错误状态");
+  const retryStyle = await cdp.eval(`(() => { const button = document.querySelector('.pdf-error button'); return { whiteSpace: getComputedStyle(button).whiteSpace, height: button.getBoundingClientRect().height }; })()`);
+  assert.equal(retryStyle.whiteSpace, "nowrap");
+  assert(retryStyle.height <= 30, `重试按钮不应换成两行：${JSON.stringify(retryStyle)}`);
   const failedBefore = cdp.pdfResponses.filter((response) => response.url.includes("missing.pdf") && response.status === 404).length;
+  const workersBefore = cdp.workerRequests.length;
   await cdp.eval(`document.querySelector('.pdf-error button').click()`);
   await sleep(600);
   const failedAfter = cdp.pdfResponses.filter((response) => response.url.includes("missing.pdf") && response.status === 404).length;
   assert(failedAfter > failedBefore, "重试加载应发起新的真实 PDF 请求");
-  console.log("[PASS] PDF 加载失败提示与真实重试请求");
+  assert(cdp.workerRequests.length > workersBefore, "重试加载应发起新的真实 PDF worker 请求");
+  assert(cdp.workerRequests.at(-1).includes("retry="), "重试 worker URL 应绕过模块失败缓存");
+  console.log("[PASS] PDF 加载失败提示、真实 PDF/worker 重试请求与按钮单行布局");
+
+  await cdp.send("Page.navigate", { url: `${base}/edit/` });
+  await cdp.waitFor(`!!document.querySelector('button[title="新建文章"]')`, "新建文章入口");
+  await cdp.eval(`document.querySelector('button[title="新建文章"]').click()`);
+  await cdp.waitFor(`!!document.querySelector('input[placeholder="输入文章标题..."]')`, "新建文章页面");
+  await cdp.setInput('input[placeholder="输入文章标题..."]', "created-with-pdf");
+  await cdp.eval(`document.querySelector('label[data-doc-type="paper"]').click()`);
+  await cdp.waitFor(`!!document.querySelector('[data-pdf-input]')`, "新建页 PDF 上传控件");
+  const createDom = await cdp.send("DOM.getDocument", { depth: 1 });
+  const createFileInput = await cdp.send("DOM.querySelector", { nodeId: createDom.root.nodeId, selector: "[data-pdf-input]" });
+  assert(createFileInput.nodeId, "新建页未找到 PDF 上传控件");
+  await cdp.send("DOM.setFileInputFiles", { nodeId: createFileInput.nodeId, files: [replacementPath] });
+  await cdp.waitFor(`document.querySelector('[data-pdf-selected]')?.textContent?.includes('replacement.pdf')`, "新建页 PDF 选择状态");
+  await cdp.eval(`Array.from(document.querySelectorAll('button')).find((button) => button.textContent.includes('创建并开始写作')).click()`);
+  await cdp.waitFor(`document.querySelector('.paper-meta-heading')?.textContent?.includes('${replacementHash.slice(0, 8)}') && document.querySelector('.pdf-page[data-page-index="0"] .textLayer span')`, "创建后直接加载已上传 PDF", 20000);
+  let createdMeta;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const created = shared.parseTydoraDocument(fs.readFileSync(path.join(rootDir, "vault", "created-with-pdf.tydora"), "utf8"));
+    createdMeta = shared.parsePaperMeta(created.body);
+    if (createdMeta?.pdfHash === replacementHash) break;
+    await sleep(200);
+  }
+  assert.equal(createdMeta?.pdfHash, replacementHash, "新建页上传后应保存 PDF 哈希");
+  assert(createdMeta?.pdfUrl, "新建页上传后应保存 PDF URL");
+  assert(fs.existsSync(path.join(staticDir, createdMeta.pdfUrl.replace(/^\/+/, ""))), "新建页上传的 PDF 应落入 Assets");
+  console.log("[PASS] 新建页选择 PDF、创建后自动上传、元数据持久化与阅读器直接渲染");
 
   assert(cdp.pdfResponses.some((response) => response.status === 200 || response.status === 206), "浏览器未发出真实 PDF 请求");
   assert.deepEqual(cdp.errors, [], `浏览器运行异常：${cdp.errors.join("\n")}`);

@@ -27,7 +27,7 @@ import { useSidebarLayout } from "./state/useSidebarLayout";
 import { useTemplates } from "./state/useTemplates";
 import { useTheme, type ThemeId } from "./state/useTheme";
 import { useFindReplace } from "./state/useFindReplace";
-import { BLOG_FRONTEND_URL, IS_DEMO } from "./api/notesApi";
+import { BLOG_FRONTEND_URL, IS_DEMO, notesApi } from "./api/notesApi";
 import type { CodeTheme } from "@/themes/codeThemes";
 import {
   runInsertLink,
@@ -41,7 +41,7 @@ import type { TocHeading } from "./utils/markdownMeta";
 import { toggleMarkdownTag } from "./utils/markdownTagToggle";
 import { WikiLinkAutocomplete } from "@/wikilink/WikiLinkAutocomplete";
 import { TagAutocomplete } from "@/tags/TagAutocomplete";
-import { parsePaperMeta } from "@shared/paper-format";
+import { parsePaperMeta, updatePaperMeta } from "@shared/paper-format";
 
 export default function Dashboard() {
   const { theme, setTheme } = useTheme();
@@ -796,7 +796,7 @@ function Workspace({
     [layout.setRightOpen],
   );
 
-  const handleCreateSubmit = useCallback(async (payload: { slug: string; title: string; initialMd: string; docType: "normal" | "paper" }) => {
+  const handleCreateSubmit = useCallback(async (payload: { slug: string; title: string; initialMd: string; docType: "normal" | "paper"; pdfFile: File | null }) => {
     const ok = await store.createNote(payload.slug, {
       title: payload.title,
       initialMd: payload.initialMd,
@@ -805,8 +805,24 @@ function Workspace({
       focusAfterCreateRef.current = true;
       setComposeDir(null);
     }
+    if (ok && payload.docType === "paper" && payload.pdfFile) {
+      try {
+        const uploaded = await notesApi.uploadPaperPdf(payload.slug, payload.pdfFile);
+        store.editMd(updatePaperMeta(payload.initialMd, {
+          pdfUrl: uploaded.url,
+          pdfHash: uploaded.pdfHash,
+          pageCount: null,
+          readingProgress: { pageIndex: 0, offsetRatio: 0 },
+        }));
+        const saved = await store.flushSave(payload.slug);
+        if (saved) toast("PDF 已上传并关联到论文笔记", "success");
+        else toast("PDF 已上传，但论文信息尚未保存，请稍后重试", "danger");
+      } catch (error) {
+        toast(`论文笔记已创建，但 PDF 上传失败：${(error as Error).message}`, "danger");
+      }
+    }
     return ok;
-  }, [store.createNote]);
+  }, [store.createNote, store.editMd, store.flushSave, toast]);
 
   const handleLogout = useCallback(async () => {
     await store.flushSave();
@@ -1112,7 +1128,6 @@ function Workspace({
             initialTitle={composeTitle}
             canCancel={!!store.activeSlug}
             templates={templates.customTemplates}
-            defaultTemplateId={templates.defaultTemplateId}
             onCreateTemplate={templates.createTemplate}
             onOpenTemplateManager={() => openSettings("templates")}
             onCancel={() => {
@@ -1284,14 +1299,10 @@ function Workspace({
         activeMd={store.md}
         hasActiveNote={!creating && !!store.activeSlug}
         showLogout={authRequired}
-        builtinTemplates={templates.builtinTemplates}
         customTemplates={templates.customTemplates}
-        allTemplates={templates.allTemplates}
-        defaultTemplateId={templates.defaultTemplateId}
         onCreateTemplate={templates.createTemplate}
         onUpdateTemplate={templates.updateTemplate}
         onDeleteTemplate={templates.deleteTemplate}
-        onSetDefaultTemplate={templates.setDefaultTemplateId}
         onUpdateSettings={onUpdateSettings}
         onResetSettings={() => {
           onResetSettings();
