@@ -73,6 +73,7 @@ export class ApiError extends Error {
 export interface NoteSummary {
   slug: string;
   title: string;
+  displayTitle?: string;
   updated: number;
   published: boolean;
   pinned?: boolean;
@@ -86,6 +87,7 @@ export interface NoteSummary {
 export interface NoteDetail {
   slug: string;
   title: string;
+  displayTitle?: string;
   md: string;
   created?: number;
   updated?: number;
@@ -180,6 +182,8 @@ export interface GlobalSearchMatch {
 export interface GlobalSearchResultItem {
   slug: string;
   title: string;
+  displayTitle?: string;
+  metadataTitle?: string;
   published: boolean;
   matches: GlobalSearchMatch[];
 }
@@ -271,6 +275,18 @@ export function isReadOnlyNote(note: NoteSummary | undefined): boolean {
   if (!note) return false;
   if (typeof note.canEdit === "boolean") return !note.canEdit;
   return !!note.protected;
+}
+
+export function getNoteDisplayTitle(note: {
+  slug: string;
+  title?: string | null;
+  displayTitle?: string | null;
+}): string {
+  const displayTitle = note.displayTitle?.trim();
+  if (displayTitle) return displayTitle;
+  const metadataTitle = note.title?.trim();
+  if (metadataTitle) return metadataTitle;
+  return note.slug.split("/").pop()?.trim() || "未命名文章";
 }
 
 function buildAuthHeaders(

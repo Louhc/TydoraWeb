@@ -27,7 +27,7 @@ import { useSidebarLayout } from "./state/useSidebarLayout";
 import { useTemplates } from "./state/useTemplates";
 import { useTheme, type ThemeId } from "./state/useTheme";
 import { useFindReplace } from "./state/useFindReplace";
-import { BLOG_FRONTEND_URL, IS_DEMO, notesApi } from "./api/notesApi";
+import { BLOG_FRONTEND_URL, IS_DEMO, getNoteDisplayTitle, notesApi } from "./api/notesApi";
 import type { CodeTheme } from "@/themes/codeThemes";
 import {
   runInsertLink,
@@ -840,7 +840,7 @@ function Workspace({
     try {
       const res = await publishNoteDocument({ slug: store.activeSlug, flushSave: store.flushSave });
       store.markPublished(store.activeSlug);
-      toast(`《${store.title || store.activeSlug}》已发布`, "success");
+      toast(`《${store.displayTitle}》已发布`, "success");
       const targetUrl = res.url || BLOG_FRONTEND_URL;
       window.location.assign(targetUrl);
     } catch (e) {
@@ -906,7 +906,7 @@ function Workspace({
 
       if (topDirs.length === 0 && cleanSlugs.length === 1) {
         const target = notesRef.current.find((n) => n.slug === cleanSlugs[0]);
-        const label = target?.title || cleanSlugs[0];
+        const label = target ? getNoteDisplayTitle(target) : cleanSlugs[0];
         setDeleteTarget({
           slugs: cleanSlugs,
           dirs: [],
@@ -1041,7 +1041,7 @@ function Workspace({
 
         <HeaderBar
           leftOpen={layout.leftOpen} rightOpen={layout.rightOpen} mode={mode}
-          activeSlug={store.activeSlug} title={store.title}
+          activeSlug={store.activeSlug} title={store.title} displayTitle={store.displayTitle}
           saveStatus={store.saveStatus} lastSaved={store.lastSaved} readOnly={store.readOnly}
           hasActiveNote={!creating && !!store.activeSlug}
           published={Boolean(store.currentNote?.published)}
@@ -1190,7 +1190,7 @@ function Workspace({
               open={xhsOpen}
               onClose={() => setXhsOpen(false)}
               content={store.md}
-              title={store.title}
+              title={store.displayTitle}
               editorTheme={theme}
               getContentElement={() => editorRef.current?.cloneDomForExport() ?? null}
             />
@@ -1254,7 +1254,7 @@ function Workspace({
         notes={store.notes}
         activeSlug={store.activeSlug}
         currentNote={store.currentNote}
-        title={store.title}
+        title={store.displayTitle}
         md={store.md}
         hasActiveNote={!creating && !!store.activeSlug}
         readOnly={store.readOnly}
@@ -1301,7 +1301,7 @@ function Workspace({
         theme={theme}
         resolvedCodeTheme={resolvedCodeTheme}
         activeSlug={store.activeSlug}
-        activeTitle={store.title}
+        activeTitle={store.displayTitle}
         activeMd={store.md}
         hasActiveNote={!creating && !!store.activeSlug}
         showLogout={authRequired}
@@ -1320,7 +1320,7 @@ function Workspace({
       />
       <DeleteModal
         open={deleteTarget !== null}
-        title={store.title || store.activeSlug}
+        title={store.displayTitle}
         heading={deleteTarget?.heading}
         description={deleteTarget?.description}
         onCancel={() => setDeleteTarget(null)}

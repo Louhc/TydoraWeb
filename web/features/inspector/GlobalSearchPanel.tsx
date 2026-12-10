@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FileText, Hash, Loader2, Search, X } from "lucide-react";
 import { parseTagSearchQuery } from "@shared/vault-search";
-import { notesApi, type GlobalSearchResultItem } from "../../api/notesApi";
+import { getNoteDisplayTitle, notesApi, type GlobalSearchResultItem } from "../../api/notesApi";
 import { highlightSearchNodes } from "../../utils/searchHighlightNodes";
 
 interface GlobalSearchPanelProps {
@@ -207,7 +207,7 @@ export default function GlobalSearchPanel({
                 <FileText className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-80" />
                 <div className="min-w-0 flex-1">
                   <div className="text-xs font-medium text-[var(--text-primary)] truncate">
-                    {highlightSearchNodes(r.title || r.slug, highlightQuery)}
+                    {highlightSearchNodes(getNoteDisplayTitle(r), highlightQuery)}
                   </div>
                   {r.slug.includes("/") && (
                     <div className="text-[10px] font-mono text-[var(--text-tertiary)] truncate">

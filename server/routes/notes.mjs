@@ -4,7 +4,7 @@
  * - 强乐观锁（expectedRevision / If-Match）+ 文档生命周期 docId + 删除 tombstone 防复活；
  * - 全量接入统一目录/文档命名空间互斥锁与签名访客权限校验。
  */
-import { validateSlug } from "../dist/shared.mjs";
+import { resolveArticleTitle, validateSlug } from "../dist/shared.mjs";
 import { readUtf8Body } from "../http-utils.mjs";
 
 function invalidSlugReply(check, fallbackMessage = "文章路径不合法") {
@@ -148,11 +148,18 @@ export async function handleNoteRoutes(ctx) {
       return true;
     }
     const entry = vault.getMetaEntry(slug);
+    const metadataTitle = doc.title || slug;
+    const { displayTitle } = resolveArticleTitle({
+      slug,
+      metadataTitle: doc.title || "",
+      body: doc.body || "",
+    });
     reply(
       200,
       {
         slug,
-        title: doc.title || slug,
+        title: metadataTitle,
+        displayTitle,
         md: doc.body || "",
         created: doc.created,
         updated: doc.updated,

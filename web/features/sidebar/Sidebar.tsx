@@ -35,7 +35,7 @@ import {
   X,
 } from "lucide-react";
 import { validateSlug } from "@shared/tydora-format";
-import { BLOG_FRONTEND_URL, IS_DEMO, isReadOnlyNote, type NoteSummary } from "../../api/notesApi";
+import { BLOG_FRONTEND_URL, IS_DEMO, getNoteDisplayTitle, isReadOnlyNote, type NoteSummary } from "../../api/notesApi";
 import { SIDE_MIN_W, type PullState } from "../../state/useSidebarLayout";
 import {
   clearAllFolded,
@@ -175,14 +175,16 @@ function buildTree(
   const compareSameKind = (a: TreeNode, b: TreeNode): number => {
     const pinnedDiff = maxNodePinnedAt(b) - maxNodePinnedAt(a);
     if (pinnedDiff !== 0) return pinnedDiff;
+    const aName = a.note ? getNoteDisplayTitle(a.note) : a.name;
+    const bName = b.note ? getNoteDisplayTitle(b.note) : b.name;
     if (sortKey === "name-desc") {
-      return b.name.localeCompare(a.name, "zh-Hans-CN");
+      return bName.localeCompare(aName, "zh-Hans-CN");
     }
     if (sortKey === "updated-desc" || sortKey === "updated-asc") {
       const diff = maxNodeUpdated(a) - maxNodeUpdated(b);
       if (diff !== 0) return sortKey === "updated-desc" ? -diff : diff;
     }
-    return a.name.localeCompare(b.name, "zh-Hans-CN");
+    return aName.localeCompare(bName, "zh-Hans-CN");
   };
 
   const sortLevel = (ls: TreeNode[]) => {
@@ -459,6 +461,7 @@ export default function Sidebar({
       (n) =>
         (filter === "all" || (filter === "published") === n.published) &&
         (!query ||
+          getNoteDisplayTitle(n).toLowerCase().includes(query.toLowerCase()) ||
           n.title.toLowerCase().includes(query.toLowerCase()) ||
           n.slug.toLowerCase().includes(query.toLowerCase())),
     );
@@ -468,11 +471,11 @@ export default function Sidebar({
       const pinnedAtDiff = (b.pinnedAt || 0) - (a.pinnedAt || 0);
       if (pinnedAtDiff !== 0) return pinnedAtDiff;
       if (sortKey === "name-desc") {
-        return (b.title || b.slug).localeCompare(a.title || a.slug, "zh-Hans-CN");
+        return getNoteDisplayTitle(b).localeCompare(getNoteDisplayTitle(a), "zh-Hans-CN");
       }
       if (sortKey === "updated-desc") return (b.updated || 0) - (a.updated || 0);
       if (sortKey === "updated-asc") return (a.updated || 0) - (b.updated || 0);
-      return (a.title || a.slug).localeCompare(b.title || b.slug, "zh-Hans-CN");
+      return getNoteDisplayTitle(a).localeCompare(getNoteDisplayTitle(b), "zh-Hans-CN");
     });
   }, [notes, filter, query, sortKey]);
 
@@ -521,7 +524,7 @@ export default function Sidebar({
           out.push({
             path: p,
             isDirectory: false,
-            label: note.title || p.split("/").pop() || p,
+            label: getNoteDisplayTitle(note),
             readOnly: isReadOnlyNote(note),
           });
         }
@@ -734,7 +737,7 @@ export default function Sidebar({
           setSelectedPaths(new Set([nextPath]));
         }
       } else {
-        const ok = await onRenameNote(current.path, nextPath, trimmed);
+        const ok = await onRenameNote(current.path, nextPath);
         if (ok) {
           setSelectedPaths(new Set([nextPath]));
         }
@@ -1100,7 +1103,7 @@ export default function Sidebar({
           startRename(
             note.slug,
             false,
-            note.title || note.slug.split("/").pop() || note.slug,
+            note.slug.split("/").pop() || note.slug,
             isReadOnlyNote(note),
           );
         } else if (dirSet.has(path)) {
@@ -1297,12 +1300,12 @@ export default function Sidebar({
         onClick: () => void handleCreateFolder(parentDir),
       },
       {
-        label: "重命名",
+        label: "重命名文件",
         icon: <Pencil className={MENU_ICON_CLS} />,
         shortcut: "F2",
         disabled: readOnly,
         separator: true,
-        onClick: () => startRename(note.slug, false, note.title || name, readOnly),
+        onClick: () => startRename(note.slug, false, name, readOnly),
       },
       {
         label: `${starred ? "取消标星" : "标星"}${batchSuffix}`,
@@ -1542,7 +1545,7 @@ export default function Sidebar({
       const note = node.note;
       const isActive = !creating && note.slug === activeSlug;
       const readOnly = isReadOnlyNote(note);
-      const displayLabel = note.title || node.name;
+      const displayLabel = getNoteDisplayTitle(note);
 
       const handleNoteClick = (e: React.MouseEvent) => {
         if (suppressNextClickRef.current) return;
@@ -1554,7 +1557,7 @@ export default function Sidebar({
         if (isFastDouble && onName && !readOnly) {
           e.preventDefault();
           e.stopPropagation();
-          startRename(note.slug, false, displayLabel, readOnly);
+          startRename(note.slug, false, node.name, readOnly);
           return;
         }
         if (e.shiftKey) {
@@ -1612,6 +1615,8 @@ export default function Sidebar({
               ref={renameInputRef}
               className="tree-name-input"
               defaultValue={editing.initialValue}
+              aria-label="文件路径名称"
+              title="仅修改 slug 和文件路径；正文 H1 与备用元数据标题不变"
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return;
                 if (e.key === "Enter") {
@@ -2202,7 +2207,7 @@ export default function Sidebar({
             const isActive = !creating && n.slug === activeSlug;
             const isSelected = selectedPaths.has(n.slug);
             const starred = starredPaths.has(normalizeTreeKey(n.slug));
-            const displayLabel = n.title || "未命名文章";
+            const displayLabel = getNoteDisplayTitle(n);
             const leafName = n.slug.split("/").pop() || n.slug;
             return (
               <div

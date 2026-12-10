@@ -21,7 +21,7 @@ import {
   Unlock,
   X,
 } from "lucide-react";
-import type { NoteSummary } from "../../api/notesApi";
+import { getNoteDisplayTitle, type NoteSummary } from "../../api/notesApi";
 import { SIDE_MIN_W, type PullState } from "../../state/useSidebarLayout";
 import { TagIndexService } from "@/tags/TagIndexService";
 import {
@@ -159,7 +159,13 @@ export default function RightDrawer({
   }, [selectedTag, tagVersion]);
 
   const resolveNoteByName = (name: string): NoteSummary | undefined =>
-    notes.find((n) => n.slug === name || n.title === name || n.slug.endsWith(`/${name}`));
+    notes.find(
+      (n) =>
+        n.slug === name ||
+        n.title === name ||
+        getNoteDisplayTitle(n) === name ||
+        n.slug.endsWith(`/${name}`),
+    );
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -597,7 +603,7 @@ export default function RightDrawer({
                             onClick={() => onOpenNote(note?.slug ?? slug)}
                             className="w-full text-left px-2 py-1.5 rounded-md text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] truncate cursor-pointer"
                           >
-                            {note?.title || slug}
+                            {note ? getNoteDisplayTitle(note) : slug}
                           </button>
                         );
                       })}

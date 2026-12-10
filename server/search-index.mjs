@@ -1,6 +1,6 @@
 /**
  * Vault 服务端增量全文搜索索引：
- * - 索引条目包含 slug、title、折叠后可检索正文（含 Ruby 本体/读音展开）、tags、updated/revision/docId 与 published/protected 元数据；
+ * - 索引条目包含 slug、displayTitle、metadataTitle、折叠后可检索正文（含 Ruby 本体/读音展开）、tags、updated/revision/docId 与 published/protected 元数据；
  * - 有界内存正文缓存（超预算自动释放 raw body，命中时按需回读磁盘）；
  * - 启动/冷启动按有界并发（24）重建，所有文档与目录变更增量同步；
  * - 通过磁盘 generation 戳文件检测多进程外部变更并自动重建；
@@ -16,6 +16,7 @@ import {
   matchContent,
   matchesTagQuery,
   parseTagSearchQuery,
+  resolveArticleTitle,
   rubyExpandedLine,
 } from "./dist/shared.mjs";
 
@@ -48,9 +49,11 @@ export function createSearchIndex({
   };
 
   function makeEntry(slug, doc, metaEntry) {
-    const title = String(doc.title || slug);
+    const metadataTitle = String(doc.title || "");
     const body = String(doc.body || "");
-    const foldedTitle = foldText(title.toLowerCase());
+    const displayTitle = resolveArticleTitle({ slug, metadataTitle, body }).displayTitle;
+    const foldedDisplayTitle = foldText(displayTitle.toLowerCase());
+    const foldedMetadataTitle = foldText(metadataTitle.toLowerCase());
     const foldedSlug = foldText(slug.toLowerCase());
     const foldedBody = foldText(body.toLowerCase());
     const hasRuby = foldedBody.includes("{{ruby");
@@ -67,8 +70,11 @@ export function createSearchIndex({
 
     return {
       slug,
-      title,
-      foldedTitle,
+      title: displayTitle,
+      displayTitle,
+      metadataTitle,
+      foldedDisplayTitle,
+      foldedMetadataTitle,
       foldedSlug,
       foldedBody,
       hasRuby,
@@ -269,8 +275,9 @@ export function createSearchIndex({
         } catch {
           continue;
         }
-        const title = doc.title || slug;
+        const metadataTitle = String(doc.title || "");
         const body = doc.body || "";
+        const displayTitle = resolveArticleTitle({ slug, metadataTitle, body }).displayTitle;
 
         if (tagFilter) {
           const fileTags = extractTagsFromMarkdown(body);
@@ -280,7 +287,9 @@ export function createSearchIndex({
           if (!foldedKeyword) {
             results.push({
               slug,
-              title,
+              title: displayTitle,
+              displayTitle,
+              metadataTitle,
               published: Boolean(getMetaEntry(slug)?.published),
               matches: [],
               score: 1,
@@ -289,14 +298,18 @@ export function createSearchIndex({
           }
         }
 
-        const titleHit = foldText(title.toLowerCase()).includes(foldedKeyword);
+        const titleHit =
+          foldText(displayTitle.toLowerCase()).includes(foldedKeyword) ||
+          foldText(metadataTitle.toLowerCase()).includes(foldedKeyword);
         const slugHit = foldText(slug.toLowerCase()).includes(foldedKeyword);
         const lineMatches = matchContent(body, foldedKeyword, 5);
 
         if (titleHit || slugHit || lineMatches) {
           results.push({
             slug,
-            title,
+            title: displayTitle,
+            displayTitle,
+            metadataTitle,
             published: Boolean(getMetaEntry(slug)?.published),
             matches: lineMatches || [],
             score: (titleHit ? 4 : 0) + (slugHit ? 2 : 0) + (lineMatches ? lineMatches.length : 0),
@@ -353,7 +366,9 @@ export function createSearchIndex({
           if (!foldedKeyword) {
             results.push({
               slug: entry.slug,
-              title: entry.title,
+              title: entry.displayTitle,
+              displayTitle: entry.displayTitle,
+              metadataTitle: entry.metadataTitle,
               published: Boolean(getMetaEntry(entry.slug)?.published ?? entry.published),
               matches: [],
               score: 1,
@@ -362,7 +377,9 @@ export function createSearchIndex({
           }
         }
 
-        const titleHit = entry.foldedTitle.includes(foldedKeyword);
+        const titleHit =
+          entry.foldedDisplayTitle.includes(foldedKeyword) ||
+          entry.foldedMetadataTitle.includes(foldedKeyword);
         const slugHit = entry.foldedSlug.includes(foldedKeyword);
         const bodyMayHit =
           entry.foldedBody.includes(foldedKeyword) ||
@@ -391,7 +408,9 @@ export function createSearchIndex({
         if (titleHit || slugHit || lineMatches) {
           results.push({
             slug: entry.slug,
-            title: entry.title,
+            title: entry.displayTitle,
+            displayTitle: entry.displayTitle,
+            metadataTitle: entry.metadataTitle,
             published: Boolean(getMetaEntry(entry.slug)?.published ?? entry.published),
             matches: lineMatches || [],
             score: (titleHit ? 4 : 0) + (slugHit ? 2 : 0) + (lineMatches ? lineMatches.length : 0),

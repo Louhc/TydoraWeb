@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, CLIENT_BUILD_ID, isReadOnlyNote, notesApi, type NoteSummary } from "../api/notesApi";
+import { ApiError, CLIENT_BUILD_ID, getNoteDisplayTitle, isReadOnlyNote, notesApi, type NoteSummary } from "../api/notesApi";
+import { resolveArticleTitle } from "@shared/article-title";
 import { useAutoSave } from "./useAutoSave";
 import { createTabSyncBus, type TabSyncBus } from "./tabSync";
 import {
@@ -17,6 +18,10 @@ interface UseNoteStoreOptions {
   autoSave?: boolean;
   onToast: (text: string, type?: "success" | "info" | "danger") => void;
   onBeforeSwitch?: (closingSlug: string) => void;
+}
+
+function resolveNoteDisplayTitle(slug: string, metadataTitle: string, md: string): string {
+  return resolveArticleTitle({ slug, metadataTitle, body: md }).displayTitle;
 }
 
 /**
@@ -116,7 +121,16 @@ export function useNoteStore({
       docId?: string,
     ) => {
       setNotes((prev) =>
-        prev.map((n) => (n.slug === slug ? { ...n, title: savedTitle || slug, updated } : n)),
+        prev.map((n) =>
+          n.slug === slug
+            ? {
+                ...n,
+                title: savedTitle,
+                displayTitle: resolveNoteDisplayTitle(slug, savedTitle, savedMd),
+                updated,
+              }
+            : n,
+        ),
       );
       if (editBroadcastTimerRef.current !== null) {
         window.clearTimeout(editBroadcastTimerRef.current);
@@ -170,6 +184,10 @@ export function useNoteStore({
   const currentNote = useMemo(
     () => notes.find((n) => n.slug === activeSlug),
     [notes, activeSlug],
+  );
+  const displayTitle = useMemo(
+    () => resolveNoteDisplayTitle(activeSlug, title, md),
+    [activeSlug, title, md],
   );
   const readOnly = useMemo(() => isReadOnlyNote(currentNote), [currentNote]);
   const readOnlyRef = useRef(readOnly);
@@ -260,7 +278,15 @@ export function useNoteStore({
     const unsub = bus.subscribe((msg) => {
       if (msg.type === "doc-edit") {
         setNotes((prev) =>
-          prev.map((n) => (n.slug === msg.slug ? { ...n, title: msg.title || msg.slug } : n)),
+          prev.map((n) =>
+            n.slug === msg.slug
+              ? {
+                  ...n,
+                  title: msg.title,
+                  displayTitle: resolveNoteDisplayTitle(msg.slug, msg.title, msg.md),
+                }
+              : n,
+          ),
         );
         if (msg.slug === activeSlugRef.current && !hasPendingOrInflight(msg.slug)) {
           if (msg.title !== titleRef.current) setTitle(msg.title);
@@ -276,7 +302,12 @@ export function useNoteStore({
         setNotes((prev) =>
           prev.map((n) =>
             n.slug === msg.slug
-              ? { ...n, title: msg.title || msg.slug, updated: msg.updated }
+              ? {
+                  ...n,
+                  title: msg.title,
+                  displayTitle: resolveNoteDisplayTitle(msg.slug, msg.title, msg.md),
+                  updated: msg.updated,
+                }
               : n,
           ),
         );
@@ -408,6 +439,13 @@ export function useNoteStore({
       if (isSlugDeleting(slug)) return;
       setMd(nextMd);
       if (slug) {
+        setNotes((prev) =>
+          prev.map((n) =>
+            n.slug === slug
+              ? { ...n, displayTitle: resolveNoteDisplayTitle(slug, titleRef.current, nextMd) }
+              : n,
+          ),
+        );
         TagIndexService.upsertNote(slug, titleRef.current, nextMd);
       }
       if (readOnlyRef.current || !slug || clientOutdatedRef.current || conflictSlugRef.current === slug) {
@@ -425,6 +463,19 @@ export function useNoteStore({
       const slug = activeSlugRef.current;
       if (isSlugDeleting(slug)) return;
       setTitle(nextTitle);
+      if (slug) {
+        setNotes((prev) =>
+          prev.map((n) =>
+            n.slug === slug
+              ? {
+                  ...n,
+                  title: nextTitle,
+                  displayTitle: resolveNoteDisplayTitle(slug, nextTitle, mdRef.current),
+                }
+              : n,
+          ),
+        );
+      }
       if (readOnlyRef.current || !slug || clientOutdatedRef.current || conflictSlugRef.current === slug) {
         return;
       }
@@ -459,7 +510,10 @@ export function useNoteStore({
         setFolders(dirs);
         tabSyncRef.current?.post({ type: "tree-changed", reason: "create" });
         await open(clean, { skipFlush: true });
-        onToastRef.current(`已创建《${resolvedTitle}》`, "info");
+        onToastRef.current(
+          `已创建《${resolveNoteDisplayTitle(clean, resolvedTitle, initialMd)}》`,
+          "info",
+        );
         return true;
       } catch (e) {
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
@@ -781,7 +835,10 @@ export function useNoteStore({
         const list = await notesApi.listNotes();
         setNotes(list);
         await open(finalCopySlug, { skipFlush: true });
-        onToastRef.current(`已创建副本《${finalCopyTitle}》`, "success");
+        onToastRef.current(
+          `已创建副本《${resolveNoteDisplayTitle(finalCopySlug, finalCopyTitle, detail.md)}》`,
+          "success",
+        );
       } catch (e) {
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
         onToastRef.current(`创建副本失败：${(e as Error).message}`, "danger");
@@ -812,7 +869,7 @@ export function useNoteStore({
         await notesApi.publishNote({ slug });
         markPublished(slug, true);
         const target = notesRef.current.find((n) => n.slug === slug);
-        onToastRef.current(`《${target?.title || slug}》已发布`, "success");
+        onToastRef.current(`《${target ? getNoteDisplayTitle(target) : slug}》已发布`, "success");
         // 侧栏/右侧栏发布只更新状态，不离开当前编辑页；前台按钮负责导航。
       } catch (e) {
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
@@ -829,7 +886,7 @@ export function useNoteStore({
         await notesApi.unpublishNote(slug);
         markPublished(slug, false);
         const target = notesRef.current.find((n) => n.slug === slug);
-        onToastRef.current(`《${target?.title || slug}》已取消发布`, "info");
+        onToastRef.current(`《${target ? getNoteDisplayTitle(target) : slug}》已取消发布`, "info");
       } catch (e) {
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
         onToastRef.current(`取消发布失败：${(e as Error).message}`, "danger");
@@ -856,12 +913,12 @@ export function useNoteStore({
       if (res.pinned) {
         onToastRef.current(
           target?.published
-            ? `《${target.title || slug}》已置顶到博客首页`
-            : `《${target?.title || slug}》已标记置顶（发布后生效）`,
+            ? `《${getNoteDisplayTitle(target)}》已置顶到博客首页`
+            : `《${target ? getNoteDisplayTitle(target) : slug}》已标记置顶（发布后生效）`,
           "success",
         );
       } else {
-        onToastRef.current(`《${target?.title || slug}》已取消博客置顶`, "info");
+        onToastRef.current(`《${target ? getNoteDisplayTitle(target) : slug}》已取消博客置顶`, "info");
       }
       return true;
     } catch (e) {
@@ -890,7 +947,7 @@ export function useNoteStore({
           patch: { protected: true, canEdit: false, owner: "" },
         });
         const target = notesRef.current.find((n) => n.slug === slug);
-        onToastRef.current(`《${target?.title || slug}》已开启只读保护`, "info");
+        onToastRef.current(`《${target ? getNoteDisplayTitle(target) : slug}》已开启只读保护`, "info");
         return { ok: true };
       } catch (e) {
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
@@ -920,7 +977,7 @@ export function useNoteStore({
           patch: { protected: false, canEdit: true, owner: "" },
         });
         const target = notesRef.current.find((n) => n.slug === slug);
-        onToastRef.current(`《${target?.title || slug}》已解除只读保护`, "success");
+        onToastRef.current(`《${target ? getNoteDisplayTitle(target) : slug}》已解除只读保护`, "success");
         return { ok: true };
       } catch (e) {
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
@@ -965,6 +1022,7 @@ export function useNoteStore({
     activeSlug,
     currentNote,
     title,
+    displayTitle,
     md,
     created,
     loading,

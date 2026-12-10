@@ -19,6 +19,7 @@ interface HeaderBarProps {
   mode: EditorMode;
   activeSlug: string;
   title: string;
+  displayTitle: string;
   saveStatus: SaveStatus;
   lastSaved: string;
   readOnly: boolean;
@@ -39,6 +40,7 @@ export default function HeaderBar({
   mode,
   activeSlug,
   title,
+  displayTitle,
   saveStatus,
   lastSaved,
   readOnly,
@@ -118,12 +120,12 @@ export default function HeaderBar({
         </div>
       </div>
 
-      {/* 中央：当前文档路径 / 可编辑文件名（与下方正文彻底分离） */}
+      {/* 中央：派生展示标题 / 可编辑备用元数据标题（与文件路径分离） */}
       <div className="flex-1 min-w-0 flex items-center justify-center px-0.5 sm:px-2">
         {hasActiveNote && (
           <div
             className="flex items-center gap-1 min-w-0 max-w-full"
-            title={`文档路径：${activeSlug}.tydora`}
+            title={`展示标题：${displayTitle}\n备用标题（元数据）：${title || "（空）"}\n文档路径：${activeSlug}.tydora`}
           >
             {dirPath && (
               <>
@@ -138,30 +140,33 @@ export default function HeaderBar({
             {readOnly ? (
               <span className="inline-flex items-center gap-1.5 px-1.5 sm:px-2 py-1 text-[13px] font-medium text-[var(--text-primary)] truncate max-w-full sm:max-w-[240px]">
                 <Lock className="w-3 h-3 text-[var(--text-tertiary)] shrink-0" />
-                <span className="truncate">{title || activeSlug}</span>
+                <span data-display-title className="truncate">{displayTitle}</span>
               </span>
             ) : (
-              <div className="inline-grid items-center min-w-0 max-w-full sm:max-w-[260px] xl:max-w-[360px]">
+              <div className="min-w-0 max-w-full sm:max-w-[300px] xl:max-w-[400px] flex flex-col items-start">
                 <span
-                  aria-hidden
-                  className="col-start-1 row-start-1 invisible whitespace-pre px-1.5 sm:px-2 py-1 text-[13px] font-medium border border-transparent truncate"
+                  data-display-title
+                  className="max-w-full px-1.5 sm:px-2 text-[13px] leading-4 font-medium text-[var(--text-primary)] truncate"
                 >
-                  {title || "无标题文章"}
+                  {displayTitle}
                 </span>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => onTitleChange(e.target.value)}
-                  onKeyDown={(e) => {
-                    if ((e.key === "Enter" || e.key === "Escape") && !e.nativeEvent.isComposing) {
-                      e.currentTarget.blur();
-                    }
-                  }}
-                  placeholder="无标题文章"
-                  aria-label="文档标题"
-                  title={`点击修改文档标题 · ${activeSlug}.tydora`}
-                  className="col-start-1 row-start-1 min-w-0 w-full px-1.5 sm:px-2 py-1 rounded-md text-[13px] font-medium text-[var(--text-primary)] bg-transparent border border-transparent hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-secondary)] focus:border-t-accent/60 focus:outline-none transition-colors truncate"
-                />
+                <label className="max-w-full flex items-center px-1.5 sm:px-2 text-[10px] leading-4 text-[var(--text-tertiary)]">
+                  <span className="shrink-0">备用</span>
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => onTitleChange(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.key === "Enter" || e.key === "Escape") && !e.nativeEvent.isComposing) {
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    placeholder="元数据标题"
+                    aria-label="备用标题（元数据）"
+                    title="备用标题（元数据）：正文存在 H1 时优先展示 H1；此处只编辑备用标题，不修改文件路径"
+                    className="min-w-0 w-full px-1 py-0 rounded text-[10px] leading-4 text-[var(--text-tertiary)] bg-transparent border border-transparent hover:bg-[var(--bg-hover)] focus:bg-[var(--bg-secondary)] focus:border-t-accent/60 focus:text-[var(--text-primary)] focus:outline-none transition-colors truncate"
+                  />
+                </label>
               </div>
             )}
           </div>

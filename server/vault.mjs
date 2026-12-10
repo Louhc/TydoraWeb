@@ -13,6 +13,7 @@ import {
   isValidFolderPath,
   isValidSlug,
   parseTydoraDocument,
+  resolveArticleTitle,
   serializeTydoraDocument,
   validateSlug,
 } from "./dist/shared.mjs";
@@ -2704,14 +2705,19 @@ export async function createVaultStore({
     const list = [];
     for (const slug of slugs) {
       let title = slug;
+      let metadataTitle = "";
+      let body = "";
       let updated = 0;
       try {
         const d = await readDoc(slug);
         title = d.title || slug;
+        metadataTitle = d.title || "";
+        body = d.body || "";
         updated = d.updated || 0;
       } catch {
         // fallback to file mtime
       }
+      const { displayTitle } = resolveArticleTitle({ slug, metadataTitle, body });
       if (!updated) {
         const st = await stat(docPathOf(slug)).catch(() => null);
         updated = st ? st.mtimeMs : 0;
@@ -2721,6 +2727,7 @@ export async function createVaultStore({
       list.push({
         slug,
         title,
+        displayTitle,
         updated,
         published: !!entry?.published,
         pinned: !!entry?.pinned,
