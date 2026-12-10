@@ -36,7 +36,7 @@
 ### 环境事实
 
 - Windows 原生 + pwsh：**每条命令独立新进程**，环境变量不跨命令残留——网络隔离靠「push 与部署分成两条命令」实现，无需全局改配置。
-- git 为 MSYS2（`D:\msys64`），已配置 `http(s).proxy=127.0.0.1:7890`；GitHub SSH 走 `~/.ssh/github` + `ssh.github.com:443`（见 `~/.ssh/config`）。
+- git 为 MSYS2（`D:\msys64`），已配置 `http(s).proxy=127.0.0.1:7890`；GitHub SSH 走 `~/.ssh/github` + `ssh.github.com:443`（见 `~/.ssh/config`）。仓库已设 `core.sshCommand=C:/Windows/System32/OpenSSH/ssh.exe`，强制 git 用 Windows OpenSSH（读 Windows `~/.ssh/config`），不受 PATH 中 MSYS2 ssh 抢先的影响。
 - 服务器 ssh/scp 用 `~/.ssh/aliyun`（或 `$env:ALIYUN_KEY`），一律 `-o BatchMode=yes`：失败立即报错，绝不挂起等输入。
 - 本机为 Clash 系 fake-IP 代理：域名可能被解析到 `198.18.x.x`；对服务器的 ssh/scp 直连 IP `120.77.70.138`，不受影响。
 - 服务器链路：caddy(80/443) → nginx(3081) → prod(3082)/demo(3083)。
@@ -54,6 +54,7 @@
 
 ### 已知坑与处置（遇到按此办理，不要反复瞎试）
 
+- **MSYS2 ssh 不读 Windows 配置**：`D:\msys64\usr\bin\ssh.exe` 不读 `C:\Users\<用户>\.ssh\config`，会直连 `github.com:22` 被远端关闭，报 `Could not read from remote repository`。处置：确认 `git config core.sshCommand` 为 `C:/Windows/System32/OpenSSH/ssh.exe`（本仓库已设，勿改回）；链路验证用 `git ls-remote origin main`，秒回即通。**推送被中断后先 `git ls-remote` 核对远端是否已有该提交，再决定补推，不盲目重推。**
 - **bundle stale 锁**：`%TEMP%\tydora-main.bundle.lock` 存在且无 git 进程（`Get-Process git`）→ 是上次中断的残留，直接删除；再 `git bundle create $env:TEMP\tydora-main.bundle main` 实测成功后删掉测试 bundle。`deploy.ps1` 本身不清锁：锁在则 bundle 失败、scp 无货、走 GitHub 回退。
 - **公网 HTTPS 探测假警报**：Windows PowerShell 5.1 的 `Invoke-WebRequest` 默认 TLS 旧，报「基础连接已关闭」≠ 服务器故障。复核用 `curl.exe --tlsv1.2`，或服务器侧 `curl -sk --resolve louhc.cn:443:127.0.0.1 https://louhc.cn/`；解析到 `198.18.x.x` 即本机代理问题，与部署无关。
 - **不空等**：构建约 1–2 分钟、部署全程约 3–5 分钟，给足超时；超时转后台再收结果，不反复重试同一命令。
