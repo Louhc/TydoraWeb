@@ -34,6 +34,7 @@ import GlobalSearchPanel from "./GlobalSearchPanel";
 
 export type RightDrawerTab = "search" | "toc" | "meta";
 
+const RIGHT_DRAWER_TABS: ReadonlyArray<RightDrawerTab> = ["search", "toc", "meta"];
 const subscribeTags = (cb: () => void) => TagIndexService.subscribe(cb);
 const getTagsVersion = () => TagIndexService.getVersion();
 
@@ -119,8 +120,9 @@ export default function RightDrawer({
   onRequestDelete,
   onHydrateIndexes,
 }: RightDrawerProps) {
-  const tagVersion = useSyncExternalStore(subscribeTags, getTagsVersion);
+  const tagVersion = useSyncExternalStore(subscribeTags, getTagsVersion, getTagsVersion);
   const [showAllTags, setShowAllTags] = useState(false);
+  const [activeHeading, setActiveHeading] = useState<string | null>(null);
   const [unlockToken, setUnlockToken] = useState("");
   const [showUnlockToken, setShowUnlockToken] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
@@ -129,6 +131,7 @@ export default function RightDrawer({
   // 切换文档或保护状态变化时清空上一次的密钥错误提示
   useEffect(() => {
     setUnlockError(null);
+    setActiveHeading(null);
   }, [activeSlug, currentNote?.protected]);
 
   // 打开「文档」或「搜索」面板时按需补齐标签索引
@@ -202,6 +205,7 @@ export default function RightDrawer({
     <aside
       style={isMobile ? undefined : { width: computedWidth }}
       aria-hidden={isMobile && !open ? true : undefined}
+      aria-label="右侧工作栏"
       className={
         isMobile
           ? `side-right side-mobile fixed inset-y-0 right-0 z-40 w-[min(88vw,340px)] bg-[var(--bg-secondary)] border-l border-t-border/60 shadow-2xl flex flex-col transition-transform duration-200 ease-out overflow-hidden ${
@@ -225,6 +229,19 @@ export default function RightDrawer({
         <div
           role="tablist"
           aria-label="右侧工具栏"
+          onKeyDown={(e) => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+            e.preventDefault();
+            const current = RIGHT_DRAWER_TABS.indexOf(tab);
+            const next = e.key === "Home"
+              ? 0
+              : e.key === "End"
+                ? RIGHT_DRAWER_TABS.length - 1
+                : (current + (e.key === "ArrowRight" ? 1 : -1) + RIGHT_DRAWER_TABS.length) % RIGHT_DRAWER_TABS.length;
+            const nextTab = RIGHT_DRAWER_TABS[next];
+            onTabChange(nextTab);
+            requestAnimationFrame(() => document.getElementById(`right-tab-${nextTab}`)?.focus());
+          }}
           className="flex-1 min-w-0 grid grid-cols-3 gap-0.5 p-0.5 rounded-lg bg-t-bg/75"
         >
           {(
@@ -240,10 +257,13 @@ export default function RightDrawer({
                 key={k}
                 type="button"
                 role="tab"
+                id={`right-tab-${k}`}
                 aria-selected={active}
+                aria-controls={`right-panel-${k}`}
+                tabIndex={active ? 0 : -1}
                 title={tip}
                 onClick={() => onTabChange(k)}
-                className={`py-1.5 px-1 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer min-w-0 ${
+                className={`min-h-9 sm:min-h-8 py-1.5 px-1 rounded-md text-[11px] font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                   active
                     ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -260,7 +280,7 @@ export default function RightDrawer({
             type="button"
             onClick={onCloseMobile}
             aria-label="关闭右侧栏"
-            className="shrink-0 h-8 w-8 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            className="shrink-0 h-11 w-11 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -268,7 +288,12 @@ export default function RightDrawer({
       </div>
 
       {/* 中部独立内容区 */}
-      <div className="flex-1 overflow-y-auto px-3 pb-3 min-h-0 flex flex-col">
+      <div
+        role="tabpanel"
+        id={`right-panel-${tab}`}
+        aria-labelledby={`right-tab-${tab}`}
+        className="flex-1 overflow-y-auto px-3 pb-3 min-h-0 flex flex-col"
+      >
         {tab === "search" ? (
           <GlobalSearchPanel
             query={searchQuery}
@@ -285,22 +310,33 @@ export default function RightDrawer({
             </div>
           ) : (
             <nav className="space-y-0.5" aria-label="文档大纲">
-              {toc.map((h, i) => (
-                <button
-                  key={`${h.line}-${i}`}
-                  type="button"
-                  onClick={() => onJumpHeading(h)}
-                  title={h.text}
-                  className={`w-full text-left py-1.5 pr-2 rounded-md text-xs truncate hover:bg-[var(--bg-hover)] transition-colors cursor-pointer ${
-                    h.level === 1
-                      ? "font-semibold text-[var(--text-primary)]"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                  style={{ paddingLeft: (h.level - 1) * 12 + 8 }}
-                >
-                  {h.text}
-                </button>
-              ))}
+              {toc.map((h, i) => {
+                const headingKey = `${h.line}:${h.occurrence}`;
+                const current = activeHeading === headingKey;
+                return (
+                  <button
+                    key={`${h.line}-${i}`}
+                    type="button"
+                    data-toc-heading={headingKey}
+                    aria-current={current ? "location" : undefined}
+                    onClick={() => {
+                      setActiveHeading(headingKey);
+                      onJumpHeading(h);
+                    }}
+                    title={h.text}
+                    className={`w-full min-h-9 text-left py-2 pr-2 rounded-md text-xs truncate transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                      current
+                        ? "bg-t-accent/15 text-[var(--accent)] font-medium shadow-[inset_2px_0_0_var(--accent)]"
+                        : h.level === 1
+                          ? "font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                    }`}
+                    style={{ paddingLeft: (h.level - 1) * 12 + 8 }}
+                  >
+                    {h.text}
+                  </button>
+                );
+              })}
             </nav>
           )
         ) : (

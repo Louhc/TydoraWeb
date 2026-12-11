@@ -1453,6 +1453,34 @@ export default function Sidebar({
     [],
   );
 
+  const openMoreMenuForFolder = useCallback(
+    (
+      triggerEl: HTMLElement,
+      node: TreeNode,
+      isOpen: boolean,
+      readOnly: boolean,
+      noteCount: number,
+    ) => {
+      ctxTriggerRef.current = triggerEl;
+      if (!selectedPathsRef.current.has(node.path)) {
+        setSelectedPaths(new Set([node.path]));
+        lastClickedPathRef.current = node.path;
+      }
+      const rect = triggerEl.getBoundingClientRect();
+      setCtxMenu({
+        kind: "folder",
+        x: rect.right,
+        y: rect.bottom + 4,
+        path: node.path,
+        name: node.name,
+        isOpen,
+        readOnly,
+        noteCount,
+      });
+    },
+    [],
+  );
+
   const handleCloseCtxMenu = useCallback((reason?: "dismiss" | "action") => {
     setCtxMenu(null);
     const trigger = ctxTriggerRef.current;
@@ -1639,12 +1667,13 @@ export default function Sidebar({
           key={node.path}
           data-tree-path={note.slug}
           data-is-dir="0"
+          data-active={isActive ? "1" : "0"}
           onContextMenu={handleNoteContextMenu}
           className={`tree-row w-full rounded-md flex items-center transition-colors ${
             isSelected && selectedPaths.size > 1
               ? "tree-row-selected text-[var(--text-primary)]"
               : isActive
-                ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-medium"
+                ? "tree-row-active text-[var(--text-primary)] font-medium"
                 : isSelected
                   ? "tree-row-selected text-[var(--text-primary)]"
                   : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -1656,6 +1685,7 @@ export default function Sidebar({
             onMouseDown={(e) => handleTreeNodeMouseDown(e, note.slug, displayLabel, false, readOnly)}
             title={note.slug}
             aria-label={`打开文章：${displayLabel}`}
+            aria-current={isActive ? "page" : undefined}
             className={`flex-1 min-w-0 text-left ${isMobile ? "pr-1" : "pr-2.5"} py-1.5 rounded-md flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset`}
             style={{ paddingLeft: depth * 14 + 10 }}
           >
@@ -1837,7 +1867,9 @@ export default function Sidebar({
                   handleTreeNodeMouseDown(e, node.path, node.name, true, folderReadOnly)
                 }
                 title={node.path}
-                className="flex-1 min-w-0 text-left pr-1 py-1.5 flex items-center gap-1.5 text-xs text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                aria-label={`${isOpen ? "收起" : "展开"}文件夹：${node.name}`}
+                aria-expanded={isOpen}
+                className="flex-1 min-w-0 text-left pr-1 py-1.5 flex items-center gap-1.5 text-xs text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset"
                 style={{ paddingLeft: depth * 14 + 6 }}
               >
                 <span
@@ -1865,16 +1897,33 @@ export default function Sidebar({
               </button>
               <button
                 type="button"
+                data-mobile-folder-create={isMobile ? node.path : undefined}
                 onClick={(e) => {
                   e.stopPropagation();
                   onCreateNote(node.path);
                 }}
                 title={`在「${node.path}」下新建文章`}
                 aria-label={`在 ${node.path} 下新建文章`}
-                className="hidden group-hover:flex items-center justify-center w-6 h-6 mr-1 rounded text-[var(--text-tertiary)] hover:text-[var(--accent)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer shrink-0"
+                className={`${isMobile ? "flex w-10 h-10" : "hidden group-hover:flex w-6 h-6"} items-center justify-center rounded text-[var(--text-tertiary)] hover:text-[var(--accent)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]`}
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
+              {isMobile && (
+                <button
+                  type="button"
+                  data-mobile-folder-more={node.path}
+                  aria-label={`文件夹更多操作：${node.name}`}
+                  aria-haspopup="menu"
+                  aria-expanded={ctxMenu?.kind === "folder" && ctxMenu.path === node.path}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openMoreMenuForFolder(e.currentTarget, node, isOpen, folderReadOnly, noteCount);
+                  }}
+                  className="min-w-10 min-h-10 mr-0.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] shrink-0 inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                >
+                  <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
             </>
           )}
         </div>
@@ -1888,7 +1937,7 @@ export default function Sidebar({
                 className="py-1 text-[11px] italic text-[var(--text-tertiary)] select-none"
                 style={{ paddingLeft: (depth + 1) * 14 + 10 }}
               >
-                空文件夹
+                空文件夹 · 可通过上方“新建”添加文章
               </div>
             ) : (
               <>
@@ -1925,6 +1974,7 @@ export default function Sidebar({
     <aside
       style={isMobile ? undefined : { width: computedWidth }}
       aria-hidden={isMobile && !open ? true : undefined}
+      aria-label="文章与文件夹"
       className={
         isMobile
           ? `side-left side-mobile fixed inset-y-0 left-0 z-40 w-[min(84vw,320px)] bg-[var(--bg-secondary)] border-r border-t-border/60 shadow-2xl flex flex-col transition-transform duration-200 ease-out overflow-hidden ${
@@ -1951,15 +2001,26 @@ export default function Sidebar({
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索文章..."
-              className="w-full bg-[var(--bg-primary)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] pl-8 pr-2.5 py-1.5 rounded-md border border-transparent focus:border-t-accent/60 focus:outline-none transition-colors"
+              placeholder="搜索标题或路径..."
+              aria-label="筛选文章"
+              className="w-full min-h-10 sm:min-h-8 bg-[var(--bg-primary)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] pl-8 pr-8 py-1.5 rounded-md border border-transparent focus:border-t-accent/60 focus:outline-none transition-colors"
             />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="清空文章筛选"
+                className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 inline-flex items-center justify-center rounded text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           <button
             type="button"
             onClick={() => onCreateNote("")}
             title="新建文章"
-            className={`shrink-0 h-[30px] px-2.5 rounded-md text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer ${
+            className={`shrink-0 h-10 sm:h-[30px] px-2.5 rounded-md text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer ${
               creating
                 ? "bg-[var(--bg-surface)] text-[var(--accent)] ring-1 ring-t-accent/60"
                 : "bg-[var(--accent)] hover:opacity-90 text-[var(--bg-secondary)]"
@@ -1973,7 +2034,7 @@ export default function Sidebar({
               type="button"
               onClick={onCloseMobile}
               aria-label="关闭侧栏"
-              className="shrink-0 h-[30px] w-[30px] rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              className="shrink-0 h-10 w-10 rounded-md flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1993,7 +2054,7 @@ export default function Sidebar({
               key={k}
               type="button"
               onClick={() => setFilter(k)}
-              className={`py-1 text-[11px] rounded font-medium transition-colors cursor-pointer ${
+              className={`min-h-9 sm:min-h-7 py-1 text-[11px] rounded font-medium transition-colors cursor-pointer ${
                 filter === k
                   ? "bg-[var(--bg-surface)] text-[var(--text-primary)]"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -2018,7 +2079,7 @@ export default function Sidebar({
                   title="排序方式"
                   aria-label="排序方式"
                   aria-expanded={sortMenuOpen}
-                  className={`p-1 rounded hover:bg-[var(--bg-hover)] transition-colors cursor-pointer ${
+                  className={`h-10 w-10 sm:h-7 sm:w-7 inline-flex items-center justify-center rounded hover:bg-[var(--bg-hover)] transition-colors cursor-pointer ${
                     sortKey !== "name-asc"
                       ? "text-[var(--accent)]"
                       : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
@@ -2062,7 +2123,7 @@ export default function Sidebar({
                 onClick={() => void handleCreateFolder(resolveToolbarFolderTarget())}
                 title="新建文件夹"
                 aria-label="新建文件夹"
-                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                className="h-10 w-10 sm:h-7 sm:w-7 inline-flex items-center justify-center rounded hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
               >
                 <FolderPlus className="w-3.5 h-3.5" />
               </button>
@@ -2072,7 +2133,7 @@ export default function Sidebar({
                 disabled={!activeSlug}
                 title="定位当前文章"
                 aria-label="定位当前文章"
-                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+                className="h-10 w-10 sm:h-7 sm:w-7 inline-flex items-center justify-center rounded hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
               >
                 <Crosshair className="w-3.5 h-3.5" />
               </button>
@@ -2082,7 +2143,7 @@ export default function Sidebar({
                 disabled={allDirPaths.length === 0 && expandedFoldedDirs.size === 0}
                 title={hasExpandedDir ? "折叠全部" : "展开全部"}
                 aria-label={hasExpandedDir ? "折叠全部" : "展开全部"}
-                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
+                className="h-10 w-10 sm:h-7 sm:w-7 inline-flex items-center justify-center rounded hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] disabled:opacity-35 disabled:pointer-events-none transition-colors cursor-pointer"
               >
                 {hasExpandedDir ? (
                   <ChevronsDownUp className="w-3.5 h-3.5" />
@@ -2155,7 +2216,7 @@ export default function Sidebar({
                 onClick={() => setSelectedPaths(new Set())}
                 title="取消多选 (Esc)"
                 aria-label="取消多选"
-                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer"
+                className="h-10 w-10 sm:h-7 sm:w-7 inline-flex items-center justify-center rounded hover:bg-[var(--bg-hover)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -2189,8 +2250,16 @@ export default function Sidebar({
       >
         {treeMode ? (
           tree.length === 0 ? (
-            <div className="text-center py-10 text-xs text-[var(--text-tertiary)]">
-              暂无文章
+            <div className="text-center py-10 px-4 space-y-3 text-xs text-[var(--text-tertiary)]">
+              <p>暂无文章或文件夹</p>
+              <button
+                type="button"
+                onClick={() => onCreateNote("")}
+                className="mx-auto min-h-10 px-3 rounded-md bg-t-accent/12 text-[var(--accent)] inline-flex items-center gap-1.5 hover:bg-t-accent/20 cursor-pointer"
+              >
+                <FilePlus2 className="w-3.5 h-3.5" />
+                <span>新建第一篇文章</span>
+              </button>
             </div>
           ) : (
             <>
@@ -2214,6 +2283,7 @@ export default function Sidebar({
                 key={n.slug}
                 data-tree-path={n.slug}
                 data-is-dir="0"
+                data-active={isActive ? "1" : "0"}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -2233,7 +2303,7 @@ export default function Sidebar({
                   isSelected && selectedPaths.size > 1
                     ? "tree-row-selected text-[var(--text-primary)]"
                     : isActive
-                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                      ? "tree-row-active text-[var(--text-primary)]"
                       : isSelected
                         ? "tree-row-selected text-[var(--text-primary)]"
                         : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -2268,6 +2338,7 @@ export default function Sidebar({
                   }}
                   title={n.slug}
                   aria-label={`打开文章：${displayLabel}`}
+                  aria-current={isActive ? "page" : undefined}
                   className={`flex-1 min-w-0 text-left pl-2.5 ${isMobile ? "pr-1" : "pr-2.5"} py-2 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset`}
                 >
                   <div className="flex items-center gap-2">

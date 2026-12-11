@@ -45,11 +45,14 @@
     var overlay = document.getElementById("search-overlay");
     var input = document.getElementById("search-input");
     var results = document.getElementById("search-results");
+    var closeButton = overlay ? overlay.querySelector("[data-close-search]") : null;
     var triggers = document.querySelectorAll("[data-open-search]");
     if (!overlay || !input || !results) return;
 
-    var selectedIndex = 0;
+    var selectedIndex = -1;
     var currentItems = [];
+    var returnFocus = null;
+    var previousOverflow = "";
 
     function loadBlogIndex() {
       var el = document.getElementById("blog-index");
@@ -62,8 +65,17 @@
       return Array.isArray(window.__blogIndex) ? window.__blogIndex : [];
     }
 
+    function syncSearchViewport() {
+      if (overlay.hidden) return;
+      var viewport = window.visualViewport;
+      overlay.style.height = (viewport ? viewport.height : window.innerHeight) + "px";
+      overlay.style.top = (viewport ? viewport.offsetTop : 0) + "px";
+      overlay.style.bottom = "auto";
+    }
+
     function renderList(query) {
-      var q = String(query || "").trim().toLowerCase();
+      var rawQuery = String(query || "").trim();
+      var q = rawQuery.toLowerCase();
       var index = loadBlogIndex();
       var hits = index.filter(function (p) {
         if (!q) return true;
@@ -82,13 +94,20 @@
       });
 
       currentItems = hits;
-      selectedIndex = 0;
+      selectedIndex = hits.length ? 0 : -1;
       results.textContent = "";
+      input.removeAttribute("aria-activedescendant");
 
       if (hits.length === 0) {
         var empty = document.createElement("div");
         empty.className = "search-empty";
-        empty.textContent = "未找到匹配的文章";
+        empty.setAttribute("role", "status");
+        var emptyTitle = document.createElement("strong");
+        emptyTitle.textContent = rawQuery ? "未找到与“" + rawQuery + "”匹配的文章" : "暂无已发布文章";
+        var emptyHint = document.createElement("span");
+        emptyHint.textContent = rawQuery ? "请尝试标题、标签或摘要中的其他关键词。" : "文章正式发布后会出现在搜索结果中。";
+        empty.appendChild(emptyTitle);
+        empty.appendChild(emptyHint);
         results.appendChild(empty);
         return;
       }
@@ -96,7 +115,10 @@
       hits.forEach(function (post, idx) {
         var link = document.createElement("a");
         link.className = "search-item" + (idx === 0 ? " selected" : "");
+        link.id = "search-result-" + idx;
         link.href = post.url || "#";
+        link.setAttribute("role", "option");
+        link.setAttribute("aria-selected", idx === 0 ? "true" : "false");
 
         var head = document.createElement("div");
         head.className = "search-item-head";
@@ -133,72 +155,125 @@
         }
 
         link.addEventListener("mouseenter", function () {
-          setSelected(idx);
+          setSelected(idx, false);
+        });
+        link.addEventListener("focus", function () {
+          setSelected(idx, false);
         });
         results.appendChild(link);
       });
+      input.setAttribute("aria-activedescendant", "search-result-0");
     }
 
-    function setSelected(idx) {
+    function setSelected(idx, moveFocus) {
       var nodes = results.querySelectorAll(".search-item");
-      if (!nodes.length) return;
+      if (!nodes.length) {
+        selectedIndex = -1;
+        input.removeAttribute("aria-activedescendant");
+        return;
+      }
       selectedIndex = ((idx % nodes.length) + nodes.length) % nodes.length;
       nodes.forEach(function (n, i) {
-        n.classList.toggle("selected", i === selectedIndex);
+        var selected = i === selectedIndex;
+        n.classList.toggle("selected", selected);
+        n.setAttribute("aria-selected", selected ? "true" : "false");
       });
       var active = nodes[selectedIndex];
-      if (active && active.scrollIntoView) {
-        active.scrollIntoView({ block: "nearest" });
-      }
+      input.setAttribute("aria-activedescendant", active.id);
+      if (active.scrollIntoView) active.scrollIntoView({ block: "nearest" });
+      if (moveFocus) active.focus({ preventScroll: true });
     }
 
     function openModal() {
+      if (!overlay.hidden) return;
+      returnFocus = document.activeElement;
+      previousOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
       overlay.hidden = false;
+      triggers.forEach(function (btn) { btn.setAttribute("aria-expanded", "true"); });
+      input.setAttribute("aria-expanded", "true");
       input.value = "";
       renderList("");
+      syncSearchViewport();
       window.setTimeout(function () {
-        input.focus();
+        if (!overlay.hidden) input.focus();
       }, 10);
     }
 
     function closeModal() {
+      if (overlay.hidden) return;
       overlay.hidden = true;
+      document.body.style.overflow = previousOverflow;
+      triggers.forEach(function (btn) { btn.setAttribute("aria-expanded", "false"); });
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+      if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === "function") {
+        returnFocus.focus({ preventScroll: true });
+      } else if (triggers[0]) {
+        triggers[0].focus({ preventScroll: true });
+      }
+      returnFocus = null;
     }
 
     triggers.forEach(function (btn) {
       btn.addEventListener("click", openModal);
     });
+    if (closeButton) closeButton.addEventListener("click", closeModal);
 
     overlay.addEventListener("click", function (e) {
       if (e.target === overlay) closeModal();
+    });
+
+    overlay.addEventListener("keydown", function (e) {
+      if (e.key === "Tab") {
+        var focusable = [input];
+        if (closeButton) focusable.push(closeButton);
+        Array.prototype.forEach.call(results.querySelectorAll(".search-item"), function (item) {
+          focusable.push(item);
+        });
+        var first = focusable[0];
+        var last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") &&
+          (document.activeElement === input || (document.activeElement && document.activeElement.classList.contains("search-item")))) {
+        e.preventDefault();
+        var delta = e.key === "ArrowDown" ? 1 : -1;
+        var moveFocus = document.activeElement && document.activeElement.classList.contains("search-item");
+        setSelected(selectedIndex + delta, moveFocus);
+      } else if (e.key === "Enter" && document.activeElement === input && currentItems[selectedIndex]) {
+        e.preventDefault();
+        window.location.href = currentItems[selectedIndex].url;
+      }
     });
 
     input.addEventListener("input", function () {
       renderList(input.value);
     });
 
-    input.addEventListener("keydown", function (e) {
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setSelected(selectedIndex + 1);
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setSelected(selectedIndex - 1);
-      } else if (e.key === "Enter" && currentItems[selectedIndex]) {
-        e.preventDefault();
-        window.location.href = currentItems[selectedIndex].url;
-      }
-    });
-
     document.addEventListener("keydown", function (e) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === "k") {
         e.preventDefault();
         if (overlay.hidden) openModal();
         else closeModal();
       } else if (e.key === "Escape" && !overlay.hidden) {
+        e.preventDefault();
         closeModal();
       }
     });
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", syncSearchViewport);
+      window.visualViewport.addEventListener("scroll", syncSearchViewport);
+    }
+    window.addEventListener("resize", syncSearchViewport);
   }
 
   // ── 首页标签筛选条 ────────────────────────────────────────────────────
@@ -215,7 +290,9 @@
     function applyTag(tag, syncUrl) {
       var target = String(tag || "");
       pills.forEach(function (btn) {
-        btn.classList.toggle("active", (btn.getAttribute("data-tag") || "") === target);
+        var active = (btn.getAttribute("data-tag") || "") === target;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
       });
 
       var visibleTotal = 0;
@@ -248,10 +325,31 @@
     }
 
     bar.addEventListener("click", function (e) {
+      var clear = e.target.closest("[data-clear-filter]");
       var btn = e.target.closest("button[data-tag]");
-      if (!btn) return;
-      applyTag(btn.getAttribute("data-tag") || "", true);
+      if (!clear && !btn) return;
+      applyTag(clear ? "" : btn.getAttribute("data-tag") || "", true);
     });
+
+    bar.addEventListener("keydown", function (e) {
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].indexOf(e.key) < 0) return;
+      var current = e.target.closest("button[data-tag]");
+      if (!current) return;
+      e.preventDefault();
+      var index = pills.indexOf(current);
+      var next = e.key === "Home" ? 0 : e.key === "End" ? pills.length - 1 :
+        (index + (e.key === "ArrowRight" ? 1 : -1) + pills.length) % pills.length;
+      pills[next].focus();
+    });
+
+    if (emptyNotice) {
+      emptyNotice.addEventListener("click", function (e) {
+        if (e.target.closest("[data-clear-filter]")) {
+          applyTag("", true);
+          if (pills[0]) pills[0].focus();
+        }
+      });
+    }
 
     // 列表卡片内的标签也可直接点击筛选
     document.addEventListener("click", function (e) {
@@ -289,13 +387,17 @@
         }
         if (headings.length > 0) {
           var activeId = headings[0].id;
+          var activationOffset = window.innerWidth <= 1079 ? 132 : 120;
           for (var i = 0; i < headings.length; i++) {
-            if (headings[i].getBoundingClientRect().top <= 120) {
+            if (headings[i].getBoundingClientRect().top <= activationOffset) {
               activeId = headings[i].id;
             }
           }
           tocLinks.forEach(function (a) {
-            a.classList.toggle("active", a.getAttribute("data-toc") === activeId);
+            var active = a.getAttribute("data-toc") === activeId;
+            a.classList.toggle("active", active);
+            if (active) a.setAttribute("aria-current", "location");
+            else a.removeAttribute("aria-current");
           });
         }
       }
@@ -311,6 +413,27 @@
     if (topBtn) {
       topBtn.addEventListener("click", function () {
         window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    }
+
+    var mobileToc = document.querySelector(".mobile-toc");
+    if (mobileToc) {
+      mobileToc.addEventListener("click", function (e) {
+        var link = e.target.closest("a[data-toc]");
+        if (!link) return;
+        var target = document.getElementById(link.getAttribute("data-toc"));
+        if (!target) return;
+        e.preventDefault();
+        mobileToc.removeAttribute("open");
+        if (window.history && window.history.pushState) {
+          window.history.pushState(null, "", "#" + encodeURIComponent(target.id));
+        }
+        target.setAttribute("tabindex", "-1");
+        target.focus({ preventScroll: true });
+        window.requestAnimationFrame(function () {
+          target.scrollIntoView({ block: "start", behavior: "smooth" });
+          onScroll();
+        });
       });
     }
 
@@ -331,20 +454,45 @@
         }, 1800);
       }
 
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(showCopied, function () {});
-      } else {
+      function showCopyFailed() {
+        btn.textContent = "复制失败";
+        window.setTimeout(function () { btn.textContent = "复制"; }, 1800);
+      }
+
+      function fallbackCopy() {
         var ta = document.createElement("textarea");
         ta.value = text;
+        ta.setAttribute("readonly", "");
         ta.style.position = "fixed";
         ta.style.opacity = "0";
         document.body.appendChild(ta);
         ta.select();
+        var copied = false;
         try {
-          document.execCommand("copy");
-          showCopied();
+          copied = document.execCommand("copy");
         } catch (_err) {}
         document.body.removeChild(ta);
+        if (copied) showCopied();
+        else showCopyFailed();
+      }
+
+      var copySettled = false;
+      var copyTimer = 0;
+      function settleCopy(callback) {
+        if (copySettled) return;
+        copySettled = true;
+        if (copyTimer) window.clearTimeout(copyTimer);
+        callback();
+      }
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        copyTimer = window.setTimeout(function () { settleCopy(fallbackCopy); }, 1000);
+        navigator.clipboard.writeText(text).then(
+          function () { settleCopy(showCopied); },
+          function () { settleCopy(fallbackCopy); },
+        );
+      } else {
+        fallbackCopy();
       }
     });
   }

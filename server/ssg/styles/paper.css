@@ -12,7 +12,7 @@
 
 .paper-workspace {
   display: grid;
-  grid-template-columns: minmax(440px, var(--paper-notes-size, 44%)) 14px minmax(560px, 1fr);
+  grid-template-columns: minmax(360px, var(--paper-notes-size, 44%)) 14px minmax(480px, 1fr);
   align-items: stretch;
   height: clamp(540px, 78vh, 900px);
 }
@@ -221,8 +221,13 @@ a.paper-ref.active {
   align-items: center;
   gap: 5px;
   padding: 4px 7px;
+  border: 0;
   border-radius: 5px;
+  background: transparent;
   color: var(--accent);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 .paper-back-notes:hover {
@@ -273,7 +278,17 @@ a.paper-ref.active {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
-@media (max-width: 1099px) {
+@media (min-width: 900px) and (max-width: 1099px) {
+  .paper-workspace {
+    grid-template-columns: minmax(320px, var(--paper-notes-size, 44%)) 14px minmax(420px, 1fr);
+  }
+
+  .paper-notes {
+    padding: 24px 20px;
+  }
+}
+
+@media (max-width: 899px) {
   .paper-workspace {
     grid-template-columns: minmax(0, 1fr);
     height: auto;
@@ -296,9 +311,6 @@ a.paper-ref.active {
   .paper-reader-fallback {
     min-height: 280px;
   }
-}
-
-@media (max-width: 899px) {
   .paper-workspace[data-paper-ready="true"] {
     gap: 12px;
   }
@@ -312,15 +324,26 @@ a.paper-ref.active {
   }
 
   .paper-mobile-tabs button {
-    min-height: 36px;
-    padding: 5px 16px;
+    min-height: 44px;
+    padding: 7px 16px;
     flex: 1;
+    border: 0 solid transparent;
     border-radius: 6px;
+    background: transparent;
     color: var(--text-secondary);
+    font: inherit;
     font-size: 14px;
+    cursor: pointer;
+  }
+
+  .paper-mobile-tabs button:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
   }
 
   .paper-mobile-tabs button[aria-selected="true"] {
+    border-width: 1px;
+    border-color: color-mix(in srgb, var(--accent) 30%, transparent);
     background: var(--bg-primary);
     box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
     color: var(--accent);
@@ -328,7 +351,9 @@ a.paper-ref.active {
 
   .paper-workspace[data-paper-ready="true"] :is(.paper-notes, .paper-reader) {
     height: min(76vh, 760px);
+    height: min(76dvh, 760px);
     min-height: min(420px, calc(100vh - 150px));
+    min-height: min(420px, calc(100dvh - 150px));
   }
 
   .paper-workspace[data-paper-ready="true"] .paper-notes {
@@ -345,7 +370,13 @@ a.paper-ref.active {
   }
 
   .paper-workspace[data-paper-ready="true"] .paper-reader-head {
+    min-height: 52px;
     padding-left: 8px;
+  }
+
+  .paper-workspace[data-paper-ready="true"] .paper-back-notes {
+    min-height: 44px;
+    padding: 8px 12px;
   }
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ChevronLeft,
@@ -8,6 +8,7 @@ import {
   Maximize,
   Maximize2,
   Minimize,
+  MoreHorizontal,
   PanelLeft,
   RotateCw,
   Search,
@@ -70,6 +71,9 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
   const [rotation, setRotation] = useState(0);
   const [visiblePages, setVisiblePages] = useState<Set<number>>(new Set([0, 1]));
   const [thumbnailsOpen, setThumbnailsOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const secondaryToolsId = useId();
+  const [pageError, setPageError] = useState("");
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenFallback, setFullscreenFallback] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -86,6 +90,7 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
   const fullscreenFallbackRef = useRef(false);
   const bodyOverflowRef = useRef("");
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const searchBarRef = useRef<HTMLDivElement | null>(null);
   const pinchRef = useRef<{ distance: number; scale: number } | null>(null);
   const pageElementsRef = useRef(new Map<number, HTMLDivElement>());
   const pageViewportsRef = useRef(new Map<number, { viewport: PageViewport; scale: number; rotation: number }>());
@@ -100,6 +105,27 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
   latestRef.current = { currentPage, pageCount, scale, scaleMode, rotation };
 
   useEffect(() => setPageDraft(String(currentPage + 1)), [currentPage]);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    const revealSearch = () => requestAnimationFrame(() => {
+      const bar = searchBarRef.current;
+      if (!bar) return;
+      const rect = bar.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const top = viewport?.offsetTop || 0;
+      const bottom = top + (viewport?.height || window.innerHeight);
+      if (rect.top < top || rect.bottom > bottom) bar.scrollIntoView({ block: "center", behavior: "auto" });
+    });
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", revealSearch);
+    window.addEventListener("resize", revealSearch);
+    revealSearch();
+    return () => {
+      viewport?.removeEventListener("resize", revealSearch);
+      window.removeEventListener("resize", revealSearch);
+    };
+  }, [searchOpen]);
 
   useEffect(() => {
     try {
@@ -134,36 +160,39 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
   const scrollToPage = useCallback((pageIndex: number) => {
     const scroller = scrollerRef.current;
     const element = pageElementsRef.current.get(pageIndex);
-    if (!scroller || !element) return;
+    if (!scroller || !element || scroller.clientWidth <= 0 || scroller.clientHeight <= 0) return false;
     scroller.scrollTop = Math.max(0, element.offsetTop - 16);
+    return true;
   }, []);
+
+  const flushPendingScroll = useCallback((pageIndex?: number) => {
+    const pending = pendingScrollRef.current;
+    if (!pending || (pageIndex !== undefined && pending.pageIndex !== pageIndex)) return;
+    if (pending.scale !== latestRef.current.scale || pending.rotation !== latestRef.current.rotation) return;
+    if (scrollToPage(pending.pageIndex)) pendingScrollRef.current = null;
+  }, [scrollToPage]);
 
   const goToPage = useCallback((pageIndex: number) => {
     const latest = latestRef.current;
     if (latest.pageCount <= 0) return;
     const target = Math.max(0, Math.min(pageIndex, latest.pageCount - 1));
+    setPageError("");
     latestRef.current.currentPage = target;
     setCurrentPage(target);
     setVisiblePages(new Set(Array.from({ length: Math.min(5, latest.pageCount) }, (_, offset) => (
       Math.max(0, Math.min(latest.pageCount - 1, target + offset - 2))
     ))));
     pendingScrollRef.current = { pageIndex: target, scale: latest.scale, rotation: latest.rotation };
-    requestAnimationFrame(() => scrollToPage(target));
-  }, [scrollToPage]);
+    requestAnimationFrame(() => flushPendingScroll(target));
+  }, [flushPendingScroll]);
 
   const onRendered = useCallback((pageIndex: number, viewport: PageViewport) => {
     pageViewportsRef.current.set(pageIndex, { viewport, scale: latestRef.current.scale, rotation: latestRef.current.rotation });
     const waiters = renderWaitersRef.current.get(pageIndex) || [];
     renderWaitersRef.current.delete(pageIndex);
     waiters.forEach((resolve) => resolve());
-    const pending = pendingScrollRef.current;
-    if (!pending || pending.pageIndex !== pageIndex || pending.scale !== latestRef.current.scale || pending.rotation !== latestRef.current.rotation) return;
-    requestAnimationFrame(() => {
-      if (pendingScrollRef.current !== pending) return;
-      scrollToPage(pageIndex);
-      pendingScrollRef.current = null;
-    });
-  }, [scrollToPage]);
+    requestAnimationFrame(() => flushPendingScroll(pageIndex));
+  }, [flushPendingScroll]);
 
   const waitForPage = useCallback((pageIndex: number) => {
     const rendered = pageViewportsRef.current.get(pageIndex);
@@ -232,7 +261,7 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
 
   const calculateFit = useCallback(async (mode: "width" | "page") => {
     const scroller = scrollerRef.current;
-    if (!doc || !scroller) return;
+    if (!doc || !scroller || scroller.clientWidth <= 0 || scroller.clientHeight <= 0) return;
     const request = ++fitRequestRef.current;
     latestRef.current.scaleMode = mode;
     setScaleMode(mode);
@@ -247,8 +276,8 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
     pendingScrollRef.current = { pageIndex: latestRef.current.currentPage, scale: nextScale, rotation: latestRef.current.rotation };
     latestRef.current.scale = nextScale;
     setScale(nextScale);
-    requestAnimationFrame(() => scrollToPage(latestRef.current.currentPage));
-  }, [doc, scrollToPage]);
+    requestAnimationFrame(() => flushPendingScroll(latestRef.current.currentPage));
+  }, [doc, flushPendingScroll]);
 
   useEffect(() => {
     const mode = latestRef.current.scaleMode;
@@ -262,10 +291,11 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
     if (!scroller || !doc) return;
     const observer = new ResizeObserver(() => {
       if (latestRef.current.scaleMode !== "custom") void calculateFit(latestRef.current.scaleMode);
+      requestAnimationFrame(() => flushPendingScroll());
     });
     observer.observe(scroller);
     return () => observer.disconnect();
-  }, [doc, calculateFit]);
+  }, [doc, calculateFit, flushPendingScroll]);
 
   const changeScale = useCallback((next: number) => {
     const value = Math.max(0.25, Math.min(5, next));
@@ -276,6 +306,15 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
     pendingScrollRef.current = { pageIndex: latestRef.current.currentPage, scale: value, rotation: latestRef.current.rotation };
     setScale(value);
   }, []);
+
+  const commitPageDraft = () => {
+    const target = Number(pageDraft);
+    if (!Number.isInteger(target) || target < 1 || target > pageCount) {
+      setPageError(`请输入 1–${pageCount} 的页码`);
+      return;
+    }
+    goToPage(target - 1);
+  };
 
   const changeRotation = useCallback(() => {
     const latest = latestRef.current;
@@ -376,6 +415,7 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
     if (!doc || !query) {
       setSearchMatches([]);
       setSearchIndex(-1);
+      setSearchError(query ? "PDF 尚未加载完成" : "请输入要搜索的文字");
       return;
     }
     setSearching(true);
@@ -494,11 +534,16 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
       if (anchor.rects.length) {
         highlightTimerRef.current = window.setTimeout(() => {
           if (generation === anchorGenerationRef.current) setHighlight(null);
-        }, 1900);
+        }, 2400);
       }
-      setAnchorMessage(anchorConflicts.has(anchorId)
-        ? { type: "status", text: "该 Anchor ID 存在冲突，已按正文中首次出现的引用定位。" }
-        : null);
+      setAnchorMessage({
+        type: "status",
+        text: anchorConflicts.has(anchorId)
+          ? `已定位到第 ${anchor.pageIndex + 1} 页；该 Anchor ID 存在冲突，已按正文中首次出现的引用定位。`
+          : anchor.rects.length
+            ? `已定位到第 ${anchor.pageIndex + 1} 页，目标区域已高亮。`
+            : `已定位到第 ${anchor.pageIndex + 1} 页。`,
+      });
       return true;
     } catch (navigationError) {
       if (generation !== anchorGenerationRef.current) return false;
@@ -547,39 +592,49 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
   }, [activeAnchorId, mountElement]);
 
   return (
-    <section ref={viewerRef} className={`pdf-viewer paper-reader-app${fullscreenFallback ? " paper-reader-expanded" : ""}`} aria-label="论文 PDF 阅读器">
-      <div className="pdf-toolbar">
-        <button type="button" className={thumbnailsOpen ? "active" : ""} onClick={() => setThumbnailsOpen((value) => !value)} disabled={!doc} title="缩略图导航" aria-label="缩略图导航" aria-expanded={thumbnailsOpen}><PanelLeft /></button>
-        <button type="button" onClick={() => goToPage(currentPage - 1)} disabled={!doc || currentPage <= 0} title="上一页" aria-label="上一页"><ChevronLeft /></button>
-        <div className="pdf-page-input">
-          <input
-            aria-label="PDF 页码"
-            value={pageDraft}
-            inputMode="numeric"
-            disabled={!doc}
-            onChange={(event) => setPageDraft(event.target.value.replace(/\D/g, ""))}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") goToPage(Number(pageDraft) - 1);
-            }}
-            onBlur={() => setPageDraft(String(currentPage + 1))}
-          />
-          <span>/ {pageCount || "–"}</span>
+    <section ref={viewerRef} className={`pdf-viewer paper-reader-app${fullscreenFallback ? " paper-reader-expanded" : ""}`} data-tools-open={toolsOpen} aria-label="论文 PDF 阅读器">
+      <div className="pdf-toolbar" aria-label="PDF 阅读工具">
+        <div className="pdf-toolbar-group pdf-navigation-tools" role="group" aria-label="页面导航">
+          <button type="button" onClick={() => goToPage(currentPage - 1)} disabled={!doc || currentPage <= 0} title="上一页" aria-label="上一页"><ChevronLeft /></button>
+          <div className="pdf-page-input">
+            <input
+              aria-label="PDF 页码"
+              aria-invalid={Boolean(pageError)}
+              value={pageDraft}
+              inputMode="numeric"
+              disabled={!doc}
+              onChange={(event) => { setPageDraft(event.target.value.replace(/\D/g, "")); setPageError(""); }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") commitPageDraft();
+              }}
+              onBlur={() => { setPageDraft(String(currentPage + 1)); setPageError(""); }}
+            />
+            <span>/ {pageCount || "–"}</span>
+          </div>
+          <button type="button" onClick={() => goToPage(currentPage + 1)} disabled={!doc || currentPage >= pageCount - 1} title="下一页" aria-label="下一页"><ChevronRight /></button>
         </div>
-        <button type="button" onClick={() => goToPage(currentPage + 1)} disabled={!doc || currentPage >= pageCount - 1} title="下一页" aria-label="下一页"><ChevronRight /></button>
-        <span className="pdf-toolbar-separator" />
-        <button type="button" onClick={() => changeScale(scale - 0.1)} disabled={!doc} title="缩小" aria-label="缩小"><ZoomOut /></button>
-        <span className="pdf-zoom-label">{Math.round(scale * 100)}%</span>
-        <button type="button" onClick={() => changeScale(scale + 0.1)} disabled={!doc} title="放大" aria-label="放大"><ZoomIn /></button>
-        <button type="button" className={scaleMode === "width" ? "active" : ""} onClick={() => void calculateFit("width")} disabled={!doc} title="适应宽度"><Maximize2 /></button>
-        <button type="button" className={scaleMode === "page" ? "active" : ""} onClick={() => void calculateFit("page")} disabled={!doc} title="适应页面"><Square /></button>
-        <button type="button" onClick={changeRotation} disabled={!doc} title="顺时针旋转" aria-label="顺时针旋转"><RotateCw /></button>
-        <button type="button" className={searchOpen ? "active" : ""} onClick={() => setSearchOpen((value) => !value)} disabled={!doc} title="全文搜索"><Search /></button>
-        <a className="pdf-download" href={manifest.pdfUrl} download={`${manifest.paperId}.pdf`} title="下载原始 PDF" aria-label="下载原始 PDF"><Download /></a>
-        <button type="button" onClick={() => void toggleFullscreen()} disabled={!doc} title={fullscreen ? "退出全屏" : "全屏阅读"} aria-label={fullscreen ? "退出全屏" : "全屏阅读"}>{fullscreen ? <Minimize /> : <Maximize />}</button>
+        <div className="pdf-toolbar-group pdf-zoom-tools" role="group" aria-label="缩放与页面适配">
+          <button type="button" onClick={() => changeScale(scale - 0.1)} disabled={!doc || scale <= 0.25} title="缩小" aria-label="缩小"><ZoomOut /></button>
+          <span className="pdf-zoom-label" role="status" aria-label="当前缩放比例">{Math.round(scale * 100)}%</span>
+          <button type="button" onClick={() => changeScale(scale + 0.1)} disabled={!doc || scale >= 5} title="放大" aria-label="放大"><ZoomIn /></button>
+          <button type="button" className={scaleMode === "width" ? "active" : ""} onClick={() => void calculateFit("width")} disabled={!doc} title="适应宽度" aria-label="适应宽度" aria-pressed={scaleMode === "width"}><Maximize2 /></button>
+          <button type="button" className={scaleMode === "page" ? "active" : ""} onClick={() => void calculateFit("page")} disabled={!doc} title="适应页面" aria-label="适应页面" aria-pressed={scaleMode === "page"}><Square /></button>
+        </div>
+        <div className="pdf-toolbar-group pdf-primary-tools" role="group" aria-label="阅读与显示">
+          <button type="button" className={searchOpen ? "active" : ""} onClick={() => setSearchOpen((value) => !value)} disabled={!doc} title="全文搜索" aria-label="全文搜索" aria-expanded={searchOpen}><Search /></button>
+          <button type="button" className={fullscreen ? "active" : ""} onClick={() => void toggleFullscreen()} disabled={!doc} title={fullscreen ? "退出全屏" : "全屏阅读"} aria-label={fullscreen ? "退出全屏" : "全屏阅读"} aria-pressed={fullscreen}>{fullscreen ? <Minimize /> : <Maximize />}</button>
+          <button type="button" className="pdf-more-toggle" onClick={() => setToolsOpen((value) => !value)} title={toolsOpen ? "收起更多工具" : "更多 PDF 工具"} aria-label={toolsOpen ? "收起更多工具" : "更多 PDF 工具"} aria-expanded={toolsOpen} aria-controls={secondaryToolsId}><MoreHorizontal /><span>更多</span></button>
+        </div>
+        <div id={secondaryToolsId} className="pdf-toolbar-group pdf-toolbar-secondary" role="group" aria-label="更多 PDF 工具">
+          <button type="button" className={thumbnailsOpen ? "active" : ""} onClick={() => setThumbnailsOpen((value) => !value)} disabled={!doc} title="缩略图导航" aria-label="缩略图导航" aria-expanded={thumbnailsOpen} aria-pressed={thumbnailsOpen}><PanelLeft /><span>缩略图</span></button>
+          <button type="button" onClick={changeRotation} disabled={!doc} title="顺时针旋转" aria-label="顺时针旋转"><RotateCw /><span>旋转</span></button>
+          <a className="pdf-download" href={manifest.pdfUrl} download={`${manifest.paperId}.pdf`} title="下载原始 PDF" aria-label="下载原始 PDF"><Download /><span>下载</span></a>
+        </div>
       </div>
+      {pageError && <div className="pdf-page-feedback" role="alert">{pageError}</div>}
 
       {searchOpen && (
-        <div className="pdf-search-bar">
+        <div ref={searchBarRef} className="pdf-search-bar">
           <Search />
           <input
             autoFocus
@@ -594,11 +649,11 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
               else void runSearch();
             }}
           />
-          <button type="button" onClick={() => void runSearch()} disabled={searching}>{searching ? "搜索中" : "搜索"}</button>
-          <span role="status">{searchError || (searchMatches.length ? `${searchIndex + 1}/${searchMatches.length} 页命中` : "无结果")}</span>
-          <button type="button" onClick={() => stepSearch(-1)} disabled={!searchMatches.length} title="上一处命中"><ChevronLeft /></button>
-          <button type="button" onClick={() => stepSearch(1)} disabled={!searchMatches.length} title="下一处命中"><ChevronRight /></button>
-          <button type="button" onClick={() => { changeSearchQuery(""); setSearchOpen(false); }} title="关闭搜索"><X /></button>
+          <button type="button" onClick={() => void runSearch()} disabled={searching} aria-label={searching ? "正在搜索 PDF" : "执行 PDF 搜索"}>{searching ? "搜索中" : "搜索"}</button>
+          <span className="pdf-search-status" role="status">{searching ? "正在逐页搜索…" : searchError || (searchMatches.length ? `第 ${searchIndex + 1}/${searchMatches.length} 个命中页 · 共 ${searchMatches.reduce((total, match) => total + match.count, 0)} 处` : searchQuery.trim() ? "无结果" : "输入文字后按 Enter 搜索")}</span>
+          <button type="button" onClick={() => stepSearch(-1)} disabled={!searchMatches.length} title="上一处命中" aria-label="上一处命中"><ChevronLeft /></button>
+          <button type="button" onClick={() => stepSearch(1)} disabled={!searchMatches.length} title="下一处命中" aria-label="下一处命中"><ChevronRight /></button>
+          <button type="button" onClick={() => { changeSearchQuery(""); setSearchOpen(false); }} title="关闭搜索" aria-label="关闭搜索"><X /></button>
         </div>
       )}
 
@@ -624,7 +679,8 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
           className={`paper-reader-anchor-message ${anchorMessage.type}`}
           role={anchorMessage.type === "error" ? "alert" : "status"}
         >
-          {anchorMessage.text}
+          <span>{anchorMessage.text}</span>
+          <button type="button" onClick={() => setAnchorMessage(null)} aria-label="关闭定位反馈" title="关闭定位反馈"><X /></button>
         </div>
       )}
 

@@ -241,6 +241,7 @@ export async function startBlogServer(overrides = {}) {
         if (!rel.endsWith(".html") && (await tryServeStaticFile(res, STATIC, rel + ".html", { csp: BLOG_HTML_CSP }))) {
           return;
         }
+        if (await tryServeStaticFile(res, STATIC, "404.html", { csp: BLOG_HTML_CSP, status: 404 })) return;
       }
 
       return sendJson(res, 404, { error: "not found" }, { buildId });

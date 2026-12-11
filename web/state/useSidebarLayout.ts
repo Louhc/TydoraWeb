@@ -6,7 +6,7 @@ export const SIDE_MIN_W = 190;
 export const SIDE_MAX_W = 480;
 const SIDE_COLLAPSE_W = 120;
 const SIDE_DRAG_PX = 10;
-const MOBILE_BREAKPOINT = 768;
+const MOBILE_BREAKPOINT = 900;
 
 function checkIsMobile(): boolean {
   if (typeof window === "undefined") return false;
@@ -46,7 +46,7 @@ export interface PullState {
 /**
  * 三栏工作台布局状态：
  * - 桌面端：左栏默认 ~240px 可拖拽调宽、`Cmd/Ctrl + \` 折叠/展开；右抽屉默认收起，支持拖拽调宽；
- * - 移动端（< 768px）：两侧抽屉默认收起、互不共存、以浮层滑出，避免挤压正文编辑区，且不覆盖桌面端持久化布局。
+ * - 移动端与平板（< 900px）：两侧抽屉默认收起、互不共存、以浮层滑出，避免挤压正文编辑区，且不覆盖桌面端持久化布局。
  */
 export function useSidebarLayout() {
   const [isMobile, setIsMobile] = useState<boolean>(checkIsMobile);

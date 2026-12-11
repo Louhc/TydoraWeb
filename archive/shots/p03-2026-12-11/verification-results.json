@@ -1,0 +1,1030 @@
+{
+  "generatedAt": "2026-12-11T05:54:10.356Z",
+  "screenshots": [
+    "01-public-desktop-light.png",
+    "02-public-desktop-dark.png",
+    "03-public-1024-dual.png",
+    "04-public-mobile-notes.png",
+    "05-public-mobile-pdf.png",
+    "06-public-mobile-more.png",
+    "07-public-mobile-search.png",
+    "07b-public-mobile-short-search.png",
+    "08-public-mobile-anchor.png",
+    "09-public-mobile-dark.png",
+    "10-workspace-desktop-light.png",
+    "11-workspace-mobile-pdf.png",
+    "12-workspace-mobile-more.png",
+    "13-workspace-mobile-dark.png"
+  ],
+  "measurements": {
+    "public-1440-light": {
+      "activePage": 0,
+      "path": "/papers/p03.html",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentWidth": 1425,
+      "horizontalOverflow": false,
+      "panel": "notes",
+      "notes": {
+        "x": 28,
+        "y": 139,
+        "width": 602,
+        "height": 702,
+        "right": 630,
+        "bottom": 841
+      },
+      "pdf": {
+        "x": 644,
+        "y": 139,
+        "width": 753,
+        "height": 702,
+        "right": 1397,
+        "bottom": 841
+      },
+      "toolbar": {
+        "x": 645,
+        "y": 186,
+        "width": 751,
+        "height": 43,
+        "right": 1396,
+        "bottom": 229
+      },
+      "toolbarClient": 751,
+      "toolbarScroll": 751,
+      "toolbarOverflow": false,
+      "smallControls": [],
+      "touchControls": [
+        {
+          "label": "上一页",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "下一页",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "缩小",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "放大",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "适应宽度",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "适应页面",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "全文搜索",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "全屏阅读",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "缩略图导航",
+          "width": 68,
+          "height": 32
+        },
+        {
+          "label": "顺时针旋转",
+          "width": 57,
+          "height": 32
+        },
+        {
+          "label": "下载原始 PDF",
+          "width": 57,
+          "height": 32
+        }
+      ],
+      "canvas": {
+        "x": 669,
+        "y": 245,
+        "width": 688,
+        "height": 890,
+        "right": 1357,
+        "bottom": 1135
+      },
+      "scrollerClient": 736,
+      "scrollerScroll": 736,
+      "pdfHorizontalOverflow": false,
+      "offscreenControls": [],
+      "moreDisplay": "none",
+      "secondaryDisplay": "flex"
+    },
+    "public-1024-dual": {
+      "activePage": 0,
+      "path": "/papers/p03.html",
+      "viewport": {
+        "width": 1024,
+        "height": 800
+      },
+      "documentWidth": 1009,
+      "horizontalOverflow": false,
+      "panel": "notes",
+      "notes": {
+        "x": 28,
+        "y": 139,
+        "width": 419,
+        "height": 624,
+        "right": 447,
+        "bottom": 763
+      },
+      "pdf": {
+        "x": 461,
+        "y": 139,
+        "width": 520,
+        "height": 624,
+        "right": 981,
+        "bottom": 763
+      },
+      "toolbar": {
+        "x": 462,
+        "y": 186,
+        "width": 518,
+        "height": 80,
+        "right": 980,
+        "bottom": 266
+      },
+      "toolbarClient": 518,
+      "toolbarScroll": 518,
+      "toolbarOverflow": false,
+      "smallControls": [],
+      "touchControls": [
+        {
+          "label": "上一页",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "下一页",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "缩小",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "放大",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "适应宽度",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "适应页面",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "全文搜索",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "全屏阅读",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "缩略图导航",
+          "width": 68,
+          "height": 32
+        },
+        {
+          "label": "顺时针旋转",
+          "width": 57,
+          "height": 32
+        },
+        {
+          "label": "下载原始 PDF",
+          "width": 57,
+          "height": 32
+        }
+      ],
+      "canvas": {
+        "x": 486,
+        "y": 282,
+        "width": 455,
+        "height": 588,
+        "right": 941,
+        "bottom": 870
+      },
+      "scrollerClient": 503,
+      "scrollerScroll": 503,
+      "pdfHorizontalOverflow": false,
+      "offscreenControls": [],
+      "moreDisplay": "none",
+      "secondaryDisplay": "flex"
+    },
+    "public-768-notes": {
+      "activePage": 0,
+      "path": "/papers/p03.html",
+      "viewport": {
+        "width": 768,
+        "height": 900
+      },
+      "documentWidth": 753,
+      "horizontalOverflow": false,
+      "panel": "notes",
+      "notes": {
+        "x": 28,
+        "y": 203,
+        "width": 697,
+        "height": 684,
+        "right": 725,
+        "bottom": 887
+      },
+      "pdf": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "toolbar": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "toolbarClient": 0,
+      "toolbarScroll": 0,
+      "toolbarOverflow": false,
+      "smallControls": [],
+      "touchControls": [],
+      "canvas": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "scrollerClient": 0,
+      "scrollerScroll": 0,
+      "pdfHorizontalOverflow": false,
+      "offscreenControls": [],
+      "moreDisplay": "none",
+      "secondaryDisplay": "flex"
+    },
+    "public-768-pdf": {
+      "activePage": 0,
+      "path": "/papers/p03.html",
+      "viewport": {
+        "width": 768,
+        "height": 900
+      },
+      "documentWidth": 753,
+      "horizontalOverflow": false,
+      "panel": "pdf",
+      "notes": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "pdf": {
+        "x": 28,
+        "y": 203,
+        "width": 697,
+        "height": 684,
+        "right": 725,
+        "bottom": 887
+      },
+      "toolbar": {
+        "x": 29,
+        "y": 256,
+        "width": 695,
+        "height": 107,
+        "right": 724,
+        "bottom": 363
+      },
+      "toolbarClient": 695,
+      "toolbarScroll": 695,
+      "toolbarOverflow": false,
+      "smallControls": [],
+      "touchControls": [],
+      "canvas": {
+        "x": 53,
+        "y": 371,
+        "width": 632,
+        "height": 817,
+        "right": 685,
+        "bottom": 1188
+      },
+      "scrollerClient": 680,
+      "scrollerScroll": 680,
+      "pdfHorizontalOverflow": false,
+      "offscreenControls": [],
+      "moreDisplay": "none",
+      "secondaryDisplay": "flex"
+    },
+    "public-390-notes": {
+      "activePage": 0,
+      "path": "/papers/p03.html",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "documentWidth": 390,
+      "horizontalOverflow": false,
+      "panel": "notes",
+      "notes": {
+        "x": 16,
+        "y": 260,
+        "width": 358,
+        "height": 641,
+        "right": 374,
+        "bottom": 901
+      },
+      "pdf": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "toolbar": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "toolbarClient": 0,
+      "toolbarScroll": 0,
+      "toolbarOverflow": false,
+      "smallControls": [],
+      "touchControls": [],
+      "canvas": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "scrollerClient": 0,
+      "scrollerScroll": 0,
+      "pdfHorizontalOverflow": false,
+      "offscreenControls": [],
+      "moreDisplay": "flex",
+      "secondaryDisplay": "none"
+    },
+    "public-390-pdf": {
+      "activePage": 0,
+      "path": "/papers/p03.html",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "documentWidth": 390,
+      "horizontalOverflow": false,
+      "panel": "pdf",
+      "notes": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "pdf": {
+        "x": 16,
+        "y": 260,
+        "width": 358,
+        "height": 641,
+        "right": 374,
+        "bottom": 901
+      },
+      "toolbar": {
+        "x": 17,
+        "y": 313,
+        "width": 356,
+        "height": 157,
+        "right": 373,
+        "bottom": 470
+      },
+      "toolbarClient": 356,
+      "toolbarScroll": 356,
+      "toolbarOverflow": false,
+      "smallControls": [],
+      "touchControls": [],
+      "canvas": {
+        "x": 41,
+        "y": 478,
+        "width": 308,
+        "height": 398,
+        "right": 349,
+        "bottom": 876
+      },
+      "scrollerClient": 356,
+      "scrollerScroll": 356,
+      "pdfHorizontalOverflow": false,
+      "offscreenControls": [],
+      "moreDisplay": "flex",
+      "secondaryDisplay": "none"
+    },
+    "public-390-more": {
+      "activePage": 0,
+      "path": "/papers/p03.html",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "documentWidth": 390,
+      "horizontalOverflow": false,
+      "panel": "pdf",
+      "notes": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "pdf": {
+        "x": 16,
+        "y": 241,
+        "width": 358,
+        "height": 641,
+        "right": 374,
+        "bottom": 882
+      },
+      "toolbar": {
+        "x": 17,
+        "y": 294,
+        "width": 356,
+        "height": 214,
+        "right": 373,
+        "bottom": 508
+      },
+      "toolbarClient": 356,
+      "toolbarScroll": 356,
+      "toolbarOverflow": false,
+      "smallControls": [],
+      "touchControls": [],
+      "canvas": {
+        "x": 41,
+        "y": 176,
+        "width": 308,
+        "height": 398,
+        "right": 349,
+        "bottom": 574
+      },
+      "scrollerClient": 356,
+      "scrollerScroll": 356,
+      "pdfHorizontalOverflow": false,
+      "offscreenControls": [],
+      "moreDisplay": "flex",
+      "secondaryDisplay": "flex"
+    },
+    "public-390-short-search": {
+      "activePage": 3,
+      "path": "/papers/p03.html",
+      "viewport": {
+        "width": 390,
+        "height": 500
+      },
+      "documentWidth": 390,
+      "horizontalOverflow": false,
+      "panel": "pdf",
+      "notes": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "pdf": {
+        "x": 16,
+        "y": 2,
+        "width": 358,
+        "height": 380,
+        "right": 374,
+        "bottom": 382
+      },
+      "toolbar": {
+        "x": 17,
+        "y": 55,
+        "width": 356,
+        "height": 157,
+        "right": 373,
+        "bottom": 212
+      },
+      "toolbarClient": 356,
+      "toolbarScroll": 356,
+      "toolbarOverflow": false,
+      "smallControls": [],
+      "touchControls": [],
+      "canvas": {
+        "x": 41,
+        "y": 363,
+        "width": 308,
+        "height": 398,
+        "right": 349,
+        "bottom": 761
+      },
+      "scrollerClient": 356,
+      "scrollerScroll": 356,
+      "pdfHorizontalOverflow": false,
+      "offscreenControls": [],
+      "moreDisplay": "flex",
+      "secondaryDisplay": "none"
+    },
+    "public-390-control-styles": {
+      "back": {
+        "border": "0px",
+        "borderColor": "rgb(180, 83, 9)",
+        "background": "rgba(0, 0, 0, 0)",
+        "height": 44,
+        "fontSize": "13px",
+        "iconWidth": "14px"
+      },
+      "inactiveTab": {
+        "border": "0px",
+        "borderColor": "rgba(0, 0, 0, 0)",
+        "background": "rgba(0, 0, 0, 0)",
+        "height": 44,
+        "fontSize": "14px",
+        "iconWidth": null
+      },
+      "close": {
+        "border": "0px",
+        "borderColor": "rgb(180, 83, 9)",
+        "background": "rgba(0, 0, 0, 0)",
+        "height": 44,
+        "fontSize": "12px",
+        "iconWidth": "16px"
+      },
+      "page": {
+        "border": "1px",
+        "borderColor": "rgba(15, 23, 42, 0.043)",
+        "background": "rgb(244, 245, 247)",
+        "height": 44,
+        "fontSize": "16px",
+        "iconWidth": null
+      },
+      "total": {
+        "border": "0px",
+        "borderColor": "rgb(86, 93, 109)",
+        "background": "rgba(0, 0, 0, 0)",
+        "height": 23.09375,
+        "fontSize": "14px",
+        "iconWidth": null
+      },
+      "zoom": {
+        "border": "0px",
+        "borderColor": "rgb(86, 93, 109)",
+        "background": "rgba(0, 0, 0, 0)",
+        "height": 14,
+        "fontSize": "14px",
+        "iconWidth": null
+      },
+      "fullscreen": {
+        "border": "0px",
+        "borderColor": "rgb(86, 93, 109)",
+        "background": "rgba(0, 0, 0, 0)",
+        "height": 44,
+        "fontSize": "12px",
+        "iconWidth": "18px"
+      }
+    },
+    "public-390-dark-reload": {
+      "page": "3",
+      "panelActive": true,
+      "scrollTop": 837,
+      "targetTop": 837,
+      "targetTextSpans": 29,
+      "targetCanvasWidth": 308
+    },
+    "public-390-light-reload": {
+      "page": "3",
+      "panelActive": true,
+      "scrollTop": 837,
+      "targetTop": 837,
+      "targetTextSpans": 29,
+      "targetCanvasWidth": 308
+    },
+    "public-320-pdf": {
+      "activePage": 0,
+      "path": "/papers/p03.html",
+      "viewport": {
+        "width": 320,
+        "height": 700
+      },
+      "documentWidth": 320,
+      "horizontalOverflow": false,
+      "panel": "pdf",
+      "notes": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "pdf": {
+        "x": 16,
+        "y": 260,
+        "width": 288,
+        "height": 532,
+        "right": 304,
+        "bottom": 792
+      },
+      "toolbar": {
+        "x": 17,
+        "y": 313,
+        "width": 286,
+        "height": 157,
+        "right": 303,
+        "bottom": 470
+      },
+      "toolbarClient": 286,
+      "toolbarScroll": 286,
+      "toolbarOverflow": false,
+      "smallControls": [],
+      "touchControls": [],
+      "canvas": {
+        "x": 41,
+        "y": 543,
+        "width": 238,
+        "height": 308,
+        "right": 279,
+        "bottom": 851
+      },
+      "scrollerClient": 286,
+      "scrollerScroll": 286,
+      "pdfHorizontalOverflow": false,
+      "offscreenControls": [],
+      "moreDisplay": "flex",
+      "secondaryDisplay": "none"
+    },
+    "workspace-1440-light": {
+      "activePage": 0,
+      "path": "/edit/",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "documentWidth": 1440,
+      "horizontalOverflow": false,
+      "panel": "notes",
+      "notes": {
+        "x": 240,
+        "y": 97,
+        "width": 528,
+        "height": 803,
+        "right": 768,
+        "bottom": 900
+      },
+      "pdf": {
+        "x": 777,
+        "y": 97,
+        "width": 663,
+        "height": 803,
+        "right": 1440,
+        "bottom": 900
+      },
+      "toolbar": {
+        "x": 777,
+        "y": 97,
+        "width": 663,
+        "height": 80,
+        "right": 1440,
+        "bottom": 177
+      },
+      "toolbarClient": 663,
+      "toolbarScroll": 663,
+      "toolbarOverflow": false,
+      "smallControls": [],
+      "touchControls": [
+        {
+          "label": "上一页",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "下一页",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "缩小",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "放大",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "适应宽度",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "适应页面",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "全文搜索",
+          "width": 32,
+          "height": 32
+        },
+        {
+          "label": "缩略图导航",
+          "width": 68,
+          "height": 32
+        },
+        {
+          "label": "顺时针旋转",
+          "width": 57,
+          "height": 32
+        },
+        {
+          "label": "切换单页模式",
+          "width": 36,
+          "height": 32
+        },
+        {
+          "label": "将当前页作为定位按钮插入笔记",
+          "width": 68,
+          "height": 32
+        },
+        {
+          "label": "在 PDF 上拖选区域并插入笔记",
+          "width": 79,
+          "height": 32
+        },
+        {
+          "label": "替换 PDF",
+          "width": 79,
+          "height": 32
+        }
+      ],
+      "canvas": {
+        "x": 793,
+        "y": 177,
+        "width": 616,
+        "height": 797,
+        "right": 1409,
+        "bottom": 974
+      },
+      "scrollerClient": 648,
+      "scrollerScroll": 648,
+      "pdfHorizontalOverflow": false,
+      "offscreenControls": [],
+      "moreDisplay": "none",
+      "secondaryDisplay": "flex"
+    },
+    "workspace-390-light-reload": {
+      "page": "2",
+      "panelActive": true,
+      "scrollTop": 487,
+      "targetTop": 487,
+      "targetTextSpans": 29,
+      "targetCanvasWidth": 358
+    },
+    "workspace-390-pdf": {
+      "activePage": 1,
+      "path": "/edit/",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "documentWidth": 390,
+      "horizontalOverflow": false,
+      "panel": "pdf",
+      "notes": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "pdf": {
+        "x": 0,
+        "y": 247,
+        "width": 390,
+        "height": 597,
+        "right": 390,
+        "bottom": 844
+      },
+      "toolbar": {
+        "x": 0,
+        "y": 247,
+        "width": 390,
+        "height": 107,
+        "right": 390,
+        "bottom": 354
+      },
+      "toolbarClient": 390,
+      "toolbarScroll": 390,
+      "toolbarOverflow": false,
+      "smallControls": [],
+      "touchControls": [],
+      "canvas": {
+        "x": 16,
+        "y": 354,
+        "width": 358,
+        "height": 463,
+        "right": 374,
+        "bottom": 817
+      },
+      "scrollerClient": 390,
+      "scrollerScroll": 390,
+      "pdfHorizontalOverflow": false,
+      "offscreenControls": [],
+      "moreDisplay": "flex",
+      "secondaryDisplay": "none"
+    },
+    "workspace-390-more": {
+      "activePage": 4,
+      "path": "/edit/",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "documentWidth": 390,
+      "horizontalOverflow": false,
+      "panel": "pdf",
+      "notes": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "pdf": {
+        "x": 0,
+        "y": 247,
+        "width": 390,
+        "height": 597,
+        "right": 390,
+        "bottom": 844
+      },
+      "toolbar": {
+        "x": 0,
+        "y": 247,
+        "width": 390,
+        "height": 211,
+        "right": 390,
+        "bottom": 458
+      },
+      "toolbarClient": 390,
+      "toolbarScroll": 390,
+      "toolbarOverflow": false,
+      "smallControls": [],
+      "touchControls": [],
+      "canvas": {
+        "x": 16,
+        "y": 2023,
+        "width": 0,
+        "height": 0,
+        "right": 16,
+        "bottom": 2023
+      },
+      "scrollerClient": 390,
+      "scrollerScroll": 390,
+      "pdfHorizontalOverflow": false,
+      "offscreenControls": [],
+      "moreDisplay": "flex",
+      "secondaryDisplay": "flex"
+    },
+    "workspace-390-dark-reload": {
+      "page": "3",
+      "panelActive": true,
+      "scrollTop": 967,
+      "targetTop": 967,
+      "targetTextSpans": 29,
+      "targetCanvasWidth": 358
+    },
+    "workspace-390-dark": {
+      "activePage": 2,
+      "path": "/edit/",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "documentWidth": 390,
+      "horizontalOverflow": false,
+      "panel": "pdf",
+      "notes": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "pdf": {
+        "x": 0,
+        "y": 247,
+        "width": 390,
+        "height": 597,
+        "right": 390,
+        "bottom": 844
+      },
+      "toolbar": {
+        "x": 0,
+        "y": 247,
+        "width": 390,
+        "height": 107,
+        "right": 390,
+        "bottom": 354
+      },
+      "toolbarClient": 390,
+      "toolbarScroll": 390,
+      "toolbarOverflow": false,
+      "smallControls": [],
+      "touchControls": [],
+      "canvas": {
+        "x": 16,
+        "y": 354,
+        "width": 358,
+        "height": 463,
+        "right": 374,
+        "bottom": 817
+      },
+      "scrollerClient": 390,
+      "scrollerScroll": 390,
+      "pdfHorizontalOverflow": false,
+      "offscreenControls": [],
+      "moreDisplay": "flex",
+      "secondaryDisplay": "none"
+    }
+  },
+  "interactions": {
+    "publicAnchors": "页锚、双矩形文本、页底区域均定位成功并显示明确反馈",
+    "anchorValidation": "旧版哈希和不存在页均阻止定位并说明原因",
+    "publicSearch": "第 1/1 个命中页 · 共 1 处",
+    "desktopTools": "搜索、翻页、非法页码、缩放、适配、旋转、缩略图和下载入口均正常",
+    "fullscreen": "进入与退出均更新按钮和全屏状态",
+    "persistence": "页码 3、自定义缩放和笔记 46% 分栏刷新后恢复",
+    "mobileScroll": "笔记 260px、PDF 340px 切换后分别恢复",
+    "shortSearch": {
+      "input": {
+        "top": 218,
+        "bottom": 262
+      },
+      "bar": {
+        "top": 212,
+        "bottom": 347
+      },
+      "height": 500,
+      "scrollY": 258
+    },
+    "shortSearchAfterReveal": {
+      "top": 212,
+      "bottom": 347,
+      "height": 500,
+      "scrollY": 258
+    },
+    "mobileControlStyles": "返回、非活动标签和关闭按钮无浏览器默认边框/灰底；页码、总页数、缩放和 18px 图标层级一致",
+    "mobileAnchor": "引用自动切换 PDF、显示成功反馈与高亮，并保留返回笔记入口",
+    "publicMobileReload": "手机深浅主题重载后首次打开 PDF 均恢复第 3 页滚动、文本层和 Canvas",
+    "delayedAnchor": "加载期间明确等待，加载完成后自动精准定位",
+    "corruptStorage": "损坏 JSON 回退第 1 页、适应宽度和 44% 分栏",
+    "anchorCreation": "工作台页引用与真实文本选区引用均插入成功",
+    "workspaceAnchor": "工作台有效 Anchor 成功、高亮并提示；旧版哈希阻止定位",
+    "workspaceDelayedAnchor": "工作台加载中暂存 Anchor，加载后自动定位页锚",
+    "workspaceMobile": "手机默认适应宽度、44px 触控目标、滚动恢复及引用/替换入口均正常",
+    "progressPersistedBeforeReload": "手机重载前已通过临时 API 确认第 2 页和第 3 页进度落盘，并显示已保存",
+    "workspaceDark": "工作台 390px 深色主题下工具、面板与 PDF 渲染正常"
+  },
+  "browserErrors": []
+}

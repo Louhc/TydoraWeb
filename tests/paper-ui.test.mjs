@@ -252,6 +252,23 @@ test("public reader local state is version-scoped, validated and mergeable", asy
     values.set(mod.paperReaderStorageKey(paperId, pdfHash), "not-json");
     assert.deepEqual(mod.readPaperReaderState(storage, paperId, pdfHash), mod.DEFAULT_PAPER_READER_STATE);
     assert.doesNotThrow(() => mod.updatePaperReaderState({ getItem: () => null, setItem: () => { throw new Error("denied"); } }, paperId, pdfHash, { pageIndex: 2 }));
+    assert.deepEqual(mod.readPaperReaderState({ getItem: () => { throw new Error("denied"); }, setItem: () => {} }, paperId, pdfHash), mod.DEFAULT_PAPER_READER_STATE);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("paper split constraints preserve readable panes and a recoverable default", async () => {
+  const { tmp, mod } = await bundle("web/features/paper/reader/paperWorkspace.ts");
+  try {
+    assert.equal(mod.constrainPaperNotesPercent(44, 1200, 1440), 44);
+    assert.equal(mod.constrainPaperNotesPercent(0, 1200, 1440), 30);
+    assert.equal(mod.constrainPaperNotesPercent(100, 1200, 1440), 60);
+    assert.equal(mod.constrainPaperNotesPercent(0, 800, 1024), 40);
+    assert.equal(mod.constrainPaperNotesPercent(100, 800, 1024), 47.5);
+    assert.equal(mod.constrainPaperNotesPercent(60, 600, 1440), 44);
+    assert.equal(mod.constrainPaperNotesPercent(120, 360, 390), 80);
+    assert.equal(mod.constrainPaperNotesPercent(Number.NaN, 1200, 1440), 44);
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

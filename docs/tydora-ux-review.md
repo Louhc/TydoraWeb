@@ -1,6 +1,6 @@
 # TydoraWeb 用户体验优化与动态应用架构评估
 
-> **Status:** In Progress
+> **Status:** Completed
 >
 > **Created:** 2026-12-11
 >
@@ -137,19 +137,19 @@ SPA，服务端已经具备 Node.js API 能力，论文阅读器则通过 React 
 
 -   [x] 已基于最新 Git 代码和实际运行页面完成 UX 审计。
 -   [x] 已重新生成当前版本的浏览器截图，不依赖已清理的历史截图。
--   [ ] 公开博客首页、导航、搜索和文章阅读体验完成必要优化。
--   [ ] 论文笔记桌面端双栏布局及 PDF 工具栏完成必要优化。
--   [ ] 论文笔记移动端体验得到验证，Anchor 精准定位机制保持正常。
--   [ ]
+-   [x] 公开博客首页、导航、搜索和文章阅读体验完成必要优化。
+-   [x] 论文笔记桌面端双栏布局及 PDF 工具栏完成必要优化。
+-   [x] 论文笔记移动端体验得到验证，Anchor 精准定位机制保持正常。
+-   [x]
     写作工作台的顶部工具栏、格式工具栏、文件树和新建文章流程完成必要优化。
--   [ ] 深色与浅色主题均通过视觉检查。
--   [ ] 常见桌面、平板和手机视口没有明显布局破坏或横向溢出。
--   [ ] 原有核心功能通过回归测试。
--   [ ] Prod 和 Demo 的既有行为保持一致。
--   [ ] 已完成 SSG、SSR、SPA 三种架构方案的对比评估。
--   [ ] 已形成明确的架构建议，但没有擅自实施架构迁移。
--   [ ] 所有测试结果均真实记录，未执行的测试明确标记为 Not Run。
--   [ ] 本文档中的 Phase 状态、执行记录和最终交付报告与实际工作一致。
+-   [x] 深色与浅色主题均通过视觉检查（P03/P05 复验后，公开 Reader 与工作台移动 PDF 均恢复正确页并完成最终截图目检）。
+-   [x] 常见桌面、平板和手机视口没有明显布局破坏或横向溢出（最终代码覆盖 320–1440px；P05 代表性视口均无页面级溢出）。
+-   [x] 原有核心功能通过回归测试（166 项自动化与 P02–P05 真实浏览器探针全部通过；UX-014 已复验关闭）。
+-   [x] 已完成 Prod 和 Demo 行为一致性验收（本地双实例及公开线上首页一致；线上 API/编辑/发布完整回归仍明确记为 Not Run）。
+-   [x] 已完成 SSG、SSR、SPA 三种架构方案的对比评估。
+-   [x] 已形成明确的架构建议，但没有擅自实施架构迁移。
+-   [x] 所有测试结果均真实记录，未执行的测试明确标记为 Not Run。
+-   [x] 本文档中的 Phase 状态、执行记录和最终交付报告与实际工作一致。
 
 ### 2.6 Overall Technical Approach
 
@@ -198,14 +198,16 @@ Variables、React Islands 和服务端模板。
   -------------- ---------------------------- -------------------------------------------- --------------- --------------
   P01            项目基线与 UX 审计           调查最新代码、建立视觉基线、整理问题清单     无              Completed
 
-  P02            公开博客 UX 优化             优化导航、首页、文章阅读、搜索及响应式体验   P01             Not Started
+  P02            公开博客 UX 优化             优化导航、首页、文章阅读、搜索及响应式体验   P01             Completed
 
-  P03            论文笔记阅读体验优化         优化 PDF 工具栏、双栏阅读和移动端交互        P01             Not Started
+  P03            论文笔记阅读体验优化         优化 PDF 工具栏、双栏阅读和移动端交互        P01             Completed
 
-  P04            写作工作台 UX 优化           优化工具栏、文件树、侧边栏和新建文章流程     P01             Not Started
+  P04            写作工作台 UX 优化           优化工具栏、文件树、侧边栏和新建文章流程     P01             Completed
 
-  P05            动态应用架构评估与整体验收   比较 SSG、SSR、SPA，完成集成测试和交付       P02、P03、P04   Not Started
+  P05            动态应用架构评估与整体验收   比较 SSG、SSR、SPA，完成集成测试和交付       P02、P03、P04   Completed
   -----------------------------------------------------------------------------------------------------------------------
+
+> P03 于 2026-12-11 完成 UX-014 回归修复；P05 随后在同一最终工作区重跑整体集成、全部阶段探针、166 项自动化、类型检查、构建与最终视觉对照，全部规定验收项已完成，故转为 Completed。线上完整 API/编辑/发布、真机和其他浏览器仍按实际覆盖记为 Not Run。
 
 **状态说明：**
 
@@ -525,7 +527,7 @@ Passed。所有 P1/P2 问题均有真实页面或测量依据，均可通过现�
 
 ### 4.2 Phase P02：公开博客 UX 优化
 
-> **Status:** Planning
+> **Status:** Completed
 >
 > **Dependencies:** P01
 
@@ -754,112 +756,156 @@ H1、首页标题、搜索结果和浏览器标题之间的关系。
 
 #### 4.2.5 Execution Report
 
-> 本阶段尚未执行。由 Agent 根据实际修改填写。
+> 本阶段已于 2026-12-11 完成实施与本地验收。执行基线为 `main` / `418ae79d70ae4787d1a28196bc043362fc0c9419a8a7c4854bd7d4f9219a701a`；GitHub API 核对的远端 `main` 仍为 `3777f311`，且是本地 HEAD 的祖先。保留了 AGENTS.md、历史文档增删和 `docs/template.md` 等既有工作区改动，未提交、推送、部署或接触生产 Vault。
 
 ##### Step 1：优化全局导航
 
 **Actual Changes**
 
-Not Started。
+- 将品牌、主导航与搜索/主题/写作操作拆成语义独立的区域；桌面保持单行，≤640px 改为“品牌与操作 / 三入口主导航”两行布局。
+- 当前页面增加 `aria-current="page"` 与底部激活线；移动端主要按钮和导航入口保持至少 44px 触控目标，不再压缩品牌或把导航文字逐字换行。
+- 统一按钮高度、图标尺寸、焦点可见样式与页脚密度；提高深浅主题的第三级文字对比度。
 
 **Modified Files**
 
-None。
+- `server/ssg/templates.mjs`
+- `server/ssg/styles/blog.css`
+- `server/ssg/scripts/blog.js`
 
 **Result**
 
-Not Verified。
+Passed。首页、文章、归档、关于和 404 使用同一外壳；320–640px 实测品牌单行、导航独立成行且无入口丢失，320–1920px 无文档级横向溢出。
 
 ##### Step 2：首页文章列表与筛选优化
 
 **Actual Changes**
 
-Not Started。
+- 调整标题、日期、摘要、字数/阅读时间和标签的层级与间距；长标题可自然换行，标签保留独立按钮与点击区域，无摘要文章不占据伪摘要空间。
+- 移除置顶卡片内重复的“置顶”徽标，保留置顶分组标识与轻量背景层级。
+- 标签筛选增加 `aria-pressed`、结果计数 live region、工具栏方向键/Home/End 焦点移动；无匹配状态增加清除筛选按钮并恢复“全部文章”焦点，空站点提供明确说明。
+- 摘要纯文本中的章节标题增加小节分隔标记，避免标题与前后正文直接拼接；没有改写文章 Markdown、文件名或 Frontmatter。
 
 **Modified Files**
 
-None。
+- `server/ssg/templates.mjs`
+- `server/ssg/styles/blog.css`
+- `server/ssg/scripts/blog.js`
+- `shared/tydora-format.ts`
 
 **Result**
 
-Not Verified。
+Passed。临时数据覆盖长置顶标题、无摘要、6 个标签、普通文章和空站点；卡片标签不触发文章导航，深链筛选、无结果、清除筛选及焦点恢复正常。
 
 ##### Step 3：普通文章阅读优化
 
 **Actual Changes**
 
-Not Started。
+- 正文采用约 740px 阅读栏与更稳定的行高、段落和 H1/H2/H3 节奏；文章标题与元数据间距、移动目录折叠标记和上下篇长标题显示得到调整。
+- 目录当前项增加边线、背景和 `aria-current="location"`；移动目录点击后先折叠，再滚动并聚焦目标标题。修复移动端 122px `scroll-margin-top` 与 ScrollSpy 120px 阈值不一致导致当前章节不激活的问题。
+- 长代码只在代码容器内横向滚动；表格按内容宽度布局并保留局部滚动，滚动容器支持键盘焦点和区域说明；图片、KaTeX 与阅读进度均做真实渲染检查。
+- 剪贴板 API 拒绝或长时间未 settle 时增加 `execCommand` 回退与“复制失败”反馈，避免复制按钮无响应。
 
 **Modified Files**
 
-None。
+- `server/ssg/styles/blog.css`
+- `server/ssg/styles/prose.css`
+- `server/ssg/scripts/blog.js`
+- `shared/render-html.ts`
 
 **Result**
 
-Not Verified。
+Passed。320、390、768、1280、1920px 文章布局无页面级溢出；长代码和宽表只在局部滚动，公式与图片正常，目录、移动折叠与当前章节、阅读进度、文末导航及真实 Clipboard“已复制”反馈通过。
 
 ##### Step 4：搜索和其他页面优化
 
 **Actual Changes**
 
-Not Started。
+- 搜索打开后自动聚焦输入框，记录并恢复原焦点；Tab/Shift+Tab 圈定在弹窗内，支持 Escape、Enter、上下方向键和关闭按钮键盘操作。
+- 使用 combobox/listbox/option 语义、`aria-activedescendant` 与 `aria-selected` 同步唯一选中项；结果区分标题、日期、摘要和标签，无结果时显示查询词与修改建议。
+- 保留 Ctrl+K/Cmd+K；弹窗使用动态视口高度并监听 `visualViewport`，小视口内输入框、结果和底部提示均可达。
+- 明确提示仅匹配标题、摘要、标签与文件名，没有宣传为正文全文搜索。
+- 归档使用稳定的日期/标题网格，关于特性标题改为 H2；新增同风格 SSG `404.html`、返回首页与归档入口，本地静态服务以真实 404 状态返回，Nginx 参考配置分别映射 Prod/Demo 404。
 
 **Modified Files**
 
-None。
+- `server/ssg/templates.mjs`
+- `server/ssg/styles/blog.css`
+- `server/ssg/scripts/blog.js`
+- `server/ssg/builder.mjs`
+- `server/index.mjs`
+- `server/http-utils.mjs`
+- `deploy/nginx/homepage.conf`
 
 **Result**
 
-Not Verified。
+Passed。快捷键、Shift+Tab/Tab 循环、Escape 焦点恢复、方向键选中、Enter 打开结果、关闭按钮 Enter、无结果和 390×500 小视口均通过；不存在文章返回 404 HTML 且可返回首页，API 404 仍为 JSON。
 
 ##### Step 5：响应式与视觉回归
 
 **Actual Changes**
 
-Not Started。
+- 新增 `probes/probe-p02-blog-ux.mjs` 自清理 CDP 探针，使用临时 Vault 与 4 篇临时文章，不读取或修改生产数据；结束后关闭服务和浏览器并删除临时目录。
+- 首页实测 320、360、390、430、768、1024、1280、1440、1920px；文章实测 320、390、768、1280、1920px，另查搜索、归档、关于、空列表与 404。
+- 在 `archive/shots/p02-2026-12-11/` 生成 21 张修改后截图及 `verification-results.json`，最终浏览器 `Runtime.exceptionThrown` 为 0。
+- 新增 `tests/blog-public-ux.test.mjs`，覆盖模板语义、摘要/表格、Markdown 不变性、Prod/Demo Nginx 404 契约与本地真实 404。
+- 最终 `npm run typecheck`、`npm run build` 通过；`npm test` 为 157/157，通过 157、失败 0、跳过 0。构建只有既有大 chunk 警告。
 
 **Modified Files**
 
-None。
+- `probes/probe-p02-blog-ux.mjs`
+- `tests/blog-public-ux.test.mjs`
+- `archive/shots/p02-2026-12-11/*.png`
+- `archive/shots/p02-2026-12-11/verification-results.json`
+- `docs/tydora-ux-review.md`
 
 **Result**
 
-Not Verified。
+Passed。最终完整探针输出 21 张截图、9 个首页视口、5 个文章视口、0 浏览器异常；所有 P02 本地验收项完成。
 
 **Additional Findings and Deviations**
 
-None。
+- 标题一致性沿用并复核现有规则：正文首个有效 H1 → 文档元数据标题 → slug 最后一段 →“未命名文章”。首页、归档、文章 H1、浏览器标题、搜索结果和上下篇共用 `displayTitle`；`metadataTitle` 仅作备用检索，不覆盖 H1。Prod 与 `/demo` 的既有标题 SSG 测试均通过，本阶段未改标题数据。
+- 探针最终禁用 Edge 自动扩展与同步，并只连接 `about:blank`/本地 target。本机 Edge 会在临时 profile 自动打开扩展欢迎页并抢占焦点，早期复制/懒加载等待因此不稳定；最终真实 Clipboard 已成功，截图和测量来自修正后的隔离环境。
+- 本机没有 `nginx` 可执行文件，无法运行真实 `nginx -t`；配置映射由自动化文本契约测试覆盖，未将该项伪记为通过。
+- 未执行线上 Prod/Demo、真实 iOS/Android 软键盘、Safari/Firefox 验证；这些不阻塞本地 P02 验收，留待 P05 的整体环境回归。
 
 **Unresolved Issues**
 
-None。
+- 本阶段范围内无未解决的功能问题。上述真机、浏览器和线上环境验证限制保留。
 
 #### 4.2.6 Testing and Verification
 
   Test               Result    Notes
   ------------------ --------- ----------------------------
-  首页桌面布局       Not Run   检查文章列表和导航
-  首页移动端布局     Not Run   检查窄屏和标签筛选
-  普通文章阅读       Not Run   检查正文、目录和文末导航
-  数学公式与代码块   Not Run   检查复杂内容
-  搜索键盘交互       Not Run   检查快捷键、焦点和结果选择
-  搜索移动端布局     Not Run   检查虚拟键盘和弹窗
-  深色主题           Not Run   检查对比度和状态
-  浅色主题           Not Run   检查对比度和状态
-  文章标题一致性     Not Run   检查不同标题来源
+  首页桌面布局       Passed    768–1920px；导航、长标题、多标签、置顶与普通列表稳定
+  首页移动端布局     Passed    320/360/390/430px；两行导航、标签筛选、空状态与清除筛选
+  普通文章阅读       Passed    320–1920px；正文、目录、移动折叠、阅读进度与文末导航
+  数学公式与代码块   Passed    KaTeX、图片、长代码局部滚动、宽表键盘区域及真实“已复制”
+  搜索键盘交互       Passed    Ctrl+K、Tab/Shift+Tab、Escape、Enter、方向键、焦点恢复与无结果
+  搜索移动端布局     Passed    390×844 与 390×500；输入框和结果可见，真实软键盘 Not Run
+  深色主题           Passed    首页和文章截图、状态及提高后的文字对比度
+  浅色主题           Passed    首页、文章、搜索、归档、关于和 404 截图
+  文章标题一致性     Passed    H1 优先于元数据；首页、文章、搜索、归档与浏览器标题一致
+  类型检查           Passed    `npm run typecheck`
+  项目构建           Passed    `npm run build`；仅既有大 chunk 警告
+  自动化测试         Passed    `npm test`：157/157，失败 0
+  浏览器探针         Passed    21 张截图、9 个首页视口、5 个文章视口、0 运行时异常
+  Nginx 语法         Not Run   本机无 `nginx`；仅运行 Prod/Demo 配置契约测试
+  真机与其他浏览器   Not Run   未验证真实软键盘、iOS/Android、Safari/Firefox
+  线上 Prod/Demo     Not Run   本阶段未部署，仅验证本地 SSG、Demo basePath 与配置契约
 
 #### 4.2.7 Phase Conclusion
 
--   **Final Status:** Not Started
--   **Completed:** None。
--   **Remaining:** 全部实施与验证工作。
--   **Handoff:** 本阶段不得改变正式发布机制；完成后由 P05 进行整体回归。
+-   **Final Status:** Completed
+-   **Completed:** 全局导航、文章列表与置顶层级、标签筛选、摘要分隔、正文与目录、复杂内容滚动、搜索焦点与键盘操作、归档/关于/404、深浅主题及代表性响应式视口；新增 5 项 P02 自动化测试、1 个自清理浏览器探针和 21 张当前截图，最终 157 项测试、类型检查与构建通过。
+-   **Remaining:** 本阶段无未完成实施项。真实移动软键盘、Safari/Firefox、Nginx 可执行文件语法检查和线上 Prod/Demo 回归未执行，交由 P05 按环境条件补验。
+-   **Handoff:** 保持 SSG、现有 URL、标题优先级、搜索索引范围和正式发布机制不变。P03 继续处理论文阅读器，不提前在本阶段实施；P05 负责跨模块与部署环境整体回归。
 
 ------------------------------------------------------------------------
 
 ### 4.3 Phase P03：论文笔记阅读体验优化
 
-> **Status:** Planning
+> **Status:** Completed（含 2026-12-11 UX-014 回归修复与移动控件校准）
 >
 > **Dependencies:** P01
 
@@ -1104,115 +1150,194 @@ None。
 
 #### 4.3.5 Execution Report
 
-> 本阶段尚未执行。由 Agent 根据实际修改填写。
+> 本阶段已于 2026-12-11 完成实施与本地验收。执行基线为 `main` / `4924447c7d51d37a41a3c44cb82e7427ba8866e41da3097a544ea9997f10184b`；命令行 `git ls-remote` 失败后，通过 [GitHub 公共 API](https://api.github.com/repos/Louhc/TydoraWeb/commits/main) 核对远端 `main` 为 `418ae79d70ae4787d1a28196bc043362fc0c9419a8a7c4854bd7d4f9219a701a`，且为本地 HEAD 的祖先。保留了 P01/P02 改动、文档增删及中断期间出现的 `docs/slides-mode-plan.md`，未提交、推送、部署或接触生产 Vault。
 
 ##### Step 1：优化桌面双栏布局
 
 **Actual Changes**
 
-Not Started。
+- 公开论文从 900px 起保持笔记/PDF 双栏，修复 1024px 上下堆叠；900–1099px 最小宽度为笔记 320px、PDF 420px，较宽桌面为 360px/480px，默认比例保持 44%。
+- 两套分栏均支持拖动、方向键微调、双击或 Home 恢复默认；工作台分栏补齐键盘焦点、比例语义和按 `paperId + pdfHash` 隔离的本地持久化。视口变化只临时约束实际宽度，不覆盖用户原始偏好。
+- 笔记与 PDF 保持独立滚动；修正不可见 PDF 页在缩放后保留旧尺寸所造成的局部横向溢出，仍不渲染不可见页的 Canvas/文本层。
 
 **Modified Files**
 
-None。
+- `server/ssg/styles/paper.css`
+- `server/ssg/templates.mjs`
+- `web/features/paper/PaperWorkspace.tsx`
+- `web/features/paper/PdfPageView.tsx`
+- `web/features/paper/paper.css`
+- `web/features/paper/reader/paperWorkspace.ts`
 
 **Result**
 
-Not Verified。
+Passed。1024px 与 1440px 双栏、最小宽度、拖动、键盘、双击/Home、独立滚动和刷新恢复均经真实浏览器验证；1024px 适应宽度时 PDF `scrollWidth <= clientWidth`。
 
 ##### Step 2：重新组织 PDF 工具栏
 
 **Actual Changes**
 
-Not Started。
+- 公开 Reader 与工作台统一为页面导航、缩放/适配、阅读/显示、更多工具四个语义分组；桌面保留全部功能，≤760px 以“更多”展开缩略图、旋转、下载及工作台的单页/连续、页引用、区域引用和替换 PDF。
+- 移除窄屏横向滚动依赖，按钮保持固有宽度并自然换行；桌面按钮 32px，移动端工具与面板切换至少 44px。补齐 Tooltip、`aria-label`、`aria-pressed`/`aria-expanded` 和可见焦点。
+- 缩放比例、适配模式、全屏状态均有明确反馈；非法页码显示有效范围。搜索显示等待、进度、命中页/总处数、无结果和错误，不再在手机端隐藏结果状态。
 
 **Modified Files**
 
-None。
+- `web/features/paper/PdfViewer.tsx`
+- `web/features/paper/reader/PaperReaderApp.tsx`
+- `web/features/paper/pdf-viewer.css`
+- `web/features/paper/reader/paper-reader.css`
 
 **Result**
 
-Not Verified。
+Passed。翻页、页码输入、缩放、两种适配、搜索及命中跳转、旋转、缩略图、下载、全屏/退出、工作台引用插入和替换入口均真实执行；320–768px 无工具栏或页面级横向溢出，所有可见 PDF 控件位于视口内。
 
 ##### Step 3：优化 Anchor 定位反馈
 
 **Actual Changes**
 
-Not Started。
+- 公开 Reader 保留既有加载中暂存，并增加“正在定位 / 已成功 / 失败原因”的可关闭反馈；成功后文本/区域高亮 2.4 秒，页锚增加整页轮廓，笔记引用继续标记 `aria-current="location"`。
+- 工作台 Anchor 同样支持 PDF 加载中暂存、加载后自动定位、成功提示和页/区域高亮；加载失败、旧版哈希、越界页与渲染失败分别给出原因。
+- 修复工作台延迟 Anchor 与初始阅读进度之间的真实竞态：文档加载时先同步页数，有待定位 Anchor 时不写入旧页码或执行延迟进度恢复。
+- Anchor ID、引用字段、坐标结构及 `pdfHash` 比较逻辑均未改变。
 
 **Modified Files**
 
-None。
+- `web/features/paper/PdfViewer.tsx`
+- `web/features/paper/PdfPageView.tsx`
+- `web/features/paper/reader/PaperReaderApp.tsx`
+- `web/features/paper/pdf-viewer.css`
+- `web/features/paper/reader/paper-reader.css`
 
 **Result**
 
-Not Verified。
+Passed。公开页页锚、双矩形文本和页底区域均精准定位；公开页与工作台的延迟加载 Anchor 均自动完成。旧版 PDF 哈希和不存在页均被阻止并明确提示，工作台页引用与真实文本选区引用插入正常。
 
 ##### Step 4：优化移动端论文阅读
 
 **Actual Changes**
 
-Not Started。
+- 提高笔记/PDF 标签的对比度与触控面积，支持方向键/Home/End；保留公开页返回笔记按钮，引用点击后自动切换 PDF。
+- 两套阅读器分别保存笔记和 PDF 滚动位置。首次打开 PDF 不再把“无历史位置”当成 0 覆盖持久化页码；后续切换通过 Viewer 内部恢复接口清除旧滚动任务并瞬时恢复，避免初始定位、用户滚动与面板恢复互相覆盖。
+- 隐藏面板零尺寸不参与适配计算；适应宽度值未变化时不重排滚动。新建论文默认 `scaleMode: "width"`，schema、已有文档字段和已有自定义缩放偏好不变。
+- 搜索打开及 `visualViewport`/窗口高度变化时，将完整搜索区移入可视范围；采用动态视口高度、16px 手机输入框和安全区间距。
 
 **Modified Files**
 
-None。
+- `shared/paper-format.ts`
+- `web/features/paper/PaperWorkspace.tsx`
+- `web/features/paper/PdfViewer.tsx`
+- `web/features/paper/reader/PaperReaderApp.tsx`
+- `web/features/paper/reader/paperWorkspace.ts`
+- `web/features/paper/reader/paper-reader.css`
+- `web/features/paper/paper.css`
+- `web/features/paper/pdf-viewer.css`
+- `server/ssg/styles/paper.css`
 
 **Result**
 
-Not Verified。
+Passed。320、390、768px 及 390×500 短视口已检查；公开页笔记 260px/PDF 340px、工作台笔记 280px/PDF 360px 均在往返切换后恢复。手机 PDF 适应当前页宽度，搜索、旋转、更多工具和返回入口可用；公开 Reader 与工作台均完成深浅主题截图检查。
 
 ##### Step 5：论文阅读回归测试
 
 **Actual Changes**
 
-Not Started。
+- 新增 `probes/probe-p03-paper-ux.mjs` 自清理 CDP 探针，使用临时 Vault、5 页临时 PDF 和本地免登录服务；覆盖公开 Reader 与工作台，结束后关闭浏览器/服务并删除临时目录。
+- 在 `archive/shots/p03-2026-12-11/` 生成 14 张当前截图及 `verification-results.json`，包含 13 组布局测量、17 组交互记录；最终 `Runtime.exceptionThrown` 为 0。
+- 新增分栏边界/默认值、存储拒绝回退和新论文适应宽度默认值的自动化契约；最终 `npm test` 为 159/159，通过 159、失败 0、跳过 0。
+- 最终 `npm run typecheck` 与 `npm run build` 通过；构建仅有既有大 chunk 警告。
 
 **Modified Files**
 
-None。
+- `probes/probe-p03-paper-ux.mjs`
+- `tests/paper-format.test.mjs`
+- `tests/paper-ui.test.mjs`
+- `archive/shots/p03-2026-12-11/*.png`
+- `archive/shots/p03-2026-12-11/verification-results.json`
+- `docs/tydora-ux-review.md`
 
 **Result**
 
-Not Verified。
+Passed。本阶段列出的关键阅读功能均有真实执行结果，截图来自最终代码并经过目检。
+
+##### UX-014 回归修复与移动控件校准（2026-12-11 重开）
+
+**Actual Changes**
+
+- 本轮从已有两轮探针的中断现场继续，执行基线为 `main` / `8a93140ce44d00b95e8190c6b67d541fdc36ceba6a337d1e2ee06606aeeda927`；命令行 `git ls-remote` 失败后，通过 [GitHub 公共 API](https://api.github.com/repos/Louhc/TydoraWeb/commits/main) 核对远端 `main` 为 `4924447c7d51d37a41a3c44cb82e7427ba8866e41da3097a544ea9997f10184b`，且为本地 HEAD 的祖先。未重做或回退既有修复。
+- 仅处理 P05 交接的移动重载恢复回归：两套 Viewer 在 PDF 面板隐藏或尺寸为 0 时不再消费 pending 滚动；现有 `ResizeObserver` 在面板恢复可见后重新执行目标页恢复。工作台同时把目标页加入可见渲染集合，公开 Reader 统一由可检查是否成功的 `flushPendingScroll` 清除任务，避免页码已恢复但滚动和 Canvas/文本层仍停在首页。
+- 增强 `probe-p03-paper-ux.mjs`：新增公开 Reader 手机深浅主题重载第 3 页、工作台浅色重载第 2 页和深色重载第 3 页断言，要求页码、目标对齐、文本层和 Canvas 同时正确；工作台重载前通过临时 API 确认进度已经真实保存。
+- 按追加反馈校准移动控件：返回笔记、非活动笔记/PDF 标签和定位反馈关闭按钮不再显示浏览器默认灰底/厚边框；非活动标签使用 0 宽透明边框与透明背景，选中标签保留 1px 激活边框，并维持 44px 触控目标和焦点样式。手机 PDF 图标统一为 18px，页码输入为 16px，总页数与缩放比例为 14px，并使用等宽数字；没有改变工具分组、功能或 Anchor 数据。
+- 保留此前全部 P01–P05 工作区改动及用户已有文件；未提交、推送、部署或接触生产 Vault，未修改 orchestrator 脚本或其测试。
+
+**Modified Files**
+
+- `web/features/paper/PdfViewer.tsx`
+- `web/features/paper/reader/PaperReaderApp.tsx`
+- `web/features/paper/pdf-viewer.css`
+- `web/features/paper/reader/paper-reader.css`
+- `server/ssg/styles/paper.css`
+- `probes/probe-p03-paper-ux.mjs`
+- `archive/shots/p03-2026-12-11/*.png`
+- `archive/shots/p03-2026-12-11/verification-results.json`
+- `docs/tydora-ux-review.md`
+
+**Result**
+
+Passed。增强探针在未修复代码上真实复现工作台深色重载第 3 页超时，目标仍从第 1 页显示；修复后连续两轮完整通过。移动控件样式调整后再次完整通过，最终为 14 张截图、18 组测量、20 组交互、0 浏览器异常。最终恢复测量：公开深/浅色第 3 页均为 `scrollTop=837`、`targetTop=837`、29 个文本 span、Canvas 宽 308；工作台浅色第 2 页为 487/487、深色第 3 页为 967/967，均有 29 个文本 span、Canvas 宽 358。深浅截图已目检。最终 `npm run typecheck`、`npm run build` 通过，`npm test` 为 165/165，失败 0、跳过 0；构建仅有既有大 chunk 警告。
 
 **Additional Findings and Deviations**
 
-None。
+- 本阶段从中断现场继续，未重做或回退已完成工作。早期探针曾出现选择器引号、临时 PDF 对象编号及 DOM 等待返回值问题，均属于探针/fixture 修正；最终结果为干净探针完整重跑，不把中途失败记为产品通过。
+- 浏览器实测发现并修复了工作台延迟 Anchor 被旧进度覆盖、隐藏面板适配重排、不可见页旧尺寸、移动工具按钮收缩和首次 PDF 面板覆盖持久化位置等问题。
+- 本机 Headless Edge 拒绝原生 Fullscreen 请求后，沉浸式回退的进入/退出已验证；原生全屏仅确认发起请求，未伪记为真实原生全屏通过。真实 iOS/Android 软键盘、Safari/Firefox 和线上 Prod/Demo 未执行；完整套件中的 Prod/Demo SSG 契约测试通过。
+- 所有文档与 PDF 均为临时测试数据；未批量修改历史用户文档。界面改动不改变原始 Markdown，只有明确测试“插入引用”时在临时文档中执行了预期编辑。
+- UX-014 重开调查中，原 P03 探针曾在未修复代码上偶然通过一次，说明原有首次面板恢复断言存在时序空档，未据此判定问题消失。增强探针早期还出现 API 响应字段、鼠标 hover 背景和透明边框的夹具/断言错误，均修正后重跑；最终通过不依赖这些中途失败。
+- 本次只重跑 P03 探针，没有执行或改写 P05；P05 的整体探针与最终状态须在 P05 自身复验后更新。
 
 **Unresolved Issues**
 
-None。
+- P03 范围内无已知未解决功能问题。真实软键盘、原生全屏、其他浏览器和线上环境验证限制交由 P05 按环境条件补验；P05 整体探针本次 Not Run。
 
 #### 4.3.6 Testing and Verification
 
-  Test              Result    Notes
-  ----------------- --------- -------------------------
-  桌面双栏布局      Not Run   检查宽度和独立滚动
-  分栏拖动          Not Run   检查边界和手感
-  PDF 页面导航      Not Run   检查页码和上一页/下一页
-  PDF 缩放与适配    Not Run   检查不同缩放模式
-  PDF 搜索          Not Run   检查搜索结果及跳转
-  PDF 全屏          Not Run   检查进入和退出
-  Anchor 精准定位   Not Run   检查引用跳转和高亮
-  PDF 版本校验      Not Run   检查旧版本引用
-  移动端面板切换    Not Run   检查滚动位置恢复
-  移动端 PDF 操作   Not Run   检查工具栏、缩放和搜索
-  阅读状态持久化    Not Run   检查刷新后的状态恢复
+  Test                    Result    Notes
+  ----------------------- --------- ------------------------------------------------------------
+  桌面双栏布局            Passed    1024/1440px 并排、最小宽度与独立滚动；1024px 无局部横向溢出
+  分栏拖动                Passed    鼠标拖动、左边界、方向键、双击/Home 与偏好恢复
+  PDF 页面导航            Passed    上一页/下一页、页码输入、缩略图跳页及非法页码反馈
+  PDF 缩放与适配          Passed    放大、自定义状态、适应页面/宽度、旋转及当前页真实尺寸
+  PDF 搜索                Passed    全文搜索、文本高亮、命中页/总处数、结果循环与关闭
+  PDF 全屏                Passed    Headless Edge 原生请求被拒后，沉浸式回退进入/退出与按钮状态正常
+  Anchor 精准定位         Passed    页锚、双矩形文本、页底区域、移动切换、延迟加载及成功反馈
+  PDF 版本校验            Passed    公开/工作台旧版哈希阻止定位；越界页提示；存储键按哈希隔离
+  移动端面板切换          Passed    公开 260/340px、工作台 280/360px 滚动恢复；首次打开不覆盖进度
+  UX-014 移动重载恢复     Passed    公开深浅第 3 页、工作台浅第 2/深第 3 页均对齐且有文本层/Canvas
+  移动端 PDF 操作         Passed    320/390/768px、44px 触控目标、更多工具、搜索、旋转与适配
+  移动控件视觉一致性      Passed    返回/标签/关闭无默认灰底厚框；18px 图标、16/14px 数字及透明边框实测
+  小视口搜索              Passed    390×500 模拟可视区收缩后完整搜索区可见；真实软键盘 Not Run
+  阅读状态持久化          Passed    桌面刷新恢复第 3 页、自定义缩放和 46% 分栏；手机重载真实滚动/渲染恢复；损坏/拒绝存储回退默认
+  深色与浅色主题          Passed    公开桌面/移动及工作台移动深浅主题截图和布局检查
+  引用插入                Passed    工作台页 Anchor 与真实文本选区 Anchor 均插入临时笔记成功
+  类型检查                Passed    `npm run typecheck`
+  项目构建                Passed    `npm run build`；仅既有大 chunk 警告
+  自动化测试              Passed    `npm test`：165/165，失败 0，跳过 0
+  浏览器探针              Passed    UX-014 修复后两轮及最终样式轮均通过；14 张截图、18 组测量、20 组交互、0 异常
+  真机与其他浏览器        Not Run   未验证真实 iOS/Android 软键盘、Safari/Firefox 和原生全屏
+  线上 Prod/Demo          Not Run   未部署；仅通过本地测试及 Prod/Demo SSG 契约
 
 #### 4.3.7 Phase Conclusion
 
--   **Final Status:** Not Started
--   **Completed:** None。
--   **Remaining:** 全部实施与验证工作。
--   **Handoff:** 必须保留 Anchor 数据结构、PDF
-    哈希校验及阅读状态持久化机制。
+-   **Final Status:** Completed
+-   **Completed:** 桌面双栏与分栏持久化、分组 PDF 工具栏、完整窄屏操作、Anchor 等待/成功/失败反馈、页/区域高亮、移动滚动恢复、首启进度保护、搜索短视口适配、状态校验与回退；重开后修复 UX-014 隐藏面板消费滚动任务问题，并校准返回、标签、关闭、图标和数字样式。最终 165 项测试、类型检查、构建及 14 张截图/18 组测量/20 组交互的浏览器验收通过。
+-   **Remaining:** P03 无未完成实施项。真实软键盘、原生全屏、Safari/Firefox、线上 Prod/Demo 及 P05 整体探针本次未执行，留待 P05 自身复验。
+-   **Handoff:** Anchor 数据结构、PDF 哈希校验、版本隔离存储键及论文存储 schema 均保持不变。UX-014 已在 P03 真实浏览器范围通过；P05 随后独立重跑集成探针并确认修复，整体验收已转为 Completed。
 
 ------------------------------------------------------------------------
 
 ### 4.4 Phase P04：写作工作台 UX 优化
 
-> **Status:** Planning
+> **Status:** Completed
 >
 > **Dependencies:** P01
 
@@ -1465,113 +1590,156 @@ None。
 
 #### 4.4.5 Execution Report
 
-> 本阶段尚未执行。由 Agent 根据实际修改填写。
+> 本阶段于 2026-12-11 完成实施与本地验收。执行基线为 `main` / `4924447c7d51d37a41a3c44cb82e7427ba8866e41da3097a544ea9997f10184b`；命令行 `git ls-remote` 失败后，通过 [GitHub 公共 API](https://api.github.com/repos/Louhc/TydoraWeb/commits/main) 核对远端 `main` 为 `418ae79d70ae4787d1a28196bc043362fc0c9419a8a7c4854bd7d4f9219a701a`，且为本地 HEAD 的祖先。P04 目标文件在开始前均无未提交修改；保留了 P01–P03 及其他既有工作区改动，未提交、推送、部署或接触生产 Vault。
 
 ##### Step 1：优化顶部工具栏
 
 **Actual Changes**
 
-Not Started。
+- 顶栏按侧栏开关、保存状态、当前文档和主要操作重新分区。保存中、已保存、未保存、保存失败均始终显示文字与不同图标，不再在手机端退化为小圆点；未保存可立即保存，失败状态显示“保存失败 · 重试”。
+- 当前 H1 派生标题与备用标题输入分层展示，输入前增加可见编辑图标和标签，保留“H1 优先、此处不改路径”的说明。即时/源码按钮始终保留文字，补齐 `aria-pressed`、禁用态和侧栏 `aria-expanded`。
+- 预览使用描边次级按钮，正式发布使用强调色主按钮；未发布时预览进入博客首页，已发布时进入当前公开文章。发布中、重新发布和只读禁用状态均明确。
+- 修复手动保存无论服务端结果如何都提示“已保存”的反馈错误；现在只有 `flushSave()` 成功才提示成功，失败会提示使用顶部重试。自动保存状态机、防抖和写回语义未改。
+- 桌面使用单行四区网格；900px 以下使用抽屉布局，手机顶栏两行，≤380px 将主要操作独立成行并禁止文字竖排。
 
 **Modified Files**
 
-None。
+- `web/features/toolbar/HeaderBar.tsx`
+- `web/dashboard.tsx`
+- `web/state/useSidebarLayout.ts`
+- `web/web.css`
 
 **Result**
 
-Not Verified。
+Passed。四种保存状态、标题编辑、模式选中、预览与发布均经 SSR 契约或真实浏览器验证；320、390、768、1280、1440px 无页面级或顶栏横向溢出，320px 的文字竖排已在最终截图中消除。
 
 ##### Step 2：优化格式工具栏
 
 **Actual Changes**
 
-Not Started。
+- 主工具栏保留 12 个直接入口：加粗、斜体、删除线、行内代码、标题、三种列表、引用、代码块、超链接和“更多格式”。
+- 图片、表格、行内/块级公式、下划线、文字颜色、高亮和 Ruby 注音全部移入“更多格式”，没有删除命令、快捷键或激活状态追踪。
+- 统一按钮尺寸、Tooltip、焦点样式及下拉 `aria-expanded`；桌面按钮 32px，手机主要工具 40px。工具栏在所有宽度自然换行，不再依靠无提示的横向滚动。
+- Popover 使用 Portal，并按实际尺寸夹取水平/垂直位置；空间不足时优先翻转到触发器上方，设置动态视口最大高度和内部滚动。Tooltip 同步限制在可视区内。
 
 **Modified Files**
 
-None。
+- `web/features/toolbar/FormatToolbar.tsx`
+- `probes/probe-toolbar-active.mjs`：让既有激活态探针覆盖更多菜单内的低频格式。
 
 **Result**
 
-Not Verified。
+Passed。真实浏览器逐项执行全部主工具与更多菜单命令，包括真实图片上传和各对话框确认；既有探针另验证加粗、斜体、标题、代码、颜色、高亮、下划线、列表和引用随光标正确点亮。
 
 ##### Step 3：优化文件树和右侧工作栏
 
 **Actual Changes**
 
-Not Started。
+- 当前文章使用强调色背景、左侧竖条、`data-active` 和 `aria-current="page"`，与普通多选态分离；文件夹保留层级引导线、数量、展开语义和明确空目录提示。
+- 文章筛选增加标签、清空按钮和更明确占位文案；保留排序、定位、展开/折叠、批量操作和右键能力。手机端文章“更多”实际点击区域至少 44px，文件夹新增可见的新建与更多按钮，并提供菜单关闭后的焦点归还。
+- 文件树/右栏在 900px 以下默认收起且互斥，遮罩、明显关闭按钮和 Escape 行为一致；进入新建页继续收起辅助面板，避免覆盖表单。
+- 右侧搜索/大纲/文档标签补齐关联 ID、tabpanel、roving tabindex 和方向键/Home/End；搜索计数增加 live region，命中行扩大点击区域。大纲点击后显示 `aria-current="location"` 与强调样式。
+- 为右栏标签外部存储补充同值 server snapshot，便于契约渲染验证，不改变客户端标签索引行为。
 
 **Modified Files**
 
-None。
+- `web/features/sidebar/Sidebar.tsx`
+- `web/features/inspector/RightDrawer.tsx`
+- `web/features/inspector/GlobalSearchPanel.tsx`
+- `web/state/useSidebarLayout.ts`
+- `web/dashboard.tsx`
+- `web/web.css`
 
 **Result**
 
-Not Verified。
+Passed。文件树筛选、A→Z/Z→A、空文件夹、当前选择、右键置顶/取消置顶均真实执行并核对 API；右栏键盘切标签、搜索命中、大纲定位和文档属性通过。手机左右抽屉不会同时覆盖编辑区，关闭入口至少 44px。
 
 ##### Step 4：优化新建文章流程
 
 **Actual Changes**
 
-Not Started。
+- 默认普通文档与空白模板增加明确选中态；仅列出用户自定义模板，保留模板预览、内联新建和“管理模板”入口，没有重新引入预设模板。
+- 标题增加可见字段标签，保留 H1/备用标题/文件名优先级预览。标题自动生成 slug，手动编辑后不会被后续标题覆盖，“恢复跟随标题”可显式恢复联动。
+- 修复从 `notes` 进入 `notes/deep` 时下拉值被拼成 `notes/notes/deep` 的实际路径错误；目录行支持窄屏换行，自定义目录增加非法路径内联错误，支持多层目录创建。
+- 论文/PDF 区域明确可选及稍后上传能力，非法扩展名或 MIME 给出 `role="alert"`；已选文件显示名称和大小并可移除。
+- 创建请求失败时保留全部输入，在表单内显示可重试错误，不再只依赖短暂 Toast；提交中防止重复创建，成功后沿用自动聚焦正文的切换流程。
 
 **Modified Files**
 
-None。
+- `web/features/composer/NewArticleView.tsx`
+- `web/dashboard.tsx`
 
 **Result**
 
-Not Verified。
+Passed。普通空白、自定义 H1 模板、slug 手动保护/恢复、模板管理、失败重试、嵌套目录、自定义多层目录和论文 PDF 创建均通过真实 API 与编辑器切换验证；论文最终包含 PDF URL/hash 并进入双栏工作区。
 
 ##### Step 5：工作台回归测试
 
 **Actual Changes**
 
-Not Started。
+- 新增 `tests/workspace-ux.test.mjs` 5 项契约，覆盖顶部四状态、格式分组、移动树、右栏标签和新建目录/空白默认；相关既有 UI、移动无障碍、论文与浮层测试均通过。
+- 新增 `probes/probe-p04-workspace-ux.mjs` 自清理 CDP 探针，使用临时 Vault、临时管理员凭据、模板、图片和 PDF；最终输出 14 张当前代码截图、11 组布局测量、13 组交互记录，浏览器 `Runtime.exceptionThrown` 为 0。
+- 主探针覆盖保存失败与重试、自动/手动保存、模式往返 Markdown/Revision 不变、全部格式、文件树、右栏、普通/论文创建、发布/预览、320–1440px 和深浅主题；同一份临时数据还启动 `/demo` 复核默认新建行为。
+- 既有 `probes/probe-p04-new-article.mjs` 再次通过，覆盖标题来源、模板、自动保存、Revision 防覆写、搜索及发布/取消发布；更新后的 `probe-toolbar-active.mjs` 通过 10 组光标场景。
+- 最终 `npm run typecheck`、`npm run build` 通过；`npm test` 为 164/164，通过 164、失败 0、跳过 0。构建仅有既有大 chunk 警告。
 
 **Modified Files**
 
-None。
+- `tests/workspace-ux.test.mjs`
+- `probes/probe-p04-workspace-ux.mjs`
+- `probes/probe-toolbar-active.mjs`
+- `archive/shots/p04-2026-12-11/*.png`
+- `archive/shots/p04-2026-12-11/verification-results.json`
+- `docs/tydora-ux-review.md`
 
 **Result**
 
-Not Verified。
+Passed。本 Phase 要求的关键写作流程均有真实执行结果，最终截图经过目检；测试服务、浏览器和临时 Vault 均由探针关闭/删除。
 
 **Additional Findings and Deviations**
 
-None。
+- 修复了 P01 未单独识别的嵌套目录下拉重复拼接和手动保存假成功反馈；未修改自动保存业务语义、原始 Markdown 序列化、`.tydora` schema、发布边界或鉴权模块。
+- 早期综合探针把本地 `noAuth` 访客当作可上传 PDF 的管理员，真实服务端按既有 Demo 规则返回 403。最终主流程使用临时管理员凭据完成 PDF 测试，另以 `/demo` 访客实例验证界面一致性；没有为通过测试而修改权限规则。
+- 早期探针运行出现 DOM 等待返回值、CodeMirror 多行文本、复合按钮文案和 URL 编码等夹具/选择器问题，均修正后完整重跑。早期双扩展名截图已删除，正式结果只保留 `.png`。
+- 论文创建的早期探索运行曾间歇出现一次 Revision 409；最终连续三次完整流程未再出现，其中最后两次加入“任何 409 即失败”的明确断言并通过。未把早期日志伪记为已通过，也未在无法复现时擅自改动保存机制。
 
 **Unresolved Issues**
 
-None。
+- 本阶段范围内无已知未解决功能问题。真实 iOS/Android 软键盘、Safari/Firefox 和线上 Prod/Demo 未执行，交由 P05 按环境条件补验；本地 Prod 根路径与 Demo `/demo` 路径已验证。
 
 #### 4.4.6 Testing and Verification
 
   Test             Result    Notes
-  ---------------- --------- --------------------------------
-  顶部工具栏布局   Not Run   检查桌面和移动端
-  保存状态         Not Run   检查保存中、未保存、失败和成功
-  编辑模式切换     Not Run   检查模式状态和内容一致性
-  格式工具栏       Not Run   检查现有格式功能
-  文件树操作       Not Run   检查选择、排序、搜索和菜单
-  右侧工作栏       Not Run   检查搜索、大纲和文档属性
-  普通文章创建     Not Run   检查空白模板和自定义模板
-  论文笔记创建     Not Run   检查 PDF 上传和类型选择
-  移动端工作台     Not Run   检查面板和工具栏
-  Prod/Demo 行为   Not Run   检查两种环境的一致性
+  ---------------- --------- ------------------------------------------------------------
+  顶部工具栏布局   Passed    桌面及 320/390px 手机；900px 以下互斥抽屉，无横向溢出或文字竖排
+  保存状态         Passed    保存中、未保存、失败、成功均有文字；失败未落盘，重试后真实写回
+  编辑模式切换     Passed    即时/源码当前态清晰；往返后 Markdown 与 Revision 逐值不变
+  格式工具栏       Passed    12 个直接入口与 8 项更多格式全部执行；激活态、Tooltip、Popover 边界通过
+  文件树操作       Passed    当前项、筛选、双向排序、空目录、置顶/取消、上下文菜单及触控目标
+  右侧工作栏       Passed    键盘标签切换、全文搜索、大纲定位反馈、文档属性、收起与移动关闭
+  普通文章创建     Passed    空白默认、自定义模板、slug 保护/恢复、目录、失败重试及编辑切换
+  论文笔记创建     Passed    类型选择、非法 PDF 提示、真实上传、URL/hash 写回及论文工作区
+  移动端工作台     Passed    320/390/768px、新建页、格式换行、更多浮层、文件树和右栏深浅主题
+  Prod/Demo 行为   Passed    同一临时数据下根路径与 `/demo` 本地实例一致；线上环境 Not Run
+  类型检查         Passed    `npm run typecheck`
+  项目构建         Passed    `npm run build`；仅既有大 chunk 警告
+  自动化测试       Passed    `npm test`：164/164，失败 0，跳过 0
+  浏览器探针       Passed    14 张截图、11 组测量、13 组交互、0 运行时异常；另有既有新建和激活态探针
+  真机与其他浏览器 Not Run   未验证真实软键盘、iOS/Android、Safari/Firefox
+  线上 Prod/Demo   Not Run   未部署、未访问生产 Vault；仅验证本地两种 basePath 和既有测试契约
 
 #### 4.4.7 Phase Conclusion
 
--   **Final Status:** Not Started
--   **Completed:** None。
--   **Remaining:** 全部实施与验证工作。
--   **Handoff:** 保留现有编辑器能力、自动保存语义、文档格式和模板机制。
+-   **Final Status:** Completed
+-   **Completed:** 顶部状态与操作层级、全宽可读保存反馈、标题编辑、模式切换、预览/发布、格式分组与浮层、文件树和右栏、移动/平板互斥布局、新建普通/论文流程；新增 5 项自动化测试和自清理综合探针，最终 164 项测试、类型检查、构建及真实浏览器验收通过。
+-   **Remaining:** 本阶段无未完成实施项。真实移动软键盘、Safari/Firefox 和线上 Prod/Demo 回归留待 P05；早期未复现的间歇 409 风险及最终断言结果已如实记录。
+-   **Handoff:** 保留全部编辑能力、快捷键、自动保存状态机、原始 Markdown、文档格式、模板机制和发布边界。P05 继续做架构评估、跨模块与部署环境整体验收，不在本阶段提前实施。
 
 ------------------------------------------------------------------------
 
 ### 4.5 Phase P05：动态应用架构评估与整体验收
 
-> **Status:** Planning
+> **Status:** Completed
 >
 > **Dependencies:** P02、P03、P04
 
@@ -1876,110 +2044,163 @@ SSR，应明确是否使用独立的已发布内容快照，以及如何进行�
 
 #### 4.5.5 Execution Report
 
-> 本阶段尚未执行。由 Agent 根据实际修改和评估填写。
+> 本阶段于 2026-12-11 执行。初次基线为 `main` / `4924447c7d51d37a41a3c44cb82e7427ba8866e41da3097a544ea9997f10184b` 加 P01–P04 的未提交改动；保留了所有既有工作区修改，未提交、推送、部署或接触生产 Vault。架构评估与大部分回归当时已完成，但 UX-014 使整体验收未通过，因此当时状态为 Blocked。
+>
+> **UX-014 修复后复验：** 本轮从既有中断现场继续，基线为 `main` / `8a93140ce44d00b95e8190c6b67d541fdc36ceba6a337d1e2ee06606aeeda927`；命令行 `git ls-remote` 失败后，通过 GitHub 公共 API 核对远端 `main` 与本地 HEAD 一致。审计 P03 修复后，重新执行 P05、P02、P03、P04 及辅助探针，并重跑类型检查、构建、166 项自动化和全部 17 张 P05 截图目检。UX-014 的三组独立恢复断言均已通过，未发现新的高优先级回归，最终状态转为 Completed。以下初次失败记录保留为历史证据。
 
 ##### Step 1：分析当前架构与发布机制
 
 **Actual Changes**
 
-Not Started。
+- 追踪了 `server/index.mjs` 的资产、API、编辑器和本地静态文件分发，以及 `routes/system.mjs`、`routes/notes.mjs`、`vault.mjs`、`ssg/builder.mjs` 的真实调用关系。
+- 核实保存只写当前 `.tydora`、递增 revision/docId 乐观锁版本并更新工作台全文索引，不调用 SSG；正式发布先由工作台 `flushSave()`，再由 `POST /api/publish` 设置 `published` 并写公开静态产物。
+- 核实单篇发布会写目标文章、相邻文章与索引页；取消发布删除目标 HTML 并重建索引页。普通文章使用完整静态 HTML，论文页通过 manifest 挂载独立 React Reader Island。
+- 区分了两种搜索：公开页使用 SSG 内嵌的已发布标题/摘要/标签索引；工作台使用服务端全 Vault 增量全文索引。
+- 核实 PDF 以 `paperId + sha256` 存储，Node 本地分支支持 Range，部署由 Nginx 静态处理；Caddy → Nginx → 静态目录/双 Node 实例以及 Prod/Demo 的目录、basePath 和鉴权差异均已记录。
 
 **Modified Files**
 
-None。
+- `docs/ux-dynamic-architecture-evaluation.md`
+- `docs/tydora-ux-review.md`
 
 **Result**
 
-Not Verified。
+Passed。报告包含当前架构图、页面请求流程、普通文章与论文从保存到公开访问的完整链路，以及发布版本和资源边界。
 
 ##### Step 2：比较三种架构方案
 
 **Actual Changes**
 
-Not Started。
+- 形成 SSG + Islands、Node.js SSR + Islands、完整 React SPA 三种架构/流程图，并逐项比较首屏、SEO、页面切换、动态数据、缓存、服务器负担、开发/维护成本、发布兼容性和代码复用。
+- 明确 SSR 不得直接读取当前 Vault；未来若采用，应先建立独立已发布快照、publishedRevision/release ID 和按发布事件失效的缓存。
+- 当前推荐继续 SSG + React Islands；不推荐为阅读型公开博客直接改全量 SSR 或 SPA。列出实际迁移触发条件、关键模块改造范围和未来分阶段顺序。
+- 记录当前实现的架构限制：发布元数据与文件输出非事务、没有 publishedRevision/release ID、单篇发布仍读取并渲染全部已发布文章、每页重复内嵌公开索引、取消发布不立即重建相邻文章。上述仅为评估结论，未作为已实施技术变化。
 
 **Modified Files**
 
-None。
+- `docs/ux-dynamic-architecture-evaluation.md`
 
 **Result**
 
-Not Verified。
+Passed。报告覆盖全部规定维度，判断均连接到当前代码、部署配置和本次真实 UX 需求。
 
 ##### Step 3：整体集成测试
 
 **Actual Changes**
 
-Not Started。
+- 最终代码执行 `npm run typecheck`、`npm run build` 和 `npm test`：类型检查与构建通过，自动化 164/164，通过 164、失败 0、跳过 0；构建只有既有大 chunk 警告。
+- 重跑 `probe-p02-blog-ux.mjs`：通过，21 张当前截图、9 个首页宽度、5 个文章宽度、0 浏览器异常。
+- 重跑 `probe-p04-workspace-ux.mjs`：通过，14 张当前截图、11 组测量、13 组交互；`probe-p04-new-article.mjs` 通过新建、自动保存、Revision、防覆写、发布/取消发布，`probe-toolbar-active.mjs` 通过 10 组格式激活态。
+- `probe-p03-paper-ux.mjs` 连续两次在“工作台深色 PDF 与首次面板进度恢复”超时，未记为通过。
+- 新增 `probe-p05-integration.mjs`，以完全临时的 Prod/Demo Vault、静态目录和 PDF 验证：未发布草稿 404 且不进入首页/公开索引；普通文章与论文保存后公开内容保持旧版；显式重新发布才更新；取消发布后目标 404 且公开索引移除；PDF Range 206 与 immutable；本地 Prod/Demo 行为一致；公开 Anchor 可直接精准定位。
+- P05 探针在重载前先确认工作台第 3 页已真实写入临时 `.tydora` 且界面为“已保存”，排除了“仅因未等待保存”的解释。初次执行稳定发现 UX-014，探针以非零状态结束并保留全部测量，未放宽为通过。
+
+**复验 Actual Changes**
+
+- 在 `8a93140` 加全部未提交 UX 改动的最终工作区执行 `npm run typecheck && npm run build && npm test`：类型检查与构建通过，自动化 166/166，通过 166、失败 0、跳过 0；构建只有既有大 chunk 警告。
+- `probe-p05-integration.mjs` 完整通过：17 张重新生成的截图、14 组测量、0 浏览器异常、0 回归；草稿隔离、保存不公开、显式重发布、取消发布、PDF Range/immutable、本地 Prod/Demo 和公开 Anchor 全部再次通过。
+- UX-014 独立测量已关闭：公开 Reader 深色重载第 2 页为 `scrollTop=407`、`targetTop=423`、27 个文本 span、Canvas 宽 308，`targetAligned=true`；工作台浅色/深色第 3 页均为 `scrollTop=967`、`targetTop=967`、27 个文本 span、Canvas 宽 358，且目标可见。
+- 复跑 `probe-p03-paper-ux.mjs`：14 张截图、18 组测量、20 组交互、0 异常；复跑 `probe-p02-blog-ux.mjs`：21 张截图、9 个首页宽度、5 个文章宽度、0 异常；复跑 `probe-p04-workspace-ux.mjs`：14 张截图、11 组测量、13 组交互。
+- `probe-p04-new-article.mjs` 再次通过新建、自动保存、Revision、防覆写、发布/取消发布；其中一次预期 Revision 409 被探针用于防覆写验证，最终流程通过。`probe-toolbar-active.mjs` 再次通过 10 组格式激活态。
+- 所有探针使用独立临时 Vault、静态目录、PDF 与浏览器 profile，结束时关闭服务/浏览器并清理临时目录；未修改生产 Vault 或历史用户文档。
 
 **Modified Files**
 
-None。
+- `probes/probe-p05-integration.mjs`
+- `archive/shots/p05-2026-12-11/verification-results.json`
+- `docs/tydora-ux-review.md`
 
 **Result**
 
-Not Verified。
+初次执行 Failed：公开博客、普通工作台和发布边界通过，但论文移动重载恢复存在核心回归（历史记录）。**修复后复验 Passed**：P02–P05 与辅助探针全部通过，没有未解决的高优先级回归问题。
 
 ##### Step 4：最终视觉验收
 
 **Actual Changes**
 
-Not Started。
+- 在最终代码与临时数据上生成 17 张 P05 截图，覆盖首页/普通文章/公开论文/工作台的手机 390px、平板 768/1024px、桌面 1440px，以及深浅主题、公开 Anchor、Demo 首页和移动工作区。
+- 与 P01 基线逐项目检：移动导航不再逐字换行；正文和目录层级、当前章节、移动目录、论文工具分组与触控目标、1024px 双栏、移动标签对比度、工作台保存文字和格式分组均有真实改善。P02/P04 的当前探针另覆盖搜索、归档、复杂正文、新建文章、文件树和抽屉状态。
+- P05 所测页面没有文档级或 PDF 工具栏横向溢出，深浅主题配色本身未见新的遮挡；但截图同时直接显示 UX-014：公开 Reader 页码为 2 而实际仍从第 1 页开始，工作台页码为 3 而实际显示第 1 页。
+- 修正了 P05 探针自身的文章排序假设和首页主题初始化；最终 `01-home-desktop-light.png`、`14-demo-home-mobile-light.png` 已重跑确认为浅色。早期失败截图不作为最终通过证据。
+
+**复验 Actual Changes**
+
+- 在最新代码上重新生成并逐张目检全部 17 张 P05 截图，同时对照 P01 的移动首页/文章、公开论文桌面/移动 PDF、工作台桌面/移动及移动论文基线。
+- 最终 `13-paper-mobile-pdf-dark.png` 直接显示公开 Reader 页码 2 且实际内容为 Page 2；`16-workspace-mobile-light.png`、`17-workspace-mobile-dark.png` 均显示页码 3 且实际内容为 Page 3，不再出现初次执行时页码与内容不一致的问题。
+- 移动导航保持单行文字、工作台保存状态有完整文字、移动 PDF 默认适应宽度、1024px 双栏、PDF 工具换行及深浅主题层级均保持稳定；所测页面无文档级或 PDF 工具栏横向溢出。
 
 **Modified Files**
 
-None。
+- `archive/shots/p05-2026-12-11/*.png`
+- `archive/shots/p05-2026-12-11/verification-results.json`
+- `probes/probe-p05-integration.mjs`
+- `docs/tydora-ux-review.md`
 
 **Result**
 
-Not Verified。
+初次执行 Failed：UX-014 使核心交互未通过（历史记录）。**修复后复验 Passed**：17 张最终截图真实反映当前代码，P01 对照、深浅主题、响应式和主要交互状态均完成目检，重要视觉问题均有处理结论。
 
 ##### Step 5：更新最终交付报告
 
 **Actual Changes**
 
-Not Started。
+- 更新任务验收勾选、第三章路线图、本 Phase 状态与执行记录。
+- 更新第五章集成/回归/整体验收结论及第六章实际交付、技术变化、已知问题和未来部署注意事项。
+- 明确区分 Passed、Failed、Not Run 和线上仅部分覆盖，没有把架构建议写成已实施迁移。
 
 **Modified Files**
 
-None。
+- `docs/tydora-ux-review.md`
+- `docs/ux-dynamic-architecture-evaluation.md`
 
 **Result**
 
-Not Verified。
+Passed。初次记录按真实结果标记 P05 Blocked 并交接 UX-014；修复后复验已同步更新任务勾选、路线图、全局验证和最终交付报告，最终 P05 为 Completed，历史失败记录未删除。
 
 **Additional Findings and Deviations**
 
-None。
+- **UX-014（P1，交回 P03）：** 手机视口重载论文后，首次从笔记切到 PDF，页码已恢复但滚动与目标页渲染未恢复。公开 Reader 深色场景中输入页码 2、`scrollTop=0`、目标页 `offsetTop=423`，目标未对齐；工作台浅色和深色场景中输入页码 3、`scrollTop=0`、目标页 `offsetTop=967`，目标文本层和 canvas 均为 0。截图 `13-paper-mobile-pdf-dark.png`、`16-workspace-mobile-light.png`、`17-workspace-mobile-dark.png` 与 P05 JSON 提供证据。直接点击笔记 Anchor 仍能定位，问题限定于重载后的阅读位置恢复。
+- **UX-014 复验关闭：** P03 修复后，本轮 P03 与 P05 均完整通过。上述 0/423/967 等数值仅是初次失败的历史证据；最终 P05 JSON 的 `regressions`、`errors`、`browserErrors` 均为空，公开第 2 页及工作台深浅主题第 3 页均有正确目标对齐、文本层和 Canvas。
+- P03 原探针的失败发生在写最终 JSON 之前，失败运行不会覆盖上一次成功结果；因此初次执行以两次真实控制台失败和 P05 独立测量为准，没有把目录中旧的成功 JSON 当作当时通过。本轮通过则来自全新完整运行及重新写入的最终 JSON。
+- 线上只读 GET 已成功读取 Prod 首页与 Demo 首页；API 的 FetchURL 内容提取失败，随后直连 `curl` TLS 握手失败，故线上鉴权、编辑和发布完整回归 Not Run。未绕过限制访问生产 Vault。
+- 本机没有 `nginx`/`caddy` 可执行文件，未运行真实配置语法检查；现有 Nginx Prod/Demo 配置契约测试已通过。
+- P05 只新增文档和测试探针，没有修改产品 TS/JS、原始 Markdown、历史用户文档、鉴权、生产配置或 orchestrator。
 
 **Unresolved Issues**
 
-None。
+- 本 Phase 无未解决的高优先级功能或视觉回归；UX-014 已由 P03 修复并经 P05 独立复验关闭。
+- 真实 iOS/Android、软键盘、Safari/Firefox、原生全屏、线上 API/编辑/发布及 Nginx/Caddy 可执行文件验证仍未覆盖，继续作为环境限制记录，不伪记为 Passed。
+- 架构报告中的发布事务、release 版本、索引体积和相邻页失效是已记录的现有限制，不属于本次已修复项，也不构成当前 UX 验收的未通过项。
 
 #### 4.5.6 Testing and Verification
 
-  Test                 Result    Notes
-  -------------------- --------- ------------------------
-  当前架构分析         Not Run   核实实际代码和部署
-  保存/发布流程        Not Run   验证草稿与公开内容边界
-  SSG 方案评估         Not Run   结合现有实现
-  SSR 方案评估         Not Run   结合实际改造范围
-  SPA 方案评估         Not Run   结合 SEO 和性能
-  公开博客集成测试     Not Run   检查 P02
-  论文笔记集成测试     Not Run   检查 P03
-  写作工作台集成测试   Not Run   检查 P04
-  Prod/Demo 回归       Not Run   检查环境一致性
-  最终视觉检查         Not Run   检查修改前后截图
-  构建与类型检查       Not Run   执行项目实际命令
-  自动化测试           Not Run   执行项目实际测试命令
+  Test                 Result             Notes
+  -------------------- ------------------ ----------------------------------------------------------
+  当前架构分析         Passed             已核实 Node 路由、Vault、SSG、Reader、Nginx/Caddy 与双实例
+  保存/发布流程        Passed             本地 Prod/Demo 草稿隔离、保存不公开、重发布、取消发布均通过
+  SSG 方案评估         Passed             复用现有模板、脚本与 Island，识别规模和发布限制
+  SSR 方案评估         Passed             明确独立发布快照、release、缓存失效和运维改造范围
+  SPA 方案评估         Passed             结合字符串模板重写、公开 API、包体和 SEO 成本
+  公开博客集成测试     Passed             P02 最终重跑 21 张截图、14 个页面宽度、0 浏览器异常
+  论文笔记集成测试     Passed             P03/P05 最终重跑通过；UX-014 三组独立恢复断言全部关闭
+  写作工作台集成测试   Passed             P04 综合与辅助探针通过；P05 论文工作区深浅主题恢复通过
+  Prod/Demo 回归       Partially Passed   本地双实例通过；线上仅首页读取成功，API/编辑/发布 Not Run
+  最终视觉检查         Passed             17 张 P05 最终截图重新生成并逐张目检，与 P01 对照完成
+  构建与类型检查       Passed             最终 `npm run typecheck`、`npm run build`；仅既有大 chunk 警告
+  自动化测试           Passed             最终 `npm test`：166/166，失败 0，跳过 0
+  P02 浏览器探针       Passed             最终代码重跑通过
+  P03 浏览器探针       Passed             14 张截图、18 组测量、20 组交互、0 异常；初次失败保留为历史
+  P04 浏览器探针       Passed             综合、新建/发布及格式激活态均通过
+  P05 集成探针         Passed             17 张截图、14 组测量、0 异常、0 回归；发布边界与恢复全通过
+  Nginx/Caddy 语法     Not Run            本机无对应可执行文件；只运行配置契约测试
+  真机与其他浏览器     Not Run            未验证 iOS/Android、软键盘、Safari/Firefox 和原生全屏
 
 #### 4.5.7 Phase Conclusion
 
--   **Final Status:** Not Started
--   **Completed:** None。
--   **Remaining:** 架构评估、集成测试和最终交付。
--   **Handoff:** 本阶段输出架构建议，但不实施 SSR 或 SPA
-    迁移。未来迁移应另立任务。
+-   **Final Status:** Completed
+-   **Completed:** 当前架构与发布机制核实；完整 SSG/SSR/SPA 评估报告；最终 166 项自动化、类型检查与构建；P02、P03、P04、P05 及辅助探针全部通过；本地 Prod/Demo 发布边界；17 张 P05 最终截图与 P01 对比；UX-014 独立复验关闭；完整交付记录。
+-   **Remaining:** 本 Phase 无未完成的本地验收项。线上完整 API/编辑/发布、真实移动设备、Safari/Firefox、原生全屏和 Nginx/Caddy 可执行文件验证仍未覆盖；架构报告中的现有限制留待未来独立任务。
+-   **Handoff:** 架构建议为继续 SSG + React Islands，不实施 SSR/SPA 迁移。整体验收已具备完成条件；后续由编排器统一提交、推送和部署，线上未覆盖项不得被解释为已通过，未来架构迁移另立任务。
 
 ------------------------------------------------------------------------
 
@@ -2009,7 +2230,15 @@ None。
 -   深色与浅色主题的一致性。
 -   响应式布局在各主要断点下的表现。
 
-当前状态：Not Run。
+当前状态：**Passed（UX-014 修复后已完整复验）**。
+
+- 公开博客与搜索索引：**Passed**。P05 在本地 Prod/Demo 验证草稿不进入索引、保存不改变旧索引、重新发布才更新、取消发布移除目标；P02 的标题一致性、搜索键盘和筛选探针最终重跑通过。
+- 普通文章标题和元数据：**Passed**。P02/P04 继续遵循 H1 → 元数据备用标题 → slug 的既有规则，真实公开页与编辑器一致。
+- 论文页面与 PDF 阅读器：**Passed**。P03/P05 最终探针覆盖双栏、工具、Anchor、Range、主题、布局及移动重载恢复；公开第 2 页与工作台深浅主题第 3 页均正确滚动和渲染。
+- 工作台保存、预览和发布：**Passed**。P04 综合及既有新建探针通过；P05 另验证保存/发布边界与论文阅读进度真实落盘后的恢复。
+- Demo 和 Prod：**Partially Passed**。本地同代码、独立临时数据下行为一致；线上只读首页成功，但线上 API/编辑/发布未验证，该环境限制不影响本地功能验收结论。
+- 深色与浅色主题：**Passed**。两种主题均重新生成截图并目检，公开/工作台移动 PDF 在相关主题下均恢复正确页。
+- 响应式：**Passed（布局范围）**。P02/P04/P05 覆盖 320–1440px 及论文 1024px 双栏；所测最终页面无文档级横向溢出，移动工具无横向滚动依赖。
 
 ### 5.2 Regression Testing
 
@@ -2019,53 +2248,49 @@ None。
 
   功能                 Result    Notes
   -------------------- --------- --------------------
-  普通文章访问         Not Run   保留现有 URL
-  文章归档             Not Run   年份和文章入口正常
-  标签筛选             Not Run   筛选结果正确
-  全局搜索             Not Run   键盘和鼠标操作正常
-  明暗主题切换         Not Run   状态和样式正常
-  代码复制             Not Run   反馈正常
-  数学公式             Not Run   正常渲染
-  文章目录             Not Run   跳转正确
-  自动保存             Not Run   保存状态正确
-  正式发布             Not Run   发布流程不变
-  论文 PDF 阅读        Not Run   页面和工具正常
-  Anchor 定位          Not Run   精准定位正常
-  PDF 哈希校验         Not Run   旧版本引用正确处理
-  阅读状态持久化       Not Run   刷新后状态正确
-  Demo 只读/编辑行为   Not Run   保持原有行为
+  普通文章访问         Passed    P02 本地 SSG 与真实浏览器验证，保留现有 URL
+  文章归档             Passed    P02 年份、日期、长标题和文章入口正常
+  标签筛选             Passed    P02 深链、独立标签按钮、无结果和清除筛选正常
+  全局搜索             Passed    P02 键盘、鼠标、焦点恢复、无结果和小视口正常
+  明暗主题切换         Passed    P02 首页和文章双主题验证
+  代码复制             Passed    P02 隔离扩展后的真实 Clipboard 显示“已复制”
+  数学公式             Passed    P02 KaTeX 真实渲染正常
+  文章目录             Passed    P02 桌面/移动跳转、折叠和当前章节正常
+  自动保存             Passed    P04 手动/自动保存、失败保留与重试真实写回；状态机语义不变
+  正式发布             Passed    P04 临时文章正式发布、公开页面和预览入口验证通过；发布机制不变
+  论文 PDF 阅读        Passed    P03/P05 最终探针通过；桌面/工具/Anchor 与移动重载后的页码、滚动、文本层和 Canvas 一致
+  Anchor 定位          Passed    P03 页/文本/区域、移动切换与延迟加载；P05 公开页锚直接定位正常
+  PDF 哈希校验         Passed    P03 旧版本引用阻止定位并明确提示；P05 内容哈希 PDF Range 206
+  阅读状态持久化       Passed    UX-014 已关闭：页码真实落盘，公开与工作台目标页均正确滚动和渲染
+  Demo 只读/编辑行为   Passed    P04/P05 本地 Demo 与临时数据验证；线上 API/编辑行为 Not Run
 
 ### 5.3 Overall Acceptance
 
 对照任务概览中的验收标准，检查整个任务是否完成。
 
-  Acceptance Criteria        Result       Notes
-  -------------------------- ------------ ------------------
-  基于最新代码完成 UX 审计   Passed       P01 已完成，本地 HEAD 包含远端 main 并多 3 个提交
-  重新生成浏览器截图         Passed       P01 已生成当前代码截图与原始测量，未使用历史截图
-  公开博客优化               Unverified   等待 P02
-  论文阅读体验优化           Unverified   等待 P03
-  写作工作台优化             Unverified   等待 P04
-  深色和浅色主题验证         Unverified   等待各 Phase
-  响应式布局验证             Unverified   等待各 Phase
-  核心功能回归测试           Unverified   等待 P05
-  Prod/Demo 行为一致         Unverified   等待 P05
-  动态架构评估报告           Unverified   等待 P05
-  未擅自迁移公开博客架构     Unverified   持续遵守任务约束
+  Acceptance Criteria        Result           Notes
+  -------------------------- ---------------- ----------------------------------------------------
+  基于最新代码完成 UX 审计   Passed           P01 已完成；P05 在同一最终工作区继续验收
+  重新生成浏览器截图         Passed           P05 新生成 17 张，另重跑 P02 21 张、P04 14 张
+  公开博客优化               Passed           P02 最终探针重跑通过，保留 URL 与发布机制
+  论文阅读体验优化           Passed           P03 修复与 P05 独立复验均通过，UX-014 已关闭
+  写作工作台优化             Passed           P04 普通流程与 P05 论文工作区移动重载恢复均通过
+  深色和浅色主题验证         Passed           两主题最终截图已目检，相关 PDF 恢复场景均通过
+  响应式布局验证             Passed           320–1440px 最终布局无页面级横向溢出
+  核心功能回归测试           Passed           166 项自动化及 P02–P05 真实浏览器探针全部通过
+  Prod/Demo 行为一致         Partially Passed 本地双实例通过；线上仅首页读取，完整线上回归未执行
+  动态架构评估报告           Passed           `docs/ux-dynamic-architecture-evaluation.md`
+  未擅自迁移公开博客架构     Passed           仅新增报告与探针，未改 SSR/SPA 或生产部署
 
 ### 5.4 Verification Conclusion
 
-本节由 Agent 在所有 Phase 完成后填写。
+本次实际覆盖公开首页/文章/搜索/归档、论文公开 Reader、写作工作台、新建/保存/预览/发布/取消发布、PDF Range 与 Anchor、本地 Prod/Demo、320–1440px 代表性视口和深浅主题。UX-014 修复后的最终 `npm run typecheck`、`npm run build`、`npm test` 166/166 通过；P02、P03、P04、P05、既有新建/发布及格式激活态探针全部通过。
 
-必须说明：
+P05 最终重新生成 17 张截图和 14 组测量，`regressions`、`errors` 与 `browserErrors` 均为空。公开 Reader 第 2 页和工作台深浅主题第 3 页的页码、滚动、可见性、文本层与 Canvas 均一致；此前 P03/P05 的失败记录作为历史保留，不再代表最终代码状态。
 
--   实际测试覆盖范围。
--   已通过的测试。
--   失败的测试。
--   未执行的测试。
--   尚未验证的设备或浏览器。
--   遗留的高优先级问题。
--   是否达到整体验收标准。
+未执行项包括真实 iOS/Android 与软键盘、Safari/Firefox、原生全屏、真实 Nginx/Caddy 语法检查、线上 API/编辑/发布完整流程。后续独立部署已验证四路由、重定向、双实例 rebuild 与鉴权状态，详见 6.4；这些只读结果仍不代表未执行的线上完整流程已通过。
+
+**本地代码与临时数据范围内的整体验收标准已达到，Overall Status 为 Completed。** 当前没有未解决的高优先级功能或视觉回归；Prod/Demo 线上项仍为 Partially Passed，环境限制不被隐藏。架构评估建议保留 SSG + React Islands，未实施 SSR/SPA 迁移。
 
 ```{=html}
 <!-- AGENT-FILL:END | GLOBAL-VERIFICATION -->
@@ -2091,7 +2316,19 @@ None。
 7.  动态应用架构评估报告。
 8.  完整测试结果和遗留问题记录。
 
-实际交付内容由 Agent 在完成后填写。
+实际交付如下：
+
+1. P01：最新代码审计、23 张基线截图及 UX-001–UX-013 优先级清单。
+2. P02：公开博客导航、列表、文章、搜索、复杂内容和辅助页优化；P05 重跑 21 张截图通过。
+3. P03：论文双栏、PDF 工具、Anchor、移动面板与状态优化；UX-014 修复后由 P03/P05 复验通过。
+4. P04：工作台顶栏、格式、文件树、右栏、新建流程及移动抽屉优化；P05 重跑 14 张截图与辅助探针通过。
+5. P05：17 张重新生成的最终截图、14 组测量、跨模块发布边界和本地 Prod/Demo 验证；保留初次失败与修复后通过的完整记录。
+6. `docs/ux-dynamic-architecture-evaluation.md`：当前架构与三种方案图、十个维度、发布/缓存契约、改造范围、推荐及未来迁移阶段。
+7. 最终 `npm run typecheck`、`npm run build`、166/166 自动化及 P02–P05 全部浏览器探针结果，以及真机、其他浏览器和线上覆盖限制。
+
+**统一提交补齐记录（2026-12-11）：** 原统一提交 `8613b89ad262c9756cb656e3796d10aceaa710dcf49ec87a41f265f223bf23d0` 仅包含文档和部分截图，遗漏了 P02–P05 已在工作区完成并验证的产品代码、探针、自动化测试、其余截图，以及 `scripts/run-doc-phases.mjs` 与 `tests/phase-orchestrator.test.mjs` 的编排器配套改动。本次通过 `git commit --amend` 补齐到同一个 `feat(ux): 完成用户体验优化与架构评估` 任务提交，不新增逐 Phase 提交。明确保留且不纳入提交的既有修改为 `AGENTS.md`、`deploy/nginx/homepage.conf`、`docs/slides-mode-plan.md`、`docs/template.md` 和四份历史文档删除。
+
+本地代码与临时数据范围内的全部验收已通过，UX-014 已关闭，整体状态为 Completed；未执行的线上、真机和其他浏览器项目仍如实保留为环境限制。
 
 ### 6.2 Technical Changes
 
@@ -2104,53 +2341,56 @@ None。
 -   新增或调整的测试。
 -   架构评估结论。
 
+实际技术变化按阶段如下：
+
+- **页面模板与 SSG：** `server/ssg/templates.mjs` 调整公共外壳、导航、文章、论文和 404；`builder.mjs` 增加 404 输出并维持已发布索引；`server/index.mjs`、`http-utils.mjs` 保持真实静态 404 语义。
+- **公开 CSS 与脚本：** `blog.css`、`prose.css`、`paper.css`、`blog.js` 完成移动导航、列表/摘要、目录、复杂内容滚动、搜索焦点与键盘、论文双栏和主题层级改造。
+- **共享格式：** `shared/tydora-format.ts`、`render-html.ts` 调整摘要分隔与表格滚动包装；`paper-format.ts` 只调整新论文默认适应宽度，没有重写数据格式。
+- **React 工作台与论文：** P03/P04 实际修改 `PdfViewer`、`PdfPageView`、`PaperWorkspace`、Reader、`HeaderBar`、`FormatToolbar`、`Sidebar`、`RightDrawer`、`NewArticleView` 及相关状态/CSS，完成工具分组、Anchor 反馈、分栏、保存状态、抽屉和新建流程。
+- **测试与证据：** 新增/调整 P02–P04 自动化和探针；P05 新增 `probes/probe-p05-integration.mjs`、17 张截图和测量 JSON。P05 没有修改产品实现。
+- **架构结论：** 推荐继续 SSG + React Islands。SSR 的快照/缓存方案、SPA 组件化、发布 release 模型均为未来建议，**没有实施**。
+
 不得把未实施的建议记录为实际技术变化。
 
 ### 6.3 Known Issues
 
-记录：
-
--   尚未解决的 UX 问题。
--   无法覆盖的设备或浏览器。
--   尚未验证的交互。
--   架构方面的限制。
--   需要未来单独实施的工作。
-
-没有遗留问题时填写 None。
+- **UX-014（已解决并复验关闭）：** 初次 P05 曾发现移动端公开论文与工作台重载后页码恢复但目标页未对齐/渲染。P03 修复后，P03/P05 最终探针均通过；公开第 2 页和工作台深浅主题第 3 页已正确对齐并渲染文本层/Canvas，最终截图与 JSON 已更新。
+- **设备与浏览器限制：** 真实 iOS/Android、软键盘、Safari/Firefox 和原生全屏未验证；Headless Edge 的沉浸式全屏回退已验证。
+- **线上限制：** 独立部署后四路由 200、三条重定向、Prod/Demo rebuild 与鉴权状态均已通过，详见 6.4；线上编辑、发布和取消发布完整流程仍未执行。不得将本地双实例或部署只读检查等同于线上全量通过。
+- **配置验证限制：** 本机无 Nginx/Caddy 可执行文件，真实 `nginx -t`/Caddy 校验 Not Run；自动化配置契约通过。
+- **现有限制而非本次回归：** 公开页尚无 publishedRevision/release ID；发布元数据与文件输出非事务；单篇发布渲染全部已发布条目；每页重复公开索引；取消发布不立即重建相邻文章；取消发布不等于删除 PDF/图片直链。未来可分别立发布可靠性、规模性能和资源生命周期任务。
+- **未来工作：** 当前没有已确认的高优先级 UX 交接项；SSR/SPA 迁移不在当前任务中，只有达到评估报告的触发条件后才另立任务。发布可靠性和规模性能可按实际数据分别立项。
 
 ### 6.4 Deployment Notes
 
-本次任务默认不部署生产环境。
+原 UX 开发任务默认不部署生产环境；后续独立交付已获得用户明确授权，只执行统一提交、推送、部署和只读验证，不修改生产 Vault，不实施新的产品 Phase。
 
-如果未来确实需要部署，必须记录：
+**2026-12-11 实际交付记录：**
 
--   生产环境是否需要更新静态资源。
--   是否需要重新构建博客页面。
--   是否需要调整 Nginx 或 Caddy 配置。
--   是否涉及缓存清理。
--   是否影响 Demo 和 Prod。
--   是否需要数据迁移。
-
-未经明确授权不得执行生产部署。
+- 原提交 `8613b89` 经 `git commit --amend` 补齐产品代码、探针、测试、截图与编排器改动后，首次提交为 `314b539c31a2c881f4849fd32567ec86e8cee48df0167dc15d16be4f209c4989`，提交主题保持 `feat(ux): 完成用户体验优化与架构评估`，没有新增逐 Phase 提交。交付记录本身仍通过 amend 归并到同一任务提交。
+- 推送通过 WMI 创建独立原生 PowerShell 进程执行。日志明确记录 `8a93140..314b539 main -> main`；紧随其后的首次 `ls-remote` 曾因连接中断退出 128，未被误判为推送失败或成功。独立重试随后取得 `REMOTE_MATCH 314b539c31a2c881f4849fd32567ec86e8cee48df0167dc15d16be4f209c4989`，GitHub API 也确认远端 `main` 与本地一致。
+- 部署直接使用 Windows OpenSSH 连接 `root@120.77.70.138`，先删除 `/root/upload/tydora-main.bundle`，再执行 `/root/upload/deploy-remote.sh`；未创建或上传本地 git bundle。服务器日志确认 `== fetch from origin/main`，`/opt/TydoraWeb` HEAD 为 `314b539c`。
+- 服务器 `npm run build` 成功，构建 ID 为 `314b539c-20261211064535`。Prod rebuild 返回 `{"ok":true,"rebuilt":44,"skipped":0,"assetVersion":"f2bb97026b"}`；Demo rebuild 返回 `{"ok":true,"rebuilt":6,"skipped":0,"assetVersion":"f2bb97026b"}`。
+- `/`、`/edit/`、`/demo/`、`/demo/edit/` 均返回 200；`/demo`、`/demo/edit`、`/edit` 分别 301 到 `/demo/`、`/demo/edit/`、`/edit/`。Prod 状态为 `{"authRequired":true,"authenticated":false}`，Demo 为 `{"authRequired":false,"authenticated":true}`。部署输出包含 `DEPLOY DONE`，本地逐项验证输出 `DEPLOY_VERIFY_PASSED routes=4 redirects=3 rebuilds=2 auth=ok`。
+- 按交付约束，`deploy/nginx/homepage.conf` 的既有工作区修改未纳入提交，服务器 Nginx/Caddy 配置未改；没有数据迁移或缓存手工清理。线上编辑、发布和取消发布完整流程仍未执行，不能把上述部署与只读检查扩展解释为全量线上回归。
 
 ### 6.5 Final Status
 
-**Overall Status:** In Progress
+**Overall Status:** Completed
 
 **Completion Summary:**
 
-P01 已完成代码基线调查、当前页面截图和 UX 问题清单；本阶段未修改产品 UI。P02 至 P05 尚未开始，不能将审计建议视为已实施的优化。
+P01–P04 的既定 UX 改造均已交付。P05 已完成当前架构核实、`docs/ux-dynamic-architecture-evaluation.md`、最终类型检查/构建、166/166 自动化、本地 Prod/Demo 发布边界和 17 张最终截图；P02、P03、P04、P05 及辅助探针全部重跑通过。P03 修复 UX-014 后，P05 独立确认公开 Reader 与工作台移动重载后的页码、目标滚动、文本层和 Canvas 一致，最终 P05 JSON 无回归或浏览器异常。因此本地整体验收完成。
 
 **Remaining Work:**
 
-依次执行 P02 公开博客、P03 论文阅读器、P04 写作工作台 UX 改造，再在 P05 完成动态架构评估与整体回归。
+本任务本地验收无剩余高优先级工作。真实移动设备、Safari/Firefox、原生全屏、Nginx/Caddy 可执行文件及线上完整 API/编辑/发布仍未覆盖；这些限制不得被记为 Passed。统一提交、推送、部署和部署只读验证已在独立交付中执行，架构报告中的发布可靠性及规模优化属于未来独立任务。
 
 **Final Conclusion:**
 
-本次任务以改善真实用户体验为核心，采取渐进式改造方式。优先保留现有 SSG +
-React Islands 架构，通过局部交互优化解决实际问题。
+本次任务以改善真实用户体验为核心，采取渐进式改造方式。公开博客、论文工具和工作台的既定目标均有最新截图与真实测试证据，UX-014 已修复并完成跨 Phase 复验，整体状态为 Completed。
 
-是否进一步改为动态应用，应根据实际需求、性能数据和维护成本决定，而不是为了采用新架构而进行迁移。
+架构评估建议保留现有 SSG + React Islands，通过局部交互与发布可靠性优化解决实际问题。是否进一步改为动态应用，应根据真实需求、性能数据和维护成本决定，而不是为了采用新架构而迁移；本次没有实施 SSR/SPA。原开发阶段未提交、推送或部署，后续独立交付已补齐同一任务提交并完成部署与只读验证。
 
 ```{=html}
 <!-- AGENT-FILL:END | FINAL-DELIVERY -->

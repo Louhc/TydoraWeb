@@ -551,7 +551,7 @@ const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
     "*": ["class", "id", "title", "aria-label", "aria-hidden"],
     a: ["href", "target", "rel", "class", "title", "aria-label", "data-paper-anchor"],
     img: ["src", "alt", "title", "width", "height", "loading", "decoding", "class"],
-    div: ["class", "data-lang"],
+    div: ["class", "data-lang", "tabindex", "role"],
     mark: ["class", "data-color", "style"],
     span: [
       "class",
@@ -1028,7 +1028,7 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
     renderCodeCard(tokens[idx].content, "text");
 
   // 表格横向滚动容器
-  md.renderer.rules.table_open = () => `<div class="table-scroll"><table>\n`;
+  md.renderer.rules.table_open = () => `<div class="table-scroll" tabindex="0" role="region" aria-label="表格，可横向滚动"><table>\n`;
   md.renderer.rules.table_close = () => `</table></div>\n`;
 
   // 标题尾部悬浮锚点

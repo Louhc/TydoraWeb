@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -15,6 +16,7 @@ import {
   Loader2,
   MapPin,
   Maximize2,
+  MoreHorizontal,
   RotateCw,
   Scan,
   Search,
@@ -34,6 +36,8 @@ import usePdfDocument from "./shared/usePdfDocument";
 
 export interface PdfViewerHandle {
   jumpToAnchor: (anchor: PaperRefAnchor) => Promise<boolean>;
+  getScrollTop: () => number;
+  restoreScrollTop: (top: number) => void;
 }
 
 interface PdfViewerProps {
@@ -85,9 +89,13 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
   const [viewMode, setViewMode] = useState(meta.readingProgress.viewMode);
   const [visiblePages, setVisiblePages] = useState<Set<number>>(new Set());
   const [thumbnailsOpen, setThumbnailsOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const secondaryToolsId = useId();
+  const [pageError, setPageError] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
   const [searchMatches, setSearchMatches] = useState<SearchPageMatch[]>([]);
   const [searchIndex, setSearchIndex] = useState(-1);
   const [highlight, setHighlight] = useState<{ pageIndex: number; rects: PaperRefAnchor["rects"]; nonce: number } | null>(null);
@@ -97,6 +105,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
   const [regionDraft, setRegionDraft] = useState<RegionDraft | null>(null);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const searchBarRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pageElementsRef = useRef(new Map<number, HTMLDivElement>());
   const pageViewportsRef = useRef(new Map<number, { viewport: PageViewport; scale: number; rotation: number }>());
@@ -105,6 +114,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
   const highlightTimerRef = useRef<number | null>(null);
   const lastScrollTopRef = useRef(0);
   const pendingScrollRef = useRef<{ pageIndex: number; offsetRatio: number; scale: number; rotation: number } | null>(null);
+  const pendingAnchorRef = useRef<PaperRefAnchor | null>(null);
   const fitRequestRef = useRef(0);
   const restoredUrlRef = useRef("");
   const latestRef = useRef({ currentPage, scale, scaleMode, rotation, viewMode, pageCount });
@@ -116,6 +126,27 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
 
   useEffect(() => setPageDraft(String(currentPage + 1)), [currentPage]);
 
+  useEffect(() => {
+    if (!searchOpen) return;
+    const revealSearch = () => requestAnimationFrame(() => {
+      const bar = searchBarRef.current;
+      if (!bar) return;
+      const rect = bar.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const top = viewport?.offsetTop || 0;
+      const bottom = top + (viewport?.height || window.innerHeight);
+      if (rect.top < top || rect.bottom > bottom) bar.scrollIntoView({ block: "center", behavior: "auto" });
+    });
+    const viewport = window.visualViewport;
+    viewport?.addEventListener("resize", revealSearch);
+    window.addEventListener("resize", revealSearch);
+    revealSearch();
+    return () => {
+      viewport?.removeEventListener("resize", revealSearch);
+      window.removeEventListener("resize", revealSearch);
+    };
+  }, [searchOpen]);
+
   const { doc, loading, loadProgress, error, retry } = usePdfDocument({
     url: resolveAssetUrl(meta.pdfUrl),
     onPageCount: (count) => {
@@ -124,9 +155,12 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
   });
 
   useEffect(() => {
-    setPageCount(doc?.numPages || 0);
-    if (!doc) return;
+    const count = doc?.numPages || 0;
+    latestRef.current.pageCount = count;
+    setPageCount(count);
+    if (!doc || pendingAnchorRef.current) return;
     const initialPage = Math.max(0, Math.min(meta.readingProgress.pageIndex, doc.numPages - 1));
+    latestRef.current.currentPage = initialPage;
     setCurrentPage(initialPage);
   }, [doc]);
 
@@ -134,6 +168,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
     setVisiblePages(new Set());
     setSelectionPopup(null);
     setRegionDraft(null);
+    pendingAnchorRef.current = null;
     pendingScrollRef.current = null;
     pageViewportsRef.current.clear();
     renderWaitersRef.current.forEach((waiters) => waiters.forEach((resolve) => resolve()));
@@ -160,11 +195,13 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
     const scroller = scrollerRef.current;
     if (!pending || !scroller || (pageIndex !== undefined && pending.pageIndex !== pageIndex)) return;
     if (pending.scale !== latest.scale || pending.rotation !== latest.rotation) return;
+    if (scroller.clientWidth <= 0 || scroller.clientHeight <= 0) return;
     if (latest.viewMode === "single") {
       scroller.scrollTop = 0;
     } else {
       const element = pageElementsRef.current.get(pending.pageIndex);
       if (!element) return;
+      setVisiblePages((previous) => previous.has(pending.pageIndex) ? previous : new Set(previous).add(pending.pageIndex));
       scroller.scrollTop = element.offsetTop + Math.max(0, Math.min(1, pending.offsetRatio)) * Math.max(0, element.offsetHeight - scroller.clientHeight * 0.4);
     }
     pendingScrollRef.current = null;
@@ -174,6 +211,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
     const count = latestRef.current.pageCount;
     if (count <= 0) return;
     const target = Math.max(0, Math.min(pageIndex, count - 1));
+    setPageError("");
     latestRef.current.currentPage = target;
     setCurrentPage(target);
     pendingScrollRef.current = {
@@ -190,6 +228,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
   useEffect(() => {
     if (!doc || restoredUrlRef.current === meta.pdfUrl) return;
     restoredUrlRef.current = meta.pdfUrl;
+    if (pendingAnchorRef.current) return;
     const timer = window.setTimeout(() => {
       goToPage(meta.readingProgress.pageIndex, meta.readingProgress.offsetRatio);
     }, 80);
@@ -296,10 +335,19 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
     progressTimerRef.current = window.setTimeout(() => emitProgress(pageIndex, ratio), 700);
   }, [emitProgress]);
 
+  const commitPageDraft = () => {
+    const target = Number(pageDraft);
+    if (!Number.isInteger(target) || target < 1 || target > pageCount) {
+      setPageError(`请输入 1–${pageCount} 的页码`);
+      return;
+    }
+    goToPage(target - 1);
+  };
+
   const calculateFit = useCallback(async (mode: "width" | "page") => {
     if (!doc) return;
     const scroller = scrollerRef.current;
-    if (!scroller) return;
+    if (!scroller || scroller.clientWidth <= 0 || scroller.clientHeight <= 0) return;
     const request = ++fitRequestRef.current;
     latestRef.current.scaleMode = mode;
     const page = await doc.getPage(latestRef.current.currentPage + 1);
@@ -310,14 +358,18 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
       ? widthScale
       : Math.max(0.25, Math.min(widthScale, (scroller.clientHeight - 32) / viewport.height)));
     const latest = latestRef.current;
+    if (Math.abs(nextScale - latest.scale) <= 0.001) {
+      setScaleMode(mode);
+      return;
+    }
     pendingScrollRef.current = {
       pageIndex: latest.currentPage,
       offsetRatio: 0,
       scale: nextScale,
       rotation: latest.rotation,
     };
-    if (Math.abs(nextScale - latest.scale) > 0.001) setScale(nextScale);
-    else requestAnimationFrame(() => flushPendingScroll(latest.currentPage));
+    latest.scale = nextScale;
+    setScale(nextScale);
     setScaleMode(mode);
   }, [doc, flushPendingScroll]);
 
@@ -326,10 +378,11 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
     if (!scroller || !doc) return;
     const observer = new ResizeObserver(() => {
       if (latestRef.current.scaleMode !== "custom") void calculateFit(latestRef.current.scaleMode);
+      requestAnimationFrame(() => flushPendingScroll());
     });
     observer.observe(scroller);
     return () => observer.disconnect();
-  }, [doc, calculateFit]);
+  }, [doc, calculateFit, flushPendingScroll]);
 
   useEffect(() => {
     emitProgress(currentPage);
@@ -364,9 +417,11 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
     if (!doc || !query) {
       setSearchMatches([]);
       setSearchIndex(-1);
+      setSearchError(query ? "PDF 尚未加载完成" : "请输入要搜索的文字");
       return;
     }
     setSearching(true);
+    setSearchError("");
     try {
       const matches: SearchPageMatch[] = [];
       for (let index = 0; index < doc.numPages; index++) {
@@ -387,11 +442,19 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
       setSearchIndex(matches.length ? 0 : -1);
       if (matches[0]) goToPage(matches[0].pageIndex);
       if (!matches.length) onToastRef.current("PDF 中未找到匹配文字", "info");
-    } catch (searchError) {
-      onToastRef.current(`搜索失败：${(searchError as Error).message}`, "danger");
+    } catch (searchFailure) {
+      setSearchError((searchFailure as Error).message || "搜索失败");
+      onToastRef.current(`搜索失败：${(searchFailure as Error).message}`, "danger");
     } finally {
       setSearching(false);
     }
+  };
+
+  const changeSearchQuery = (value: string) => {
+    setSearchQuery(value);
+    setSearchMatches([]);
+    setSearchIndex(-1);
+    setSearchError("");
   };
 
   const stepSearch = (direction: number) => {
@@ -535,46 +598,81 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
     }
   };
 
+  const jumpToAnchor = useCallback(async (anchor: PaperRefAnchor) => {
+    if (!meta.pdfUrl || !meta.pdfHash) {
+      onToastRef.current("当前论文尚未关联 PDF，无法定位该引用", "danger");
+      return false;
+    }
+    if (anchor.pdfHash !== meta.pdfHash) {
+      pendingAnchorRef.current = null;
+      onToastRef.current("该引用属于旧版 PDF，已失效；不会跳转到新 PDF 的错误位置。", "danger");
+      return false;
+    }
+    if (!doc) {
+      if (error) {
+        pendingAnchorRef.current = null;
+        onToastRef.current("PDF 加载失败，无法定位；请重试加载后再点击引用。", "danger");
+      } else {
+        pendingAnchorRef.current = anchor;
+        onToastRef.current(`PDF 加载完成后将定位到第 ${anchor.pageIndex + 1} 页`, "info");
+      }
+      return false;
+    }
+    pendingAnchorRef.current = null;
+    if (anchor.pageIndex >= doc.numPages || anchor.pageIndex < 0) {
+      onToastRef.current("引用目标页不存在，可能已损坏或 PDF 页数发生变化。", "danger");
+      return false;
+    }
+    onToastRef.current(`正在定位到第 ${anchor.pageIndex + 1} 页…`, "info");
+    try {
+      goToPage(anchor.pageIndex);
+      await waitForPage(anchor.pageIndex);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const pageElement = pageElementsRef.current.get(anchor.pageIndex);
+      const rendered = pageViewportsRef.current.get(anchor.pageIndex);
+      const scroller = scrollerRef.current;
+      if (!pageElement || !rendered || !scroller) throw new Error("目标页面渲染超时或 Anchor 不存在");
+      const overlay = anchor.rects[0] ? pdfRectToOverlay(anchor.rects[0], rendered.viewport) : null;
+      scroller.scrollTop = anchorScrollTop({
+        pageTop: pageElement.offsetTop,
+        pageHeight: pageElement.offsetHeight,
+        overlay,
+        viewportHeight: scroller.clientHeight,
+      });
+      setHighlight({ pageIndex: anchor.pageIndex, rects: anchor.rects, nonce: Date.now() });
+      if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = window.setTimeout(() => setHighlight(null), 2400);
+      emitProgress(anchor.pageIndex, 0);
+      onToastRef.current(anchor.rects.length
+        ? `已定位到第 ${anchor.pageIndex + 1} 页，目标区域已高亮`
+        : `已定位到第 ${anchor.pageIndex + 1} 页`, "success");
+      return true;
+    } catch (jumpError) {
+      onToastRef.current(`定位失败：${(jumpError as Error).message}`, "danger");
+      return false;
+    }
+  }, [doc, emitProgress, error, goToPage, meta.pdfHash, meta.pdfUrl, waitForPage]);
+
+  useEffect(() => {
+    if (!error || !pendingAnchorRef.current) return;
+    pendingAnchorRef.current = null;
+    onToastRef.current("PDF 加载失败，无法定位；请重试加载后再点击引用。", "danger");
+  }, [error]);
+
+  useEffect(() => {
+    const pending = pendingAnchorRef.current;
+    if (!doc || !pending) return;
+    void jumpToAnchor(pending);
+  }, [doc, jumpToAnchor]);
+
   useImperativeHandle(ref, () => ({
-    jumpToAnchor: async (anchor) => {
-      if (!doc || !meta.pdfHash) {
-        onToastRef.current("尚未加载 PDF，无法定位该引用", "danger");
-        return false;
-      }
-      if (anchor.pdfHash !== meta.pdfHash) {
-        onToastRef.current("该引用属于旧版 PDF，已失效；不会跳转到新 PDF 的错误位置。", "danger");
-        return false;
-      }
-      if (anchor.pageIndex >= doc.numPages || anchor.pageIndex < 0) {
-        onToastRef.current("引用目标页不存在，可能已损坏或 PDF 页数发生变化。", "danger");
-        return false;
-      }
-      try {
-        goToPage(anchor.pageIndex);
-        await waitForPage(anchor.pageIndex);
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        const pageElement = pageElementsRef.current.get(anchor.pageIndex);
-        const rendered = pageViewportsRef.current.get(anchor.pageIndex);
-        const scroller = scrollerRef.current;
-        if (!pageElement || !rendered || !scroller) throw new Error("目标页面渲染超时或 Anchor 不存在");
-        const overlay = anchor.rects[0] ? pdfRectToOverlay(anchor.rects[0], rendered.viewport) : null;
-        scroller.scrollTop = anchorScrollTop({
-          pageTop: pageElement.offsetTop,
-          pageHeight: pageElement.offsetHeight,
-          overlay,
-          viewportHeight: scroller.clientHeight,
-        });
-        setHighlight({ pageIndex: anchor.pageIndex, rects: anchor.rects, nonce: Date.now() });
-        if (highlightTimerRef.current !== null) window.clearTimeout(highlightTimerRef.current);
-        highlightTimerRef.current = window.setTimeout(() => setHighlight(null), 1900);
-        emitProgress(anchor.pageIndex, 0);
-        return true;
-      } catch (jumpError) {
-        onToastRef.current(`定位失败：${(jumpError as Error).message}`, "danger");
-        return false;
-      }
+    jumpToAnchor,
+    getScrollTop: () => scrollerRef.current?.scrollTop || 0,
+    restoreScrollTop: (top) => {
+      pendingScrollRef.current = null;
+      scrollerRef.current?.scrollTo({ top, behavior: "instant" });
     },
-  }), [doc, emitProgress, goToPage, meta.pdfHash, waitForPage]);
+  }), [jumpToAnchor]);
 
   if (!meta.pdfUrl) {
     return (
@@ -595,50 +693,60 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
   }
 
   return (
-    <section className="pdf-viewer" aria-label="论文 PDF 阅读器" onPointerDown={onBeforeInteract}>
-      <div className="pdf-toolbar">
-        <button type="button" className={thumbnailsOpen ? "active" : ""} onClick={() => setThumbnailsOpen((value) => !value)} title="缩略图导航">
-          <Square className="w-3.5 h-3.5" />
-        </button>
-        <button type="button" onClick={() => goToPage(currentPage - 1)} disabled={currentPage <= 0} title="上一页"><ChevronLeft className="w-4 h-4" /></button>
-        <div className="pdf-page-input">
-          <input
-            aria-label="PDF 页码"
-            value={pageDraft}
-            inputMode="numeric"
-            onChange={(event) => setPageDraft(event.target.value.replace(/\D/g, ""))}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") goToPage(Number(pageDraft) - 1);
-            }}
-            onBlur={() => setPageDraft(String(currentPage + 1))}
-          />
-          <span>/ {pageCount || "–"}</span>
+    <section className="pdf-viewer" data-tools-open={toolsOpen} aria-label="论文 PDF 阅读器" onPointerDown={onBeforeInteract}>
+      <div className="pdf-toolbar" aria-label="PDF 阅读工具">
+        <div className="pdf-toolbar-group pdf-navigation-tools" role="group" aria-label="页面导航">
+          <button type="button" onClick={() => goToPage(currentPage - 1)} disabled={!doc || currentPage <= 0} title="上一页" aria-label="上一页"><ChevronLeft /></button>
+          <div className="pdf-page-input">
+            <input
+              aria-label="PDF 页码"
+              aria-invalid={Boolean(pageError)}
+              value={pageDraft}
+              inputMode="numeric"
+              disabled={!doc}
+              onChange={(event) => { setPageDraft(event.target.value.replace(/\D/g, "")); setPageError(""); }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") commitPageDraft();
+              }}
+              onBlur={() => { setPageDraft(String(currentPage + 1)); setPageError(""); }}
+            />
+            <span>/ {pageCount || "–"}</span>
+          </div>
+          <button type="button" onClick={() => goToPage(currentPage + 1)} disabled={!doc || currentPage >= pageCount - 1} title="下一页" aria-label="下一页"><ChevronRight /></button>
         </div>
-        <button type="button" onClick={() => goToPage(currentPage + 1)} disabled={currentPage >= pageCount - 1} title="下一页"><ChevronRight className="w-4 h-4" /></button>
-        <span className="pdf-toolbar-separator" />
-        <button type="button" onClick={() => changeScale(scale - 0.1)} title="缩小"><ZoomOut className="w-3.5 h-3.5" /></button>
-        <span className="pdf-zoom-label">{Math.round(scale * 100)}%</span>
-        <button type="button" onClick={() => changeScale(scale + 0.1)} title="放大"><ZoomIn className="w-3.5 h-3.5" /></button>
-        <button type="button" className={scaleMode === "width" ? "active" : ""} onClick={() => void calculateFit("width")} title="适应宽度"><Maximize2 className="w-3.5 h-3.5" /></button>
-        <button type="button" className={scaleMode === "page" ? "active" : ""} onClick={() => void calculateFit("page")} title="适应页面"><Square className="w-3.5 h-3.5" /></button>
-        <button type="button" onClick={changeRotation} title="顺时针旋转"><RotateCw className="w-3.5 h-3.5" /></button>
-        <button type="button" className={viewMode === "single" ? "active" : ""} onClick={() => setViewMode((value) => value === "continuous" ? "single" : "continuous")} title={viewMode === "continuous" ? "切换单页模式" : "切换连续滚动"}>
-          {viewMode === "continuous" ? "连续" : "单页"}
-        </button>
-        {!readOnly && <button type="button" onClick={createPageAnchor} disabled={!doc || !meta.pdfHash} title="将当前页作为定位按钮插入笔记"><MapPin className="w-3.5 h-3.5" /></button>}
-        {!readOnly && <button type="button" className={regionMode ? "active" : ""} onClick={() => { setRegionMode((value) => !value); setSelectionPopup(null); }} disabled={!doc || !meta.pdfHash} title="在 PDF 上拖选区域并插入笔记"><Scan className="w-3.5 h-3.5" /></button>}
-        <button type="button" className={searchOpen ? "active" : ""} onClick={() => setSearchOpen((value) => !value)} title="全文搜索"><Search className="w-3.5 h-3.5" /></button>
-        {!readOnly && <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading} title="替换 PDF">{uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}</button>}
+        <div className="pdf-toolbar-group pdf-zoom-tools" role="group" aria-label="缩放与页面适配">
+          <button type="button" onClick={() => changeScale(scale - 0.1)} disabled={!doc || scale <= 0.25} title="缩小" aria-label="缩小"><ZoomOut /></button>
+          <span className="pdf-zoom-label" role="status" aria-label="当前缩放比例">{Math.round(scale * 100)}%</span>
+          <button type="button" onClick={() => changeScale(scale + 0.1)} disabled={!doc || scale >= 5} title="放大" aria-label="放大"><ZoomIn /></button>
+          <button type="button" className={scaleMode === "width" ? "active" : ""} onClick={() => void calculateFit("width")} disabled={!doc} title="适应宽度" aria-label="适应宽度" aria-pressed={scaleMode === "width"}><Maximize2 /></button>
+          <button type="button" className={scaleMode === "page" ? "active" : ""} onClick={() => void calculateFit("page")} disabled={!doc} title="适应页面" aria-label="适应页面" aria-pressed={scaleMode === "page"}><Square /></button>
+        </div>
+        <div className="pdf-toolbar-group pdf-primary-tools" role="group" aria-label="阅读辅助">
+          <button type="button" className={searchOpen ? "active" : ""} onClick={() => setSearchOpen((value) => !value)} disabled={!doc} title="全文搜索" aria-label="全文搜索" aria-expanded={searchOpen}><Search /></button>
+          <button type="button" className="pdf-more-toggle" onClick={() => setToolsOpen((value) => !value)} title={toolsOpen ? "收起更多工具" : "更多 PDF 工具"} aria-label={toolsOpen ? "收起更多工具" : "更多 PDF 工具"} aria-expanded={toolsOpen} aria-controls={secondaryToolsId}><MoreHorizontal /><span>更多</span></button>
+        </div>
+        <div id={secondaryToolsId} className="pdf-toolbar-group pdf-toolbar-secondary" role="group" aria-label="更多 PDF 工具">
+          <button type="button" className={thumbnailsOpen ? "active" : ""} onClick={() => setThumbnailsOpen((value) => !value)} disabled={!doc} title="缩略图导航" aria-label="缩略图导航" aria-expanded={thumbnailsOpen} aria-pressed={thumbnailsOpen}><Square /><span>缩略图</span></button>
+          <button type="button" onClick={changeRotation} disabled={!doc} title="顺时针旋转" aria-label="顺时针旋转"><RotateCw /><span>旋转</span></button>
+          <button type="button" className={viewMode === "single" ? "active" : ""} onClick={() => setViewMode((value) => value === "continuous" ? "single" : "continuous")} disabled={!doc} title={viewMode === "continuous" ? "切换单页模式" : "切换连续滚动"} aria-label={viewMode === "continuous" ? "切换单页模式" : "切换连续滚动"} aria-pressed={viewMode === "single"}>
+            {viewMode === "continuous" ? "连续" : "单页"}
+          </button>
+          {!readOnly && <button type="button" onClick={createPageAnchor} disabled={!doc || !meta.pdfHash} title="将当前页作为定位按钮插入笔记" aria-label="将当前页作为定位按钮插入笔记"><MapPin /><span>页引用</span></button>}
+          {!readOnly && <button type="button" className={regionMode ? "active" : ""} onClick={() => { setRegionMode((value) => !value); setSelectionPopup(null); }} disabled={!doc || !meta.pdfHash} title="在 PDF 上拖选区域并插入笔记" aria-label="在 PDF 上拖选区域并插入笔记" aria-pressed={regionMode}><Scan /><span>区域引用</span></button>}
+          {!readOnly && <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading} title="替换 PDF" aria-label="替换 PDF">{uploading ? <Loader2 className="animate-spin" /> : <Upload />}<span>替换 PDF</span></button>}
+        </div>
       </div>
+      {pageError && <div className="pdf-page-feedback" role="alert">{pageError}</div>}
 
       {searchOpen && (
-        <div className="pdf-search-bar">
-          <Search className="w-3.5 h-3.5" />
+        <div ref={searchBarRef} className="pdf-search-bar">
+          <Search />
           <input
             autoFocus
             value={searchQuery}
             placeholder="搜索 PDF 全文"
-            onChange={(event) => setSearchQuery(event.target.value)}
+            aria-label="搜索 PDF 全文"
+            onChange={(event) => changeSearchQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 if (event.shiftKey) stepSearch(-1);
@@ -647,21 +755,21 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
               }
             }}
           />
-          <button type="button" onClick={() => void runSearch()} disabled={searching}>{searching ? "搜索中" : "搜索"}</button>
-          <span>{searchMatches.length ? `${searchIndex + 1}/${searchMatches.length} 页命中` : "无结果"}</span>
-          <button type="button" onClick={() => stepSearch(-1)} disabled={!searchMatches.length}><ChevronLeft className="w-3.5 h-3.5" /></button>
-          <button type="button" onClick={() => stepSearch(1)} disabled={!searchMatches.length}><ChevronRight className="w-3.5 h-3.5" /></button>
-          <button type="button" onClick={() => { setSearchOpen(false); setSearchQuery(""); setSearchMatches([]); }}><X className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={() => void runSearch()} disabled={searching} aria-label={searching ? "正在搜索 PDF" : "执行 PDF 搜索"}>{searching ? "搜索中" : "搜索"}</button>
+          <span className="pdf-search-status" role="status">{searching ? "正在逐页搜索…" : searchError || (searchMatches.length ? `第 ${searchIndex + 1}/${searchMatches.length} 个命中页 · 共 ${searchMatches.reduce((total, match) => total + match.count, 0)} 处` : searchQuery.trim() ? "无结果" : "输入文字后按 Enter 搜索")}</span>
+          <button type="button" onClick={() => stepSearch(-1)} disabled={!searchMatches.length} title="上一处命中" aria-label="上一处命中"><ChevronLeft /></button>
+          <button type="button" onClick={() => stepSearch(1)} disabled={!searchMatches.length} title="下一处命中" aria-label="下一处命中"><ChevronRight /></button>
+          <button type="button" onClick={() => { changeSearchQuery(""); setSearchOpen(false); }} title="关闭搜索" aria-label="关闭搜索"><X /></button>
         </div>
       )}
 
       {loading && (
-        <div className="pdf-loading">
+        <div className="pdf-loading" role="status">
           <Loader2 className="w-5 h-5 animate-spin" />
           <span>正在加载 PDF{loadProgress.total ? ` · ${Math.round(loadProgress.loaded / loadProgress.total * 100)}%` : ""}</span>
         </div>
       )}
-      {error && <div className="pdf-error"><AlertCircle className="w-4 h-4" /><span>PDF 加载失败：{error}</span><button type="button" onClick={retry}>重试加载</button></div>}
+      {error && <div className="pdf-error" role="alert"><AlertCircle className="w-4 h-4" /><span>PDF 加载失败：{error}</span><button type="button" onClick={retry}>重试加载</button><a href={resolveAssetUrl(meta.pdfUrl)} target="_blank" rel="noopener noreferrer">打开原始 PDF</a></div>}
 
       <div className="pdf-body">
         {thumbnailsOpen && doc && (

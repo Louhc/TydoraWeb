@@ -188,8 +188,8 @@ function Workspace({
 
   const handleSaveNow = useCallback(async () => {
     if (!store.activeSlug || store.readOnly) return;
-    await store.flushSave();
-    toast("已保存", "success");
+    const saved = await store.flushSave();
+    toast(saved ? "已保存" : "保存失败，请点击顶部状态重试", saved ? "success" : "danger");
   }, [store.activeSlug, store.readOnly, store.flushSave, toast]);
 
   const creating = composeDir !== null;
@@ -336,6 +336,15 @@ function Workspace({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [layout.setRightOpen, mode, handleChangeMode, handleSaveNow, creating, store.activeSlug, store.readOnly, toast]);
+
+  useEffect(() => {
+    if (!layout.isMobile || (!layout.leftOpen && !layout.rightOpen)) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) layout.closeAll();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [layout.isMobile, layout.leftOpen, layout.rightOpen, layout.closeAll]);
 
   // 全局搜索跳转：目标文档加载就绪后应用折叠高亮或滚到目标行
   useEffect(() => {

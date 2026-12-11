@@ -58,7 +58,7 @@ export function createPaperMeta(title = ""): PaperMeta {
       offsetRatio: 0,
       viewMode: "continuous",
       scale: 1,
-      scaleMode: "custom",
+      scaleMode: "width",
       rotation: 0,
     },
   };

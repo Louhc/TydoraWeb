@@ -1,0 +1,364 @@
+{
+  "generatedAt": "2026-12-11T05:55:03.629Z",
+  "screenshots": [
+    "01-desktop-default.png",
+    "02-document-properties.png",
+    "03-global-search.png",
+    "04-save-error.png",
+    "05-more-formats.png",
+    "06-paper-composer.png",
+    "07-composer-mobile-light.png",
+    "08-editor-mobile-light.png",
+    "09-mobile-tree.png",
+    "10-mobile-folder-menu.png",
+    "11-mobile-right-drawer.png",
+    "12-mobile-more-formats.png",
+    "13-editor-320-light.png",
+    "14-editor-mobile-dark.png"
+  ],
+  "measurements": {
+    "desktop-default": {
+      "viewport": {
+        "width": 1410,
+        "height": 805
+      },
+      "pageOverflow": false,
+      "header": {
+        "x": 240,
+        "y": 0,
+        "width": 1170,
+        "height": 56,
+        "right": 1410,
+        "bottom": 56
+      },
+      "headerOverflow": false,
+      "saveText": "已保存",
+      "toolbar": {
+        "x": 240,
+        "y": 56,
+        "width": 1170,
+        "height": 41,
+        "right": 1410,
+        "bottom": 97,
+        "horizontalScroll": false,
+        "directButtons": 12
+      },
+      "composer": null,
+      "leftOpen": false,
+      "rightOpen": false
+    },
+    "format-popover-desktop": {
+      "viewport": {
+        "width": 1410,
+        "height": 805
+      },
+      "pageOverflow": false,
+      "header": {
+        "x": 240,
+        "y": 0,
+        "width": 890,
+        "height": 56,
+        "right": 1130,
+        "bottom": 56
+      },
+      "headerOverflow": false,
+      "saveText": "未保存 · 保存",
+      "toolbar": {
+        "x": 240,
+        "y": 56,
+        "width": 890,
+        "height": 41,
+        "right": 1130,
+        "bottom": 97,
+        "horizontalScroll": false,
+        "directButtons": 12
+      },
+      "composer": null,
+      "leftOpen": false,
+      "rightOpen": false
+    },
+    "composer-390": {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pageOverflow": false,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 97,
+        "right": 390,
+        "bottom": 97
+      },
+      "headerOverflow": false,
+      "saveText": "",
+      "toolbar": null,
+      "composer": {
+        "x": 16,
+        "y": 205,
+        "width": 358,
+        "height": 35,
+        "right": 374,
+        "bottom": 240
+      },
+      "leftOpen": false,
+      "rightOpen": false
+    },
+    "composer-320": {
+      "viewport": {
+        "width": 320,
+        "height": 844
+      },
+      "pageOverflow": false,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 99,
+        "right": 320,
+        "bottom": 99
+      },
+      "headerOverflow": false,
+      "saveText": "",
+      "toolbar": null,
+      "composer": {
+        "x": 16,
+        "y": 207,
+        "width": 288,
+        "height": 35,
+        "right": 304,
+        "bottom": 242
+      },
+      "leftOpen": false,
+      "rightOpen": false
+    },
+    "composer-768": {
+      "viewport": {
+        "width": 768,
+        "height": 900
+      },
+      "pageOverflow": false,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 768,
+        "height": 56,
+        "right": 768,
+        "bottom": 56
+      },
+      "headerOverflow": false,
+      "saveText": "",
+      "toolbar": null,
+      "composer": {
+        "x": 36,
+        "y": 176,
+        "width": 696,
+        "height": 40,
+        "right": 732,
+        "bottom": 216
+      },
+      "leftOpen": false,
+      "rightOpen": false
+    },
+    "composer-1280": {
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "pageOverflow": false,
+      "header": {
+        "x": 240,
+        "y": 0,
+        "width": 760,
+        "height": 56,
+        "right": 1000,
+        "bottom": 56
+      },
+      "headerOverflow": false,
+      "saveText": "",
+      "toolbar": null,
+      "composer": {
+        "x": 272,
+        "y": 176,
+        "width": 696,
+        "height": 40,
+        "right": 968,
+        "bottom": 216
+      },
+      "leftOpen": false,
+      "rightOpen": false
+    },
+    "composer-1440": {
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "pageOverflow": false,
+      "header": {
+        "x": 240,
+        "y": 0,
+        "width": 920,
+        "height": 56,
+        "right": 1160,
+        "bottom": 56
+      },
+      "headerOverflow": false,
+      "saveText": "",
+      "toolbar": null,
+      "composer": {
+        "x": 352,
+        "y": 176,
+        "width": 696,
+        "height": 40,
+        "right": 1048,
+        "bottom": 216
+      },
+      "leftOpen": false,
+      "rightOpen": false
+    },
+    "editor-390-light": {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pageOverflow": false,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 101,
+        "right": 390,
+        "bottom": 101
+      },
+      "headerOverflow": false,
+      "saveText": "已保存",
+      "toolbar": {
+        "x": 0,
+        "y": 101,
+        "width": 390,
+        "height": 91,
+        "right": 390,
+        "bottom": 192,
+        "horizontalScroll": false,
+        "directButtons": 12
+      },
+      "composer": null,
+      "leftOpen": false,
+      "rightOpen": false
+    },
+    "mobile-tree-390": {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pageOverflow": false,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 101,
+        "right": 390,
+        "bottom": 101
+      },
+      "headerOverflow": false,
+      "saveText": "已保存",
+      "toolbar": {
+        "x": 0,
+        "y": 101,
+        "width": 390,
+        "height": 91,
+        "right": 390,
+        "bottom": 192,
+        "horizontalScroll": false,
+        "directButtons": 12
+      },
+      "composer": null,
+      "leftOpen": true,
+      "rightOpen": false
+    },
+    "mobile-more-390": {
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "pageOverflow": false,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 101,
+        "right": 390,
+        "bottom": 101
+      },
+      "headerOverflow": false,
+      "saveText": "已保存",
+      "toolbar": {
+        "x": 0,
+        "y": 101,
+        "width": 390,
+        "height": 91,
+        "right": 390,
+        "bottom": 192,
+        "horizontalScroll": false,
+        "directButtons": 12
+      },
+      "composer": null,
+      "leftOpen": false,
+      "rightOpen": false
+    },
+    "editor-320-light": {
+      "viewport": {
+        "width": 320,
+        "height": 740
+      },
+      "pageOverflow": false,
+      "header": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 135,
+        "right": 320,
+        "bottom": 135
+      },
+      "headerOverflow": false,
+      "saveText": "已保存",
+      "toolbar": {
+        "x": 0,
+        "y": 135,
+        "width": 320,
+        "height": 91,
+        "right": 320,
+        "bottom": 226,
+        "horizontalScroll": false,
+        "directButtons": 12
+      },
+      "composer": null,
+      "leftOpen": false,
+      "rightOpen": false
+    }
+  },
+  "interactions": [
+    "桌面顶栏、标题、当前文件和保存成功状态",
+    "文件树筛选、双向名称排序、空文件夹提示、上下文菜单置顶与取消置顶",
+    "右栏标签键盘切换、大纲定位反馈、文档属性和全局搜索",
+    "即时/源码往返不修改 Markdown 或 Revision",
+    "手动保存、自动保存、失败保留与点击重试均真实写回",
+    "常用格式、标题、链接及更多菜单中的表格/图片/公式/下划线/颜色/高亮/Ruby 全部执行",
+    "空白默认、slug 联动与手动保护、自定义模板和管理入口、创建后进入编辑",
+    "创建请求失败保留输入并可重试",
+    "已有嵌套目录选择不重复路径，自定义多层目录创建成功",
+    "论文类型、非法/有效 PDF、上传关联与论文工作区切换",
+    "预览与正式发布入口分别打开真实公开文章",
+    "320–1440px 新建页、390/320px 编辑器、互斥抽屉、触控目标、更多浮层和深浅主题",
+    "同一临时数据下 Prod 根路径与 Demo /demo 路径工作台行为一致"
+  ],
+  "errors": [],
+  "paperSaveRequests": [
+    {
+      "url": "http://127.0.0.1:3476/api/notes/P04%20%E4%B8%B4%E6%97%B6%E8%AE%BA%E6%96%87",
+      "expectedRevision": 1,
+      "pdfHash": true
+    }
+  ]
+}

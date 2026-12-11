@@ -3,11 +3,22 @@ import { readPaperReaderState, updatePaperReaderState } from "./paperReaderState
 
 export type PaperMobilePanel = "notes" | "pdf";
 
-const panelScrollPositions = new WeakMap<Element, { notes: number; pdf: number }>();
+const panelScrollPositions = new WeakMap<Element, { notes: number; pdf: number | null }>();
+
+export function constrainPaperNotesPercent(value: number, availableWidth: number, viewportWidth: number): number {
+  const fallback = 44;
+  if (!Number.isFinite(value)) return fallback;
+  if (viewportWidth < 900 || availableWidth <= 0) return Math.max(20, Math.min(80, value));
+  const noteMinimum = viewportWidth >= 1100 ? 360 : 320;
+  const pdfMinimum = viewportWidth >= 1100 ? 480 : 420;
+  const minimum = noteMinimum / availableWidth * 100;
+  const maximum = 100 - pdfMinimum / availableWidth * 100;
+  return minimum > maximum ? fallback : Math.max(minimum, Math.min(maximum, value));
+}
 
 export function setPaperMobilePanel(workspace: Element, panel: PaperMobilePanel): void {
   if (workspace.getAttribute("data-mobile-panel") !== panel) {
-    const previous = panelScrollPositions.get(workspace) || { notes: 0, pdf: 0 };
+    const previous = panelScrollPositions.get(workspace) || { notes: 0, pdf: null };
     const current = workspace.getAttribute("data-mobile-panel");
     const notes = workspace.querySelector<HTMLElement>(".paper-notes");
     const pdf = workspace.querySelector<HTMLElement>(".pdf-scroller");
@@ -18,8 +29,8 @@ export function setPaperMobilePanel(workspace: Element, panel: PaperMobilePanel)
     requestAnimationFrame(() => {
       const saved = panelScrollPositions.get(workspace);
       if (!saved || workspace.getAttribute("data-mobile-panel") !== panel) return;
-      if (panel === "notes" && notes) notes.scrollTop = saved.notes;
-      if (panel === "pdf" && pdf) pdf.scrollTop = saved.pdf;
+      if (panel === "notes" && notes) notes.scrollTo({ top: saved.notes, behavior: "instant" });
+      if (panel === "pdf" && pdf && saved.pdf !== null) pdf.scrollTo({ top: saved.pdf, behavior: "instant" });
     });
   }
   workspace.querySelectorAll<HTMLButtonElement>("[data-paper-panel]").forEach((button) => {
@@ -42,27 +53,20 @@ export function installPaperWorkspace(workspace: HTMLElement, manifest: PaperRea
   const splitter = workspace.querySelector<HTMLElement>(".paper-splitter");
   const storage = browserStorage();
   let notesPercent = readPaperReaderState(storage, manifest.paperId, manifest.pdfHash).notesPercent;
+  let preferredNotesPercent = notesPercent;
   let dragging = false;
 
   const applyNotesPercent = (value: number) => {
-    workspace.style.setProperty("--paper-notes-size", `${value}%`);
-    splitter?.setAttribute("aria-valuenow", String(Math.round(value)));
-    if (!window.matchMedia("(min-width: 1100px)").matches) {
-      notesPercent = value;
-      return;
-    }
+    preferredNotesPercent = value;
     const width = workspace.clientWidth - (splitter?.offsetWidth || 0);
-    const minimum = width > 0 ? 440 / width * 100 : 20;
-    const maximum = width > 0 ? 100 - 560 / width * 100 : 80;
-    notesPercent = minimum > maximum
-      ? 44
-      : Math.max(minimum, Math.min(maximum, value));
+    notesPercent = constrainPaperNotesPercent(value, width, window.innerWidth);
     workspace.style.setProperty("--paper-notes-size", `${notesPercent}%`);
     splitter?.setAttribute("aria-valuenow", String(Math.round(notesPercent)));
+    splitter?.setAttribute("aria-valuetext", `笔记 ${Math.round(notesPercent)}%，PDF ${Math.round(100 - notesPercent)}%`);
   };
   applyNotesPercent(notesPercent);
 
-  const persistSplit = () => updatePaperReaderState(storage, manifest.paperId, manifest.pdfHash, { notesPercent });
+  const persistSplit = () => updatePaperReaderState(storage, manifest.paperId, manifest.pdfHash, { notesPercent: preferredNotesPercent });
   const onSplitterPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || !splitter) return;
     dragging = true;
@@ -81,12 +85,17 @@ export function installPaperWorkspace(workspace: HTMLElement, manifest: PaperRea
     workspace.removeAttribute("data-resizing");
     persistSplit();
   };
+  const resetSplit = () => {
+    applyNotesPercent(44);
+    persistSplit();
+  };
   const onSplitterKeyDown = (event: KeyboardEvent) => {
     if (!["ArrowLeft", "ArrowRight", "Home"].includes(event.key)) return;
     event.preventDefault();
     applyNotesPercent(event.key === "Home" ? 44 : notesPercent + (event.key === "ArrowLeft" ? -2 : 2));
     persistSplit();
   };
+  splitter?.addEventListener("dblclick", resetSplit);
   splitter?.addEventListener("pointerdown", onSplitterPointerDown);
   splitter?.addEventListener("pointermove", onSplitterPointerMove);
   splitter?.addEventListener("pointerup", stopDragging);
@@ -116,15 +125,34 @@ export function installPaperWorkspace(workspace: HTMLElement, manifest: PaperRea
     notes.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
     window.history.replaceState(null, "", `#${encodeURIComponent(id)}`);
   };
+  const onKeyDown = (event: KeyboardEvent) => {
+    const target = event.target;
+    if (!(target instanceof HTMLButtonElement) || !target.matches("[data-paper-panel]")) return;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const nextPanel = event.key === "Home"
+      ? "notes"
+      : event.key === "End"
+        ? "pdf"
+        : target.dataset.paperPanel === "notes" ? "pdf" : "notes";
+    setPaperMobilePanel(workspace, nextPanel);
+    workspace.querySelector<HTMLButtonElement>(`[data-paper-panel="${nextPanel}"]`)?.focus();
+  };
   workspace.addEventListener("click", onClick);
+  workspace.addEventListener("keydown", onKeyDown);
   setPaperMobilePanel(workspace, workspace.getAttribute("data-mobile-panel") === "pdf" ? "pdf" : "notes");
   workspace.setAttribute("data-paper-ready", "true");
 
-  const onResize = () => applyNotesPercent(notesPercent);
+  const onResize = () => {
+    const preferred = preferredNotesPercent;
+    applyNotesPercent(preferred);
+  };
   window.addEventListener("resize", onResize);
   return () => {
     workspace.removeEventListener("click", onClick);
+    workspace.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("resize", onResize);
+    splitter?.removeEventListener("dblclick", resetSplit);
     splitter?.removeEventListener("pointerdown", onSplitterPointerDown);
     splitter?.removeEventListener("pointermove", onSplitterPointerMove);
     splitter?.removeEventListener("pointerup", stopDragging);

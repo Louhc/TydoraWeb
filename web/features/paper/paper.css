@@ -25,7 +25,9 @@
 }
 
 .paper-pdf-pane {
+  display: flex;
   flex: 1;
+  flex-direction: column;
 }
 
 .paper-editor-host {
@@ -40,10 +42,13 @@
 }
 
 .paper-splitter {
-  flex: 0 0 7px;
+  flex: 0 0 9px;
   cursor: col-resize;
   position: relative;
+  padding: 0;
+  border: 0;
   background: transparent;
+  touch-action: none;
 }
 
 .paper-splitter::after {
@@ -54,8 +59,21 @@
 }
 
 .paper-splitter:hover::after,
-.paper-splitter:active::after {
+.paper-splitter:active::after,
+.paper-splitter:focus-visible::after,
+.paper-workspace[data-resizing="true"] .paper-splitter::after {
+  inset-inline: 2px;
   background: var(--accent);
+}
+
+.paper-splitter:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 1px;
+}
+
+.paper-workspace[data-resizing="true"] {
+  cursor: col-resize;
+  user-select: none;
 }
 
 .paper-meta-heading {
@@ -235,15 +253,22 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: 7px;
     flex: 1;
-    height: 30px;
-    border-radius: 5px;
-    color: var(--text-tertiary);
-    font-size: 11px;
+    min-height: 44px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    font-size: 13px;
+  }
+
+  .paper-mobile-tabs button:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
   }
 
   .paper-mobile-tabs button.active {
+    border-color: var(--accent);
     background: var(--bg-hover);
     color: var(--accent);
   }

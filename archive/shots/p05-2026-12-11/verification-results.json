@@ -1,0 +1,463 @@
+{
+  "generatedAt": "2026-12-11T05:53:42.446Z",
+  "screenshots": [
+    "01-home-desktop-light.png",
+    "02-home-desktop-dark.png",
+    "03-home-mobile-390-light.png",
+    "04-home-tablet-768-light.png",
+    "05-article-desktop-light.png",
+    "06-article-desktop-dark.png",
+    "07-article-mobile-390-light.png",
+    "08-paper-desktop-light.png",
+    "09-paper-desktop-dark.png",
+    "10-paper-tablet-1024-light.png",
+    "11-paper-mobile-notes-light.png",
+    "12-paper-mobile-pdf-light.png",
+    "13-paper-mobile-pdf-dark.png",
+    "14-demo-home-mobile-light.png",
+    "15-workspace-desktop-light.png",
+    "16-workspace-mobile-light.png",
+    "17-workspace-mobile-dark.png"
+  ],
+  "measurements": {
+    "home-desktop-light": {
+      "path": "/",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "horizontalOverflow": false,
+      "nav": {
+        "x": 850,
+        "y": 11,
+        "width": 157,
+        "height": 36,
+        "right": 1007,
+        "bottom": 47
+      },
+      "brand": {
+        "x": 217,
+        "y": 9,
+        "width": 120,
+        "height": 40,
+        "right": 336,
+        "bottom": 49
+      },
+      "notes": null,
+      "pdf": null,
+      "toolbarOverflow": null,
+      "saveText": null
+    },
+    "home-mobile-light": {
+      "path": "/",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "horizontalOverflow": false,
+      "nav": {
+        "x": 12,
+        "y": 54,
+        "width": 366,
+        "height": 45,
+        "right": 378,
+        "bottom": 99
+      },
+      "brand": {
+        "x": 12,
+        "y": 0,
+        "width": 218,
+        "height": 54,
+        "right": 230,
+        "bottom": 54
+      },
+      "notes": null,
+      "pdf": null,
+      "toolbarOverflow": null,
+      "saveText": null
+    },
+    "home-tablet-light": {
+      "path": "/",
+      "viewport": {
+        "width": 768,
+        "height": 900
+      },
+      "horizontalOverflow": false,
+      "nav": {
+        "x": 370,
+        "y": 11,
+        "width": 157,
+        "height": 36,
+        "right": 527,
+        "bottom": 47
+      },
+      "brand": {
+        "x": 24,
+        "y": 9,
+        "width": 120,
+        "height": 40,
+        "right": 144,
+        "bottom": 49
+      },
+      "notes": null,
+      "pdf": null,
+      "toolbarOverflow": null,
+      "saveText": null
+    },
+    "article-desktop-light": {
+      "path": "/p05-release.html",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "horizontalOverflow": false,
+      "nav": {
+        "x": 850,
+        "y": 11,
+        "width": 157,
+        "height": 36,
+        "right": 1007,
+        "bottom": 47
+      },
+      "brand": {
+        "x": 217,
+        "y": 9,
+        "width": 120,
+        "height": 40,
+        "right": 336,
+        "bottom": 49
+      },
+      "notes": null,
+      "pdf": null,
+      "toolbarOverflow": null,
+      "saveText": null
+    },
+    "article-mobile-light": {
+      "path": "/p05-release.html",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "horizontalOverflow": false,
+      "nav": {
+        "x": 12,
+        "y": 54,
+        "width": 366,
+        "height": 45,
+        "right": 378,
+        "bottom": 99
+      },
+      "brand": {
+        "x": 12,
+        "y": 0,
+        "width": 218,
+        "height": 54,
+        "right": 230,
+        "bottom": 54
+      },
+      "notes": null,
+      "pdf": null,
+      "toolbarOverflow": null,
+      "saveText": null
+    },
+    "paper-desktop-light": {
+      "path": "/p05-paper.html",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "horizontalOverflow": false,
+      "nav": {
+        "x": 850,
+        "y": 11,
+        "width": 157,
+        "height": 36,
+        "right": 1007,
+        "bottom": 47
+      },
+      "brand": {
+        "x": 217,
+        "y": 9,
+        "width": 120,
+        "height": 40,
+        "right": 336,
+        "bottom": 49
+      },
+      "notes": {
+        "x": 28,
+        "y": 139,
+        "width": 602,
+        "height": 702,
+        "right": 630,
+        "bottom": 841
+      },
+      "pdf": {
+        "x": 644,
+        "y": 139,
+        "width": 753,
+        "height": 702,
+        "right": 1397,
+        "bottom": 841
+      },
+      "toolbarOverflow": false,
+      "saveText": null
+    },
+    "paper-1024-dual": {
+      "path": "/p05-paper.html",
+      "viewport": {
+        "width": 1024,
+        "height": 900
+      },
+      "horizontalOverflow": false,
+      "nav": {
+        "x": 626,
+        "y": 11,
+        "width": 157,
+        "height": 36,
+        "right": 783,
+        "bottom": 47
+      },
+      "brand": {
+        "x": 24,
+        "y": 9,
+        "width": 120,
+        "height": 40,
+        "right": 144,
+        "bottom": 49
+      },
+      "notes": {
+        "x": 28,
+        "y": 139,
+        "width": 419,
+        "height": 702,
+        "right": 447,
+        "bottom": 841
+      },
+      "pdf": {
+        "x": 461,
+        "y": 139,
+        "width": 520,
+        "height": 702,
+        "right": 981,
+        "bottom": 841
+      },
+      "toolbarOverflow": false,
+      "saveText": null
+    },
+    "paper-mobile-notes": {
+      "path": "/p05-paper.html",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "horizontalOverflow": false,
+      "nav": {
+        "x": 12,
+        "y": 54,
+        "width": 366,
+        "height": 45,
+        "right": 378,
+        "bottom": 99
+      },
+      "brand": {
+        "x": 12,
+        "y": 0,
+        "width": 218,
+        "height": 54,
+        "right": 230,
+        "bottom": 54
+      },
+      "notes": {
+        "x": 16,
+        "y": 260,
+        "width": 358,
+        "height": 641,
+        "right": 374,
+        "bottom": 901
+      },
+      "pdf": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "toolbarOverflow": false,
+      "saveText": null
+    },
+    "paper-mobile-pdf": {
+      "path": "/p05-paper.html",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "horizontalOverflow": false,
+      "nav": {
+        "x": 12,
+        "y": 54,
+        "width": 366,
+        "height": 45,
+        "right": 378,
+        "bottom": 99
+      },
+      "brand": {
+        "x": 12,
+        "y": 0,
+        "width": 218,
+        "height": 54,
+        "right": 230,
+        "bottom": 54
+      },
+      "notes": {
+        "x": 0,
+        "y": 0,
+        "width": 0,
+        "height": 0,
+        "right": 0,
+        "bottom": 0
+      },
+      "pdf": {
+        "x": 16,
+        "y": 260,
+        "width": 358,
+        "height": 641,
+        "right": 374,
+        "bottom": 901
+      },
+      "toolbarOverflow": false,
+      "saveText": null
+    },
+    "paper-mobile-dark-restore": {
+      "page": "2",
+      "scrollTop": 407,
+      "clientHeight": 430,
+      "targetTop": 423,
+      "targetTextSpans": 27,
+      "targetCanvasWidth": 308,
+      "targetVisible": true,
+      "targetAligned": true
+    },
+    "demo-home-mobile": {
+      "path": "/demo/",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "horizontalOverflow": false,
+      "nav": {
+        "x": 12,
+        "y": 54,
+        "width": 366,
+        "height": 45,
+        "right": 378,
+        "bottom": 99
+      },
+      "brand": {
+        "x": 12,
+        "y": 0,
+        "width": 218,
+        "height": 54,
+        "right": 230,
+        "bottom": 54
+      },
+      "notes": null,
+      "pdf": null,
+      "toolbarOverflow": null,
+      "saveText": null
+    },
+    "workspace-desktop-light": {
+      "path": "/demo/edit/",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "horizontalOverflow": false,
+      "nav": null,
+      "brand": null,
+      "notes": null,
+      "pdf": null,
+      "toolbarOverflow": false,
+      "saveText": "保存中…"
+    },
+    "workspace-mobile-light": {
+      "page": "3",
+      "panelActive": true,
+      "scrollTop": 967,
+      "clientHeight": 417,
+      "targetTop": 967,
+      "targetTextSpans": 27,
+      "targetCanvasWidth": 358,
+      "targetVisible": true,
+      "pages": [
+        {
+          "index": "0",
+          "top": 8,
+          "height": 463,
+          "spans": 27
+        },
+        {
+          "index": "1",
+          "top": 487,
+          "height": 463,
+          "spans": 27
+        },
+        {
+          "index": "2",
+          "top": 967,
+          "height": 463,
+          "spans": 27
+        }
+      ]
+    },
+    "workspace-mobile-dark": {
+      "page": "3",
+      "panelActive": true,
+      "scrollTop": 967,
+      "clientHeight": 417,
+      "targetTop": 967,
+      "targetTextSpans": 27,
+      "targetCanvasWidth": 358,
+      "targetVisible": true,
+      "pages": [
+        {
+          "index": "0",
+          "top": 8,
+          "height": 463,
+          "spans": 27
+        },
+        {
+          "index": "1",
+          "top": 487,
+          "height": 463,
+          "spans": 27
+        },
+        {
+          "index": "2",
+          "top": 967,
+          "height": 463,
+          "spans": 27
+        }
+      ]
+    }
+  },
+  "interactions": {
+    "publicAnchor": "笔记页锚跳到 PDF 第 2 页并显示成功反馈",
+    "prodDemoPublic": "本地 Prod 根路径与 Demo /demo 的标题、文章数、论文 Island 和布局一致",
+    "progressPersistedBeforeReload": "PDF 第 3 页已写入临时 .tydora，且工作台显示已保存",
+    "workspaceThemePersistence": "在服务端确认页码落盘后，手机浅色/深色重载均恢复并显示第 3 页"
+  },
+  "publishBoundary": {
+    "prodInitial": "草稿 404；首页/公开索引无草稿；PDF Range 与 immutable 正常",
+    "demoInitial": "草稿 404；首页/公开索引无草稿；PDF Range 与 immutable 正常",
+    "prodSavedDraft": "普通文章和论文保存后，公开 HTML、摘要及索引保持上一发布版本",
+    "prodRepublished": "仅显式重新发布后，新正文、论文笔记和首页摘要更新",
+    "demoSavedDraft": "普通文章和论文保存后，公开 HTML、摘要及索引保持上一发布版本",
+    "demoRepublished": "仅显式重新发布后，新正文、论文笔记和首页摘要更新",
+    "prodUnpublished": "取消发布后目标页 404，首页和公开搜索索引移除目标，其他论文保留",
+    "demoUnpublished": "取消发布后目标页 404，首页和公开搜索索引移除目标，其他论文保留"
+  },
+  "errors": [],
+  "regressions": [],
+  "browserErrors": []
+}

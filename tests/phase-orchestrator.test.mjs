@@ -170,3 +170,13 @@ test("buildPhasePrompt scopes UX-014 recovery to the regression", () => {
   assert.match(prompt, /只处理移动端重载后页码已恢复但目标 PDF 未正确滚动和渲染的问题/);
   assert.match(prompt, /不重做整个 Phase/);
 });
+
+test("collectPhasePlan accepts Completed with an execution-note suffix", (t) => {
+  const root = fixture(t);
+  writeFileSync(
+    path.join(root, "docs", "plan.md"),
+    `# Plan\n\n### 4.1 Phase P01：回归修复\n> **Status:** Completed（含 UX-014 回归修复）\n`,
+  );
+  const [phase] = collectPhasePlan(root);
+  assert.equal(phase.skipped, true);
+});

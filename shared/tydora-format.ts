@@ -554,6 +554,9 @@ export function extractPlainText(md: string, options?: { skipLeadingTitle?: stri
     .replace(/<rp[^>]*>[\s\S]*?<\/rp>/gi, "");
   text = stripInlineHtml(text);
 
+  // 标题作为摘要中的独立小节标记，避免与前后正文拼接成难以扫描的长句。
+  text = text.replace(/^[ \t]{0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/gm, "\n$1：\n");
+
   return text
     .replace(/\$\$[\s\S]*?\$\$/g, " ")
     .replace(/\$([^$\n]+)\$/g, "$1")

@@ -55,7 +55,7 @@ export function collectPhasePlan(root = defaultRoot) {
         absolutePath,
         status,
         section: section.trim(),
-        skipped: /^(Completed|Skipped)$/i.test(status),
+        skipped: /^(Completed|Skipped)\b/i.test(status),
       });
     }
   }
@@ -471,7 +471,7 @@ async function executePhase(server, phase, runDir, { onSession, onQuota }) {
 
   const subscription = subscribe(server, session.id, eventPath);
   const quotaWaits = [];
-  let promptText = buildPhasePrompt(phase);
+  let promptText = phase.prompt ?? buildPhasePrompt(phase);
   try {
     await subscription.ready;
     while (true) {
@@ -681,15 +681,67 @@ async function watchCurrentAndResume(pid, stateFile) {
   throw new Error(`现有流程已退出，但不是可自动续跑的限额失败：${state.status} ${state.failure?.reason ?? ""}`);
 }
 
+async function deliverTaskWithSession(document) {
+  const entry = resolveCliEntry();
+  const cliVersion = preflight(entry);
+  const runId = `delivery-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+  const runDir = path.join(runsDir, runId);
+  acquireLock(runId);
+  mkdirSync(runDir, { recursive: true });
+  let server;
+  try {
+    server = await connectDesktopServer(entry);
+    await validateWorkspace(server);
+    const phase = {
+      id: "DELIVERY",
+      document,
+      title: "修正统一提交并完成推送部署",
+      prompt: `你是 TydoraWeb 的独立交付 Agent。请全自主完成 ${document} 的任务交付，不要执行其他文档或新的产品 Phase。
+
+背景：P05 已完成，但上一次统一提交 8613b89ad262c9756cb656e3796d10aceaa710dcf49ec87a41f265f223bf23d0 只包含文档和部分截图，遗漏了此前多次运行产生的 UX 产品代码、探针和测试。该提交尚未成功 push，不能部署不完整内容。
+
+要求：
+1. 阅读 AGENTS.md、${document} 和当前 Git 状态，核对 8613b89 尚未进入远端 main。保留所有用户既有修改，不得混入 AGENTS.md、deploy/nginx/homepage.conf、docs/slides-mode-plan.md、docs/template.md 及历史文档删除。
+2. 补齐属于本 UX 任务及编排器的改动，使用 git commit --amend 修正同一个任务提交，不新增逐 Phase 提交。提交信息保持 feat(ux): 完成用户体验优化与架构评估。更新文档中的实际交付记录，说明补齐提交与部署结果。
+3. 推送使用已验证可用的 WMI 独立原生 PowerShell 方式，参考 scripts/run-doc-phases.mjs 的 runNativePush；不要在 Kimi MSYS2 进程中直接 push，不要因 stderr 中的 PowerShell NativeCommandError 文案误判成功，必须核对远端 main 与本地提交一致。
+4. 部署直接使用 Windows OpenSSH 调用 root@120.77.70.138，先删除 /root/upload/tydora-main.bundle，再执行 /root/upload/deploy-remote.sh，让服务器拉取刚推送的 origin/main。不要用本地 git bundle。
+5. 验证 DEPLOY DONE、四路由 200、prod/demo rebuild ok、鉴权与重定向。若失败不得宣称完成。
+6. 最终回复列出 amend 后提交、远端核对、部署结果和未包含文件，最后一行单独输出 PHASE_RESULT: COMPLETED；无法完成则输出 PHASE_RESULT: BLOCKED。`,
+    };
+    const execution = await executePhase(server, phase, runDir, {
+      onSession: async (session) => {
+        console.log(`[orchestrator] DELIVERY SESSION ${session.id} workspace=${session.workspace_id}`);
+      },
+      onQuota: async (quota) => {
+        console.log(`[orchestrator] DELIVERY QUOTA status=${quota.status} kind=${quota.kind}`);
+      },
+    });
+    console.log(`[orchestrator] DELIVERY RESULT ${execution.result}; turn=${execution.turnOutcome}; cli=${cliVersion}`);
+    if (execution.code !== 0 || execution.result !== "COMPLETED") {
+      throw new Error(`独立交付 session 未完成：${execution.result ?? execution.turnError ?? "unknown"}`);
+    }
+  } finally {
+    await stopServer();
+    releaseLock();
+  }
+}
+
 async function main() {
   const dryRun = process.argv.includes("--dry-run");
   const recoveryUx014 = process.argv.includes("--recover-ux014");
+  const onlyIndex = process.argv.indexOf("--only-phase");
+  const onlyDocument = onlyIndex >= 0 ? process.argv[onlyIndex + 1] : null;
+  const onlyId = onlyIndex >= 0 ? process.argv[onlyIndex + 2] : null;
   const entry = resolveCliEntry();
-  const plan = recoveryUx014
+  const plan = onlyDocument && onlyId
     ? collectPhasePlan()
-      .filter((phase) => phase.document === "docs/tydora-ux-review.md" && ["P03", "P05"].includes(phase.id))
-      .map((phase) => ({ ...phase, skipped: false, recoveryUx014: true }))
-    : collectPhasePlan();
+      .filter((phase) => phase.document === onlyDocument && phase.id === onlyId)
+      .map((phase) => ({ ...phase, skipped: false }))
+    : recoveryUx014
+      ? collectPhasePlan()
+        .filter((phase) => phase.document === "docs/tydora-ux-review.md" && ["P03", "P05"].includes(phase.id))
+        .map((phase) => ({ ...phase, skipped: false, recoveryUx014: true }))
+      : collectPhasePlan();
   const pending = plan.filter((phase) => !phase.skipped);
   const cliVersion = preflight(entry);
 
@@ -796,7 +848,7 @@ async function main() {
       });
       const latest = collectPhasePlan().find((candidate) => candidate.document === phase.document && candidate.id === phase.id);
       item.documentStatus = latest?.status ?? "Missing";
-      const passed = execution.code === 0 && execution.result === "COMPLETED" && latest?.status === "Completed";
+      const passed = execution.code === 0 && execution.result === "COMPLETED" && /^Completed\b/i.test(latest?.status ?? "");
       item.status = passed ? "completed" : "failed";
       writeJson(statePath, state);
 
@@ -858,13 +910,16 @@ async function main() {
 
 const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
 if (invokedPath === fileURLToPath(import.meta.url)) {
+  const deliveryIndex = process.argv.indexOf("--delivery-session");
   const waitSessionIndex = process.argv.indexOf("--wait-session");
   const watchIndex = process.argv.indexOf("--watch-current");
-  const action = waitSessionIndex >= 0
-    ? waitSessionAndContinue(process.argv[waitSessionIndex + 1])
-    : watchIndex >= 0
-      ? watchCurrentAndResume(Number(process.argv[watchIndex + 1]), path.resolve(process.argv[watchIndex + 2]))
-      : main();
+  const action = deliveryIndex >= 0
+    ? deliverTaskWithSession(process.argv[deliveryIndex + 1])
+    : waitSessionIndex >= 0
+      ? waitSessionAndContinue(process.argv[waitSessionIndex + 1])
+      : watchIndex >= 0
+        ? watchCurrentAndResume(Number(process.argv[watchIndex + 1]), path.resolve(process.argv[watchIndex + 2]))
+        : main();
   action.catch((error) => {
     console.error(`[orchestrator] ${error.stack || error.message}`);
     process.exitCode = 1;

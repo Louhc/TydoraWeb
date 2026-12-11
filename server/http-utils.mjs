@@ -135,7 +135,7 @@ export function checkClientBuildVersion(req, { buildId, noAuth }) {
   return null;
 }
 
-export async function tryServeStaticFile(res, baseDir, relPath, { csp = "" } = {}) {
+export async function tryServeStaticFile(res, baseDir, relPath, { csp = "", status = 200 } = {}) {
   let decoded;
   try {
     decoded = decodeURIComponent(relPath);
@@ -176,7 +176,7 @@ export async function tryServeStaticFile(res, baseDir, relPath, { csp = "" } = {
   if (ext === ".html" && csp) {
     headers["content-security-policy"] = csp;
   }
-  res.writeHead(200, headers);
+  res.writeHead(status, headers);
   res.end(data);
   return true;
 }

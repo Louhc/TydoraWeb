@@ -13,6 +13,8 @@ import type { EditorMode } from "../../editor/commands";
 import type { WebEditorHandle } from "../../web-editor";
 import type { WebSourceHandle } from "../../web-source-editor";
 import PdfViewer, { type PdfViewerHandle } from "./PdfViewer";
+import { constrainPaperNotesPercent } from "./reader/paperWorkspace";
+import { readPaperReaderState, updatePaperReaderState } from "./reader/paperReaderState";
 
 interface PaperWorkspaceProps {
   slug: string;
@@ -54,8 +56,20 @@ export default function PaperWorkspace({
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const selectionRef = useRef<EditorSelectionSnapshot | null>(null);
-  const [noteWidth, setNoteWidth] = useState(42);
+  const [noteWidth, setNoteWidth] = useState(() => {
+    if (typeof window === "undefined") return 44;
+    try {
+      return readPaperReaderState(window.localStorage, slug, meta.pdfHash).notesPercent;
+    } catch {
+      return 44;
+    }
+  });
+  const noteWidthRef = useRef(noteWidth);
+  const preferredNoteWidthRef = useRef(noteWidth);
+  noteWidthRef.current = noteWidth;
   const [mobilePane, setMobilePane] = useState<"notes" | "pdf">("notes");
+  const mobilePaneRef = useRef(mobilePane);
+  const mobileScrollRef = useRef<{ notes: number; pdf: number | null }>({ notes: 0, pdf: null });
 
   const changeMeta = useCallback((patch: Partial<Omit<PaperMeta, "schema" | "readingProgress">> & {
     readingProgress?: Partial<PaperReadingProgress>;
@@ -79,6 +93,26 @@ export default function PaperWorkspace({
       };
     }
   }, [editorRef, sourceRef]);
+
+  const selectMobilePane = useCallback((next: "notes" | "pdf") => {
+    const root = rootRef.current;
+    if (!root || mobilePaneRef.current === next) return;
+    const notes = root.querySelector<HTMLElement>(".paper-note-pane .tiptap-editor, .paper-note-pane .cm-scroller");
+    const pdf = root.querySelector<HTMLElement>(".pdf-scroller");
+    if (mobilePaneRef.current === "notes" && notes) mobileScrollRef.current.notes = notes.scrollTop;
+    if (mobilePaneRef.current === "pdf") mobileScrollRef.current.pdf = viewerRef.current?.getScrollTop() ?? pdf?.scrollTop ?? 0;
+    mobilePaneRef.current = next;
+    setMobilePane(next);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (mobilePaneRef.current !== next) return;
+      if (next === "notes" && notes) notes.scrollTo({ top: mobileScrollRef.current.notes, behavior: "instant" });
+      const savedPdf = mobileScrollRef.current.pdf;
+      if (next === "pdf" && savedPdf !== null) {
+        if (viewerRef.current) viewerRef.current.restoreScrollTop(savedPdf);
+        else if (pdf) pdf.scrollTo({ top: savedPdf, behavior: "instant" });
+      }
+    }));
+  }, []);
 
   const insertAnchor = useCallback((anchor: PaperRefAnchor) => {
     if (readOnly) {
@@ -127,9 +161,9 @@ export default function PaperWorkspace({
         return;
       }
     }
-    setMobilePane("notes");
+    selectMobilePane("notes");
     onToast(`已添加第 ${anchor.pageIndex + 1} 页引用`, "success");
-  }, [editorRef, onToast, readOnly, sourceRef]);
+  }, [editorRef, onToast, readOnly, selectMobilePane, sourceRef]);
 
   useEffect(() => {
     const onPaperRefClick = (event: Event) => {
@@ -140,7 +174,7 @@ export default function PaperWorkspace({
       }
       const jump = () => void viewerRef.current?.jumpToAnchor(anchor);
       if (window.innerWidth < 900) {
-        setMobilePane("pdf");
+        selectMobilePane("pdf");
         requestAnimationFrame(() => requestAnimationFrame(jump));
       } else {
         jump();
@@ -148,7 +182,7 @@ export default function PaperWorkspace({
     };
     window.addEventListener("paper-ref-click", onPaperRefClick);
     return () => window.removeEventListener("paper-ref-click", onPaperRefClick);
-  }, [onToast]);
+  }, [onToast, selectMobilePane]);
 
   const uploadPdf = useCallback(async (file: File) => {
     try {
@@ -165,31 +199,93 @@ export default function PaperWorkspace({
     }
   }, [changeMeta, onToast, slug]);
 
-  const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
+  const applyNoteWidth = useCallback((value: number, remember = true) => {
+    const root = rootRef.current;
+    const width = root ? root.clientWidth - 9 : 0;
+    if (remember) preferredNoteWidthRef.current = value;
+    const next = constrainPaperNotesPercent(value, width, window.innerWidth);
+    noteWidthRef.current = next;
+    setNoteWidth(next);
+    return next;
+  }, []);
+
+  useEffect(() => {
+    let preferred = 44;
+    try {
+      preferred = readPaperReaderState(window.localStorage, slug, meta.pdfHash).notesPercent;
+    } catch {
+      preferred = 44;
+    }
+    preferredNoteWidthRef.current = preferred;
+    applyNoteWidth(preferred, false);
+    const root = rootRef.current;
+    if (!root) return;
+    const observer = new ResizeObserver(() => applyNoteWidth(preferredNoteWidthRef.current, false));
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [applyNoteWidth, meta.pdfHash, slug]);
+
+  const persistNoteWidth = useCallback(() => {
+    try {
+      updatePaperReaderState(window.localStorage, slug, meta.pdfHash, { notesPercent: preferredNoteWidthRef.current });
+    } catch {
+      return;
+    }
+  }, [meta.pdfHash, slug]);
+
+  const startResize = (event: React.PointerEvent<HTMLButtonElement>) => {
     if (window.innerWidth < 900 || event.button !== 0) return;
     event.preventDefault();
     const root = rootRef.current;
     if (!root) return;
+    const splitter = event.currentTarget;
     const bounds = root.getBoundingClientRect();
+    splitter.setPointerCapture(event.pointerId);
+    root.setAttribute("data-resizing", "true");
     const onMove = (moveEvent: PointerEvent) => {
       const percent = (moveEvent.clientX - bounds.left) / Math.max(1, bounds.width) * 100;
-      setNoteWidth(Math.max(28, Math.min(65, percent)));
+      applyNoteWidth(percent);
     };
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
-      document.body.style.removeProperty("user-select");
+      window.removeEventListener("pointercancel", onUp);
+      root.removeAttribute("data-resizing");
+      persistNoteWidth();
     };
-    document.body.style.userSelect = "none";
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp, { once: true });
+    window.addEventListener("pointercancel", onUp, { once: true });
+  };
+
+  const onSplitterKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (!["ArrowLeft", "ArrowRight", "Home"].includes(event.key)) return;
+    event.preventDefault();
+    applyNoteWidth(event.key === "Home" ? 44 : noteWidthRef.current + (event.key === "ArrowLeft" ? -2 : 2));
+    persistNoteWidth();
+  };
+
+  const onMobileTabsKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    if (!(event.target as HTMLElement).matches('[role="tab"]')) return;
+    event.preventDefault();
+    const next = event.key === "Home"
+      ? "notes"
+      : event.key === "End"
+        ? "pdf"
+        : mobilePaneRef.current === "notes" ? "pdf" : "notes";
+    if (next === "pdf") captureEditorSelection();
+    selectMobilePane(next);
+    requestAnimationFrame(() => {
+      rootRef.current?.querySelectorAll<HTMLButtonElement>(".paper-mobile-tabs [role='tab']")[next === "notes" ? 0 : 1]?.focus();
+    });
   };
 
   return (
     <div ref={rootRef} className="paper-workspace" data-doc-type="paper">
-      <div className="paper-mobile-tabs" role="tablist" aria-label="论文工作区">
-        <button type="button" role="tab" aria-selected={mobilePane === "notes"} className={mobilePane === "notes" ? "active" : ""} onClick={() => setMobilePane("notes")}><FileText />笔记</button>
-        <button type="button" role="tab" aria-selected={mobilePane === "pdf"} className={mobilePane === "pdf" ? "active" : ""} onClick={() => { captureEditorSelection(); setMobilePane("pdf"); }}><BookOpen />PDF</button>
+      <div className="paper-mobile-tabs" role="tablist" aria-label="论文工作区" onKeyDown={onMobileTabsKeyDown}>
+        <button type="button" role="tab" aria-selected={mobilePane === "notes"} tabIndex={mobilePane === "notes" ? 0 : -1} className={mobilePane === "notes" ? "active" : ""} onClick={() => selectMobilePane("notes")}><FileText />笔记</button>
+        <button type="button" role="tab" aria-selected={mobilePane === "pdf"} tabIndex={mobilePane === "pdf" ? 0 : -1} className={mobilePane === "pdf" ? "active" : ""} onClick={() => { captureEditorSelection(); selectMobilePane("pdf"); }}><BookOpen />PDF</button>
       </div>
 
       <section className={`paper-note-pane ${mobilePane === "notes" ? "mobile-active" : ""}`} style={{ flexBasis: `${noteWidth}%` }} aria-label="论文笔记">
@@ -205,7 +301,21 @@ export default function PaperWorkspace({
         <div className="paper-editor-host">{children}</div>
       </section>
 
-      <div className="paper-splitter" role="separator" aria-label="调整笔记与 PDF 宽度" aria-orientation="vertical" onPointerDown={startResize} />
+      <button
+        type="button"
+        className="paper-splitter"
+        role="separator"
+        aria-label="调整笔记与 PDF 宽度"
+        aria-orientation="vertical"
+        aria-valuemin={20}
+        aria-valuemax={80}
+        aria-valuenow={Math.round(noteWidth)}
+        aria-valuetext={`笔记 ${Math.round(noteWidth)}%，PDF ${Math.round(100 - noteWidth)}%`}
+        title="拖动调整分栏；双击或按 Home 恢复默认比例；左右方向键微调"
+        onPointerDown={startResize}
+        onKeyDown={onSplitterKeyDown}
+        onDoubleClick={() => { applyNoteWidth(44); persistNoteWidth(); }}
+      />
 
       <section className={`paper-pdf-pane ${mobilePane === "pdf" ? "mobile-active" : ""}`} aria-label="论文 PDF">
         <PdfViewer

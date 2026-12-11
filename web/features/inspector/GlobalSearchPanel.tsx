@@ -123,7 +123,7 @@ export default function GlobalSearchPanel({
 
       {/* 结果统计行 */}
       {trimmedQuery && (
-        <div className="flex items-center justify-between text-[11px] text-[var(--text-tertiary)] px-0.5 shrink-0">
+        <div role="status" aria-live="polite" className="flex items-center justify-between text-[11px] text-[var(--text-tertiary)] px-0.5 shrink-0">
           {searching ? (
             <span className="inline-flex items-center gap-1.5">
               <Loader2 className="w-3 h-3 animate-spin text-[var(--accent)]" />
@@ -224,7 +224,7 @@ export default function GlobalSearchPanel({
                       key={`${r.slug}:${m.line}:${idx}`}
                       type="button"
                       onClick={() => onSelectResult(r.slug, m.line, highlightQuery)}
-                      className="w-full text-left px-2.5 py-1.5 hover:bg-[var(--bg-hover)] transition-colors flex items-start gap-2 cursor-pointer"
+                      className="w-full min-h-10 text-left px-2.5 py-2 hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)] transition-colors flex items-start gap-2 cursor-pointer"
                     >
                       <span className="text-[10px] font-mono text-[var(--text-tertiary)] tabular-nums shrink-0 pt-0.5 w-6 text-right">
                         {m.line}

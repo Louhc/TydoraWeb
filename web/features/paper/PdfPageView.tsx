@@ -34,7 +34,7 @@ export default function PdfPageView({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState<PageViewport | null>(null);
-  const [layoutViewport, setLayoutViewport] = useState<PageViewport | null>(null);
+  const [layoutViewport, setLayoutViewport] = useState<Pick<PageViewport, "width" | "height" | "scale" | "rotation"> | null>(null);
   const [textLayerVersion, setTextLayerVersion] = useState(0);
   const [renderError, setRenderError] = useState("");
 
@@ -43,6 +43,16 @@ export default function PdfPageView({
     registerPage(pageNumber - 1, host);
     return () => registerPage(pageNumber - 1, null);
   }, [pageNumber, registerPage]);
+
+  useEffect(() => {
+    setLayoutViewport((previous) => {
+      if (!previous || (previous.scale === scale && previous.rotation === rotation)) return previous;
+      const quarterTurn = Math.abs(rotation - previous.rotation) % 180 !== 0;
+      const baseWidth = (quarterTurn ? previous.height : previous.width) / previous.scale;
+      const baseHeight = (quarterTurn ? previous.width : previous.height) / previous.scale;
+      return { width: baseWidth * scale, height: baseHeight * scale, scale, rotation };
+    });
+  }, [scale, rotation]);
 
   useEffect(() => {
     if (!visible) {
@@ -139,8 +149,9 @@ export default function PdfPageView({
   return (
     <div
       ref={hostRef}
-      className="pdf-page"
+      className={`pdf-page${highlight ? " pdf-page-anchor-target" : ""}`}
       data-page-index={pageNumber - 1}
+      data-anchor-target={highlight ? "true" : undefined}
       style={{
         width: layoutViewport ? `${layoutViewport.width}px` : `${612 * scale}px`,
         height: layoutViewport ? `${layoutViewport.height}px` : `${792 * scale}px`,

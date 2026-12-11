@@ -155,6 +155,11 @@ try {
 
       const ed = document.querySelector('.tiptap-editor .ProseMirror');
       if (!ed) throw new Error('ProseMirror editor not found');
+      const more = document.querySelector('.format-toolbar button[aria-label^="更多格式："]');
+      if (more) {
+        more.click();
+        await new Promise((r) => setTimeout(r, 80));
+      }
 
       const placeCaretInText = async (needle) => {
         const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
@@ -181,7 +186,7 @@ try {
       const getToolbarState = () => {
         const bar = document.querySelector('.format-toolbar');
         const map = {};
-        for (const b of bar.querySelectorAll('button[aria-label]')) {
+        for (const b of document.querySelectorAll('.format-toolbar button[aria-label], [data-more-formats] button[aria-label]')) {
           const label = b.getAttribute('aria-label');
           const cs = getComputedStyle(b);
           map[label] = {
@@ -240,7 +245,7 @@ try {
   assert.equal(resB[3].state["文字颜色"].pressed, true, "切文章后文字颜色按钮应点亮");
   assert.equal(resB[4].state["高亮底色"].pressed, true, "切文章后高亮底色按钮应点亮");
   assert.equal(
-    resB[5].state["下划线样式（直线/波浪/双线/虚线/点线）"].pressed,
+    resB[5].state["下划线样式"].pressed,
     true,
     "切文章后下划线按钮应点亮",
   );

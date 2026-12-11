@@ -60,6 +60,114 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.workspace-header {
+  display: grid;
+  grid-template-columns: auto auto minmax(120px, 1fr) auto;
+  grid-template-areas: "leading save document actions";
+  align-items: center;
+  gap: 6px;
+  min-height: 56px;
+}
+.header-leading { grid-area: leading; }
+.header-save { grid-area: save; }
+.header-document { grid-area: document; }
+.header-actions { grid-area: actions; }
+.workspace-icon-button,
+.workspace-preview-button,
+.workspace-publish-button,
+.workspace-mode-button {
+  min-height: 32px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
+  transition: color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+.workspace-icon-button {
+  min-width: 32px;
+  padding: 6px;
+}
+.workspace-icon-button:hover,
+.workspace-preview-button:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+.workspace-mode-button {
+  padding: 5px 8px;
+  font-size: 11px;
+}
+.workspace-mode-active {
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  font-weight: 600;
+}
+.workspace-preview-button {
+  padding: 6px 8px;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 500;
+}
+.workspace-publish-button {
+  padding: 6px 11px;
+  color: var(--bg-secondary);
+  background: var(--accent);
+  font-size: 11px;
+  font-weight: 650;
+}
+.workspace-publish-button:hover { opacity: 0.9; }
+.workspace-publish-button:disabled,
+.workspace-mode-button:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.workspace-icon-button:focus-visible,
+.workspace-preview-button:focus-visible,
+.workspace-publish-button:focus-visible,
+.workspace-mode-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+@media (max-width: 767px) {
+  .workspace-header {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "leading document" "save actions";
+    gap: 2px 4px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+  .header-save { min-width: 0; }
+  .header-actions { gap: 2px; }
+  .workspace-icon-button,
+  .workspace-preview-button,
+  .workspace-publish-button,
+  .workspace-mode-button {
+    min-height: 40px;
+  }
+  .workspace-icon-button { min-width: 40px; }
+  .workspace-mode-button { padding: 5px 6px; }
+  .workspace-preview-button { padding: 6px; }
+  .workspace-publish-button { padding: 6px 8px; }
+  .header-title-editor { min-height: 22px; }
+}
+
+@media (max-width: 380px) {
+  .workspace-header {
+    grid-template-areas: "leading document" "save save" "actions actions";
+  }
+  .header-save { justify-content: flex-start; }
+  .header-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
 /* 居中可调宽写作画布：滚动条贴在主面板右缘，正文区自然居中 */
 .tiptap-editor .tiptap {
   max-width: var(--editor-max-width, 760px);
@@ -334,6 +442,23 @@ body {
 }
 .tree-star {
   color: var(--accent);
+}
+
+.tree-row-active {
+  background: color-mix(in srgb, var(--accent) 15%, var(--bg-surface));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.tree-row-active:hover {
+  background: color-mix(in srgb, var(--accent) 20%, var(--bg-surface));
+}
+.side-mobile [data-mobile-note-more] {
+  min-width: 44px;
+  min-height: 44px;
+}
+.side-mobile [data-mobile-folder-more],
+.side-mobile [data-mobile-folder-create] {
+  min-width: 40px;
+  min-height: 40px;
 }
 
 /* 多选态（离开树后变淡但保留选区，对齐 VSCode/Tydora 语义） */

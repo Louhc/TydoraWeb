@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/core";
 import {
@@ -8,6 +8,7 @@ import {
   Code,
   Eraser,
   FileCode,
+  FileText,
   Heading,
   Highlighter,
   Image as ImageIcon,
@@ -15,6 +16,7 @@ import {
   Link2,
   List,
   ListOrdered,
+  MoreHorizontal,
   Palette,
   Quote,
   Sigma,
@@ -80,12 +82,13 @@ export function collectToolbarScrollTargets(barEl: HTMLElement | null): {
   return { ancestorTargets, workspaceScope };
 }
 
-type PopoverKind = "heading" | "underline" | "color" | "hl";
+type PopoverKind = "heading" | "more" | "underline" | "color" | "hl";
 
 interface PopoverState {
   kind: PopoverKind;
   left: number;
   top: number;
+  triggerTop: number;
 }
 
 interface TooltipState {
@@ -182,6 +185,7 @@ function ToolBtn({
   shortcut,
   active,
   hasDropdown,
+  expanded,
   onClick,
   onHoverTip,
 }: {
@@ -191,6 +195,7 @@ function ToolBtn({
   shortcut?: string;
   active?: boolean;
   hasDropdown?: boolean;
+  expanded?: boolean;
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
   onHoverTip: (tip: TooltipState | null) => void;
 }) {
@@ -209,6 +214,8 @@ function ToolBtn({
       type="button"
       aria-label={shortcut ? `${tip} (${shortcut})` : tip}
       aria-pressed={active}
+      aria-haspopup={hasDropdown ? "menu" : undefined}
+      aria-expanded={hasDropdown ? Boolean(expanded) : undefined}
       onMouseDown={(e) => e.preventDefault()}
       onMouseEnter={(e) => showTip(e.currentTarget)}
       onMouseLeave={() => onHoverTip(null)}
@@ -218,7 +225,7 @@ function ToolBtn({
         onHoverTip(null);
         onClick(e);
       }}
-      className={`shrink-0 min-h-[34px] min-w-[34px] sm:min-h-[28px] sm:min-w-[28px] px-2 py-1.5 sm:px-1.5 sm:py-1 rounded-md flex items-center justify-center gap-0.5 text-xs transition-colors cursor-pointer ${
+      className={`format-tool-button shrink-0 min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] px-2 py-1.5 sm:px-1.5 sm:py-1 rounded-md flex items-center justify-center gap-0.5 text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
         active
           ? "text-[var(--accent)] bg-t-accent/15 ring-1 ring-t-accent/45"
           : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
@@ -227,6 +234,37 @@ function ToolBtn({
       {Icon && <Icon className="w-3.5 h-3.5" aria-hidden="true" />}
       {label && <span className="font-mono text-[10.5px] leading-none font-medium">{label}</span>}
       {hasDropdown && <ChevronDown className="w-2.5 h-2.5 opacity-75" aria-hidden="true" />}
+    </button>
+  );
+}
+
+function MoreMenuItem({
+  icon: Icon,
+  label,
+  active = false,
+  onClick,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  active?: boolean;
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      aria-label={label}
+      aria-pressed={active}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+      className={`w-full min-h-10 px-3 py-2 rounded-md text-left text-xs flex items-center gap-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+        active
+          ? "text-[var(--accent)] bg-t-accent/15"
+          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+      }`}
+    >
+      <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+      <span>{label}</span>
     </button>
   );
 }
@@ -347,6 +385,21 @@ export default function FormatToolbar({
     };
   }, [popoverOpen]);
 
+  useLayoutEffect(() => {
+    const panel = popoverRef.current;
+    if (!popover || !panel) return;
+    const rect = panel.getBoundingClientRect();
+    const gap = 8;
+    const left = Math.max(gap, Math.min(popover.left, window.innerWidth - rect.width - gap));
+    let top = popover.top;
+    if (top + rect.height > window.innerHeight - gap) {
+      const above = popover.triggerTop - rect.height - 6;
+      top = above >= gap ? above : Math.max(gap, window.innerHeight - rect.height - gap);
+    }
+    panel.style.left = `${Math.round(left)}px`;
+    panel.style.top = `${Math.round(top)}px`;
+  }, [popover]);
+
   const togglePopover = (
     kind: PopoverKind,
     panelWidth: number,
@@ -360,7 +413,7 @@ export default function FormatToolbar({
     const maxLeft = Math.max(8, window.innerWidth - panelWidth - 8);
     const left = Math.max(8, Math.min(rect.left, maxLeft));
     const top = rect.bottom + 6;
-    setPopover({ kind, left, top });
+    setPopover({ kind, left, top, triggerTop: rect.top });
   };
 
   const onFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -370,7 +423,7 @@ export default function FormatToolbar({
     void uploadAndInsertImage(cmdCtx, file);
   };
 
-  const sep = <div className="h-4 w-px bg-t-border/60 mx-1 shrink-0" aria-hidden="true" />;
+  const sep = <div className="format-toolbar-separator h-4 w-px bg-t-border/60 mx-1 shrink-0" aria-hidden="true" />;
 
   return (
     <div
@@ -381,7 +434,7 @@ export default function FormatToolbar({
         if (popover) setPopover(null);
         if (tooltip) setTooltip(null);
       }}
-      className={`format-toolbar px-2 sm:px-4 py-1 bg-t-panel/55 flex items-center gap-0.5 flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap md:overflow-visible shrink-0 z-10 ${
+      className={`format-toolbar px-2 sm:px-4 py-1 bg-t-panel/55 border-b border-t-border/25 flex items-center gap-0.5 flex-wrap overflow-visible shrink-0 z-10 ${
         disabled ? "pointer-events-none opacity-40" : ""
       }`}
     >
@@ -435,6 +488,7 @@ export default function FormatToolbar({
         tip="标题级别"
         active={popover?.kind === "heading" || active.headingLevel !== null}
         hasDropdown
+        expanded={popover?.kind === "heading"}
         onHoverTip={setTooltip}
         onClick={(e) => togglePopover("heading", 136, e)}
       />
@@ -485,66 +539,16 @@ export default function FormatToolbar({
         onHoverTip={setTooltip}
         onClick={() => runInsertLink(cmdCtx)}
       />
-      <ToolBtn
-        icon={Table2}
-        tip="插入表格"
-        onHoverTip={setTooltip}
-        onClick={() => runBlockFormat(cmdCtx, "table")}
-      />
-      <ToolBtn
-        icon={ImageIcon}
-        tip="上传图片"
-        onHoverTip={setTooltip}
-        onClick={() => fileRef.current?.click()}
-      />
-      <ToolBtn
-        icon={Sigma}
-        label="$"
-        tip="行内公式"
-        onHoverTip={setTooltip}
-        onClick={() => runInsertMath(cmdCtx, false)}
-      />
-      <ToolBtn
-        icon={Sigma}
-        label="$$"
-        tip="块级公式"
-        onHoverTip={setTooltip}
-        onClick={() => runInsertMath(cmdCtx, true)}
-      />
-
       {sep}
 
-      {/* Tydora 语义模板（与右键菜单共享 shared/palette.ts） */}
       <ToolBtn
-        icon={Waves}
-        tip="下划线样式（直线/波浪/双线/虚线/点线）"
-        active={popover?.kind === "underline" || active.underline}
+        icon={MoreHorizontal}
+        tip="更多格式：图片、表格、公式、颜色与注音"
+        active={popover?.kind === "more" || active.underline || active.textColor || active.highlight}
         hasDropdown
+        expanded={popover?.kind === "more"}
         onHoverTip={setTooltip}
-        onClick={(e) => togglePopover("underline", 156, e)}
-      />
-
-      <ToolBtn
-        icon={Palette}
-        tip="文字颜色"
-        active={popover?.kind === "color" || active.textColor}
-        onHoverTip={setTooltip}
-        onClick={(e) => togglePopover("color", 176, e)}
-      />
-
-      <ToolBtn
-        icon={Highlighter}
-        tip="高亮底色"
-        active={popover?.kind === "hl" || active.highlight}
-        onHoverTip={setTooltip}
-        onClick={(e) => togglePopover("hl", 176, e)}
-      />
-
-      <ToolBtn
-        label="Ruby"
-        tip="注音 (Ruby 振り仮名)"
-        onHoverTip={setTooltip}
-        onClick={() => runInsertRuby(cmdCtx)}
+        onClick={(e) => togglePopover("more", 232, e)}
       />
 
       {/* 零延迟自定义悬浮提示（含快捷键角标） */}
@@ -554,11 +558,11 @@ export default function FormatToolbar({
           <div
             role="tooltip"
             style={{
-              left: Math.max(12, Math.min(tooltip.left, window.innerWidth - 12)),
-              top: tooltip.top,
+              left: Math.max(150, Math.min(tooltip.left, window.innerWidth - 150)),
+              top: Math.min(tooltip.top, window.innerHeight - 44),
               transform: "translateX(-50%)",
             }}
-            className="fixed z-50 pointer-events-none px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border)] shadow-lg text-[11px] text-[var(--text-primary)] whitespace-nowrap flex items-center gap-1.5"
+            className="fixed z-50 pointer-events-none max-w-[calc(100vw-24px)] w-max px-2 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border)] shadow-lg text-[11px] text-[var(--text-primary)] whitespace-normal flex items-center justify-center gap-1.5"
           >
             <span>{tooltip.text}</span>
             {tooltip.shortcut && (
@@ -576,9 +580,39 @@ export default function FormatToolbar({
           <div
             ref={popoverRef}
             style={{ left: popover.left, top: popover.top }}
-            className="fixed z-50"
+            role={popover.kind === "more" ? "menu" : "dialog"}
+            aria-label={popover.kind === "more" ? "更多格式" : "格式选项"}
+            className="format-popover fixed z-50 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto"
             onMouseDown={(e) => e.preventDefault()}
           >
+            {popover.kind === "more" && (
+              <div className="w-[232px] rounded-lg bg-[var(--bg-surface)] border border-t-border/60 shadow-xl p-1.5" data-more-formats="1">
+                <MoreMenuItem icon={ImageIcon} label="上传图片" onClick={() => {
+                  setPopover(null);
+                  fileRef.current?.click();
+                }} />
+                <MoreMenuItem icon={Table2} label="插入表格" onClick={() => {
+                  setPopover(null);
+                  runBlockFormat(cmdCtx, "table");
+                }} />
+                <MoreMenuItem icon={Sigma} label="插入行内公式" onClick={() => {
+                  setPopover(null);
+                  runInsertMath(cmdCtx, false);
+                }} />
+                <MoreMenuItem icon={Sigma} label="插入块级公式" onClick={() => {
+                  setPopover(null);
+                  runInsertMath(cmdCtx, true);
+                }} />
+                <div className="my-1 border-t border-t-border/40" />
+                <MoreMenuItem icon={Waves} label="下划线样式" active={active.underline} onClick={(e) => togglePopover("underline", 156, e)} />
+                <MoreMenuItem icon={Palette} label="文字颜色" active={active.textColor} onClick={(e) => togglePopover("color", 176, e)} />
+                <MoreMenuItem icon={Highlighter} label="高亮底色" active={active.highlight} onClick={(e) => togglePopover("hl", 176, e)} />
+                <MoreMenuItem icon={FileText} label="插入注音（Ruby）" onClick={() => {
+                  setPopover(null);
+                  runInsertRuby(cmdCtx);
+                }} />
+              </div>
+            )}
             {popover.kind === "heading" && (
               <div className="w-34 rounded-lg bg-[var(--bg-surface)] border border-t-border/60 shadow-xl py-1">
                 {[1, 2, 3].map((lvl) => (

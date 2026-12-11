@@ -31,6 +31,15 @@ test("legacy and ordinary .tydora documents remain unchanged without paper metad
   assert.equal(createInitialDocumentBody({ docType: "normal", title: "模板", templateMd: "## 正文" }), "## 正文");
 });
 
+test("new paper reading progress defaults to fit-width without changing the schema", () => {
+  const meta = createPaperMeta("Readable Paper");
+  assert.equal(meta.schema, 1);
+  assert.equal(meta.readingProgress.scaleMode, "width");
+  assert.equal(meta.readingProgress.scale, 1);
+  assert.equal(meta.readingProgress.pageIndex, 0);
+  assert.deepEqual(parsePaperMeta(setPaperMeta("正文", meta))?.readingProgress, meta.readingProgress);
+});
+
 test("PaperMeta round trips and preserves unrelated frontmatter and body", () => {
   const original = "---\ntags: [paper, lattice]\ncustom: 未识别字段\n---\n\n## 阅读笔记\n";
   const meta = {

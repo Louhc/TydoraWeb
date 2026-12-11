@@ -11,6 +11,7 @@ import {
   renderArchivePage,
   renderArticlePage,
   renderHomePage,
+  renderNotFoundPage,
   renderPaperArticlePage,
   resolvePaperPdf,
 } from "./templates.mjs";
@@ -151,6 +152,10 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
       vault.writeAtomic(
         path.join(staticDir, "about.html"),
         renderAboutPage({ searchIndex, basePath, assetVersion, noAuth }),
+      ),
+      vault.writeAtomic(
+        path.join(staticDir, "404.html"),
+        renderNotFoundPage({ searchIndex, basePath, assetVersion }),
       ),
     ]);
   }

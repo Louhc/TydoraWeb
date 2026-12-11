@@ -93,7 +93,7 @@ function renderShell({
   ]
     .map(
       ([href, label, key]) =>
-        `<a href="${escHtml(href)}"${activeNav === key ? ' class="active"' : ""}>${label}</a>`,
+        `<a href="${escHtml(href)}"${activeNav === key ? ' class="active" aria-current="page"' : ""}>${label}</a>`,
     )
     .join("");
 
@@ -137,16 +137,16 @@ function renderShell({
         <span class="site-brand-dot" aria-hidden="true"></span>
         <span>LOUHC's BLOG</span>
       </a>
-      <div class="site-header-right">
-        <nav class="site-nav" aria-label="主导航">${navItems}</nav>
-        <button type="button" class="header-btn" data-open-search title="搜索文章 (⌘K / Ctrl+K)" aria-label="搜索文章">
+      <nav class="site-nav" aria-label="主导航">${navItems}</nav>
+      <div class="site-header-actions">
+        <button type="button" class="header-btn" data-open-search title="搜索文章 (⌘K / Ctrl+K)" aria-label="搜索文章" aria-haspopup="dialog" aria-controls="search-overlay" aria-expanded="false">
           ${ICON_SEARCH}
           <kbd class="header-kbd">⌘K</kbd>
         </button>
         <button type="button" id="theme-toggle" class="header-btn header-btn-icon" title="切换明暗主题" aria-label="切换明暗主题">
           ${ICON_SUN}
         </button>
-        <a href="${escHtml(editUrl)}" class="header-btn header-edit-link" title="打开写作后台">
+        <a href="${escHtml(editUrl)}" class="header-btn header-edit-link" title="打开写作后台" aria-label="打开写作后台">
           ${ICON_PEN}
           <span>写作</span>
         </a>
@@ -167,10 +167,11 @@ function renderShell({
     <div class="search-modal">
       <div class="search-input-row">
         ${ICON_SEARCH}
-        <input id="search-input" class="search-input" type="search" placeholder="搜索标题、标签或摘要..." autocomplete="off">
-        <kbd class="search-esc">ESC</kbd>
+        <input id="search-input" class="search-input" type="search" placeholder="搜索标题、标签或摘要..." autocomplete="off" role="combobox" aria-label="搜索文章" aria-autocomplete="list" aria-controls="search-results" aria-expanded="false">
+        <button type="button" class="search-close" data-close-search aria-label="关闭搜索" title="关闭搜索"><kbd class="search-esc">ESC</kbd></button>
       </div>
-      <div id="search-results" class="search-results"></div>
+      <div id="search-results" class="search-results" role="listbox" aria-label="搜索结果"></div>
+      <div class="search-help">匹配标题、摘要、标签与文件名 <span aria-hidden="true">·</span> ↑↓ 选择 <span aria-hidden="true">·</span> Enter 打开</div>
     </div>
   </div>
 
@@ -212,12 +213,12 @@ export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
   const yearGroups = groupPostsByYear(normalPosts);
 
   const tagPillsHtml = [
-    `<button type="button" class="tag-pill active" data-tag="">全部文章</button>`,
+    `<button type="button" class="tag-pill active" data-tag="" aria-pressed="true">全部文章</button>`,
     ...tagStats.map(
       ([tag, count]) =>
-        `<button type="button" class="tag-pill" data-tag="${escHtml(tag)}">#${escHtml(tag)}<span class="tag-pill-count">${count}</span></button>`,
+        `<button type="button" class="tag-pill" data-tag="${escHtml(tag)}" aria-pressed="false">#${escHtml(tag)}<span class="tag-pill-count">${count}</span></button>`,
     ),
-    `<span id="post-count-badge" class="post-count-badge">${posts.length} 篇</span>`,
+    `<span id="post-count-badge" class="post-count-badge" role="status" aria-live="polite">${posts.length} 篇</span>`,
   ].join("");
 
   const renderPostCard = (p) => {
@@ -229,11 +230,9 @@ export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
           `<button type="button" class="post-tag-chip" data-filter-tag="${escHtml(t)}">#${escHtml(t)}</button>`,
       )
       .join("");
-    const pinBadge = p.pinned ? `<span class="pin-badge">${ICON_PIN}<span>置顶</span></span>` : "";
-
     return `<article class="post-item${p.pinned ? " post-item-pinned" : ""}" data-tags="${escHtml(tagsAttr)}">
         <div class="post-item-head">
-          <h2 class="post-item-title">${pinBadge}<a class="post-item-link" href="${escHtml(href)}">${escHtml(getPostDisplayTitle(p))}</a></h2>
+          <h2 class="post-item-title"><a class="post-item-link" href="${escHtml(href)}">${escHtml(getPostDisplayTitle(p))}</a></h2>
           <time class="post-item-date" datetime="${escHtml(p.date)}">${escHtml(p.date)}</time>
         </div>
         ${p.excerpt ? `<p class="post-item-excerpt">${escHtml(p.excerpt)}</p>` : ""}
@@ -284,9 +283,13 @@ export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
     </section>
 
     <div class="year-groups">
-      ${groupsHtml || '<div class="empty-state">暂无已发布文章</div>'}
+      ${groupsHtml || '<div class="empty-state"><strong>暂无已发布文章</strong><span>文章正式发布后会显示在这里。</span></div>'}
     </div>
-    <div id="filter-empty" class="empty-state" hidden>该标签下暂无文章</div>
+    <div id="filter-empty" class="empty-state" hidden role="status">
+      <strong>该标签下暂无文章</strong>
+      <span>可以更换标签，或查看全部文章。</span>
+      <button type="button" class="empty-state-action" data-clear-filter>查看全部文章</button>
+    </div>
   </main>`;
 
   return renderShell({
@@ -352,7 +355,7 @@ export function renderArchivePage({ posts, searchIndex, basePath, assetVersion }
 export function renderAboutPage({ searchIndex, basePath, assetVersion, noAuth = false }) {
   const editUrl = siteHref(basePath, "/edit/");
   const feat = (icon, name, desc) =>
-    `<div class="about-feat"><span class="about-feat-ic">${icon}</span><div class="about-feat-title">${name}</div><div class="about-feat-desc">${desc}</div></div>`;
+    `<section class="about-feat"><span class="about-feat-ic">${icon}</span><h2 class="about-feat-title">${name}</h2><div class="about-feat-desc">${desc}</div></section>`;
 
   const bodyHtml = `<main class="page-wrap">
     <section class="hero">
@@ -374,6 +377,28 @@ export function renderAboutPage({ searchIndex, basePath, assetVersion, noAuth = 
     title: "关于 · LOUHC's BLOG",
     description: "关于 LOUHC's BLOG",
     activeNav: "about",
+    basePath,
+    assetVersion,
+    searchIndex,
+    bodyHtml,
+  });
+}
+
+export function renderNotFoundPage({ searchIndex, basePath, assetVersion }) {
+  const bodyHtml = `<main class="page-wrap error-page">
+    <div class="error-code" aria-hidden="true">404</div>
+    <h1 class="hero-title">页面不存在</h1>
+    <p class="hero-desc">这篇文章可能已取消发布、移动，或你访问的地址有误。</p>
+    <div class="error-actions">
+      <a class="error-action-primary" href="${escHtml(siteHref(basePath, "/"))}">${ICON_ARROW_L}<span>返回文章列表</span></a>
+      <a class="error-action-secondary" href="${escHtml(siteHref(basePath, "/archive.html"))}">浏览文章归档</a>
+    </div>
+  </main>`;
+
+  return renderShell({
+    title: "页面不存在 · LOUHC's BLOG",
+    description: "请求的页面不存在",
+    activeNav: "",
     basePath,
     assetVersion,
     searchIndex,
@@ -691,7 +716,7 @@ export function renderPaperArticlePage({
           ${bodyHtml}
         </div>
       </article>
-      <button type="button" class="paper-splitter" role="separator" aria-label="调整笔记与 PDF 分栏宽度" aria-orientation="vertical" aria-valuemin="20" aria-valuemax="80" aria-valuenow="44" title="拖动调整分栏，或使用左右方向键"></button>
+      <button type="button" class="paper-splitter" role="separator" aria-label="调整笔记与 PDF 分栏宽度" aria-orientation="vertical" aria-valuemin="20" aria-valuemax="80" aria-valuenow="44" title="拖动调整分栏；双击或按 Home 恢复默认比例；左右方向键微调"></button>
       <aside class="paper-reader" id="paper-reader-panel" aria-label="论文 PDF 阅读器" aria-labelledby="paper-pdf-tab">
         <div class="paper-reader-head">
           <button type="button" class="paper-back-notes" data-paper-back-notes>${ICON_ARROW_L}<span>返回笔记</span></button>

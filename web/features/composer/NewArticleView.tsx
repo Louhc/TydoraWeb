@@ -98,6 +98,7 @@ export default function NewArticleView({
   const [dir, setDir] = useState(() => normalizeDirPath(initialDir));
   const [customDirOpen, setCustomDirOpen] = useState(false);
   const [customDirDraft, setCustomDirDraft] = useState("");
+  const [customDirError, setCustomDirError] = useState("");
   const [customDirs, setCustomDirs] = useState<string[]>([]);
   const [slugPart, setSlugPart] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
@@ -107,6 +108,7 @@ export default function NewArticleView({
   const [templateId, setTemplateId] = useState("");
   const [inlineCreateOpen, setInlineCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [createError, setCreateError] = useState("");
 
   const titleInputRef = useRef<HTMLInputElement>(null);
   const customDirInputRef = useRef<HTMLInputElement>(null);
@@ -129,6 +131,8 @@ export default function NewArticleView({
     setPdfError("");
     setTemplateId("");
     setSubmitting(false);
+    setCreateError("");
+    setCustomDirError("");
     titleInputRef.current?.focus();
   }, [initialDir, initialTitle]);
 
@@ -214,12 +218,22 @@ export default function NewArticleView({
 
   const confirmCustomDir = () => {
     const clean = normalizeDirPath(customDirDraft);
-    if (clean && validateSlug(clean, { kind: "folder" }).valid) {
-      setCustomDirs((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
-      setDir(clean);
+    if (!clean) {
+      setCustomDirOpen(false);
+      setCustomDirDraft("");
+      setCustomDirError("");
+      return;
     }
+    const check = validateSlug(clean, { kind: "folder" });
+    if (!check.valid) {
+      setCustomDirError(check.message || "目录路径不合法");
+      return;
+    }
+    setCustomDirs((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+    setDir(clean);
     setCustomDirOpen(false);
     setCustomDirDraft("");
+    setCustomDirError("");
   };
 
   const selectedTemplate = useMemo(
@@ -280,6 +294,7 @@ export default function NewArticleView({
     }
     if (!validation.ok || submitting) return;
     setSubmitting(true);
+    setCreateError("");
     let ok = false;
     try {
       ok = await onCreate({
@@ -289,6 +304,9 @@ export default function NewArticleView({
         docType,
         pdfFile: docType === "paper" ? pdfFile : null,
       });
+      if (!ok) setCreateError("创建失败，请检查路径与网络连接后重试。详细原因见页面提示。");
+    } catch (error) {
+      setCreateError(`创建失败：${(error as Error).message || "请稍后重试"}`);
     } finally {
       // 创建成功时保持 submitting 直到父组件卸载新建视图，避免列表刷新瞬间误报“同名路径已存在”红字
       if (!ok) setSubmitting(false);
@@ -297,7 +315,7 @@ export default function NewArticleView({
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto">
-      <div className="w-full max-w-[760px] mx-auto px-8 pt-7 pb-16 space-y-7">
+      <div className="w-full max-w-[760px] mx-auto px-4 sm:px-8 pt-5 sm:pt-7 pb-16 space-y-6 sm:space-y-7">
         {/* 顶部轻量上下文行 */}
         <div className="flex items-center justify-between gap-4">
           <div className="inline-flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
@@ -313,7 +331,8 @@ export default function NewArticleView({
             <button
               type="button"
               onClick={onCancel}
-              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+              disabled={submitting}
+              className="inline-flex items-center gap-1.5 min-h-10 px-2 py-1 rounded-md text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>返回</span>
@@ -326,11 +345,18 @@ export default function NewArticleView({
 
         {/* 主标题输入：与编辑器正文标题完全同尺幅、零跳动 */}
         <div className="border-b border-t-border/35 pb-4">
+          <label htmlFor="tydora-new-title" className="block mb-2 text-xs font-medium text-[var(--text-secondary)]">
+            文章标题
+          </label>
           <input
             ref={titleInputRef}
+            id="tydora-new-title"
             type="text"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setCreateError("");
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
@@ -339,7 +365,7 @@ export default function NewArticleView({
             }}
             disabled={submitting}
             aria-label="备用标题（新建文章）"
-            placeholder="输入备用标题..."
+            placeholder="输入文章标题..."
             className="w-full bg-transparent border-0 outline-none text-[28px] sm:text-[32px] font-bold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] leading-tight disabled:opacity-60"
           />
           <div className="mt-3 space-y-2 text-[11px] leading-relaxed text-[var(--text-tertiary)]">
@@ -370,7 +396,7 @@ export default function NewArticleView({
             <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
               存放目录
             </div>
-            <div className="flex items-center gap-1 h-10 px-2 rounded-lg bg-[var(--bg-secondary)] border border-t-border/45 min-w-0">
+            <div className="flex flex-wrap items-center gap-1 min-h-10 px-2 py-1 rounded-lg bg-[var(--bg-secondary)] border border-t-border/45 min-w-0">
               <div className="flex items-center gap-0.5 min-w-0 flex-1 overflow-x-auto whitespace-nowrap scrollbar-thin">
                 <button
                   type="button"
@@ -418,20 +444,25 @@ export default function NewArticleView({
               >
                 <option value="">{childDirs.length ? "进入子目录…" : "无子目录"}</option>
                 {childDirs.map((child) => (
-                  <option key={child} value={`${dir ? `${dir}/` : ""}${child}`}>
-                    {child}
+                  <option key={child} value={child}>
+                    {child.slice(dir ? dir.length + 1 : 0)}
                   </option>
                 ))}
               </select>
 
               {customDirOpen ? (
-                <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--bg-surface)] border border-t-accent/60 shrink-0">
+                <div className="inline-flex w-full sm:w-auto items-center justify-between gap-1 px-1.5 py-1 rounded-md bg-[var(--bg-surface)] border border-t-accent/60 shrink-0">
                   <FolderPlus className="w-3 h-3 text-[var(--accent)] shrink-0" />
                   <input
                     ref={customDirInputRef}
                     type="text"
                     value={customDirDraft}
-                    onChange={(e) => setCustomDirDraft(e.target.value)}
+                    aria-label="新目录路径"
+                    aria-invalid={Boolean(customDirError)}
+                    onChange={(e) => {
+                      setCustomDirDraft(e.target.value);
+                      setCustomDirError("");
+                    }}
                     onBlur={confirmCustomDir}
                     onKeyDown={(e) => {
                       if (e.nativeEvent.isComposing) return;
@@ -447,7 +478,7 @@ export default function NewArticleView({
                       }
                     }}
                     placeholder="新目录"
-                    className="w-20 bg-transparent border-0 outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+                    className="w-28 sm:w-32 bg-transparent border-0 outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
                   />
                   <button
                     type="button"
@@ -474,6 +505,12 @@ export default function NewArticleView({
                 </button>
               )}
             </div>
+            {customDirError && (
+              <div role="alert" data-custom-dir-error="1" className="flex items-center gap-1.5 text-[11px] text-[var(--danger)]">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{customDirError}</span>
+              </div>
+            )}
           </div>
 
           {/* 2. 文章路径（Slug） */}
@@ -512,7 +549,7 @@ export default function NewArticleView({
               }`}
             >
               {dir && (
-                <span className="font-mono text-xs text-[var(--text-tertiary)] shrink-0 select-none">
+                <span data-slug-dir={dir} className="font-mono text-xs text-[var(--text-tertiary)] shrink-0 select-none">
                   {dir}/
                 </span>
               )}
@@ -523,6 +560,7 @@ export default function NewArticleView({
                 onChange={(e) => {
                   setSlugTouched(true);
                   setSlugPart(e.target.value);
+                  setCreateError("");
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.nativeEvent.isComposing) {
@@ -655,14 +693,14 @@ export default function NewArticleView({
                       title="移除所选 PDF"
                       onClick={() => setPdfFile(null)}
                       disabled={submitting}
-                      className="p-1 rounded text-[var(--text-tertiary)] hover:text-[var(--danger)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-50"
+                      className="w-10 h-10 inline-flex items-center justify-center rounded text-[var(--text-tertiary)] hover:text-[var(--danger)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-50"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
                 {pdfError && (
-                  <div data-pdf-error="1" className="flex items-center gap-1.5 text-[11px] text-[var(--danger)]">
+                  <div role="alert" data-pdf-error="1" className="flex items-center gap-1.5 text-[11px] text-[var(--danger)]">
                     <AlertCircle className="w-3.5 h-3.5" />
                     {pdfError}
                   </div>
@@ -704,6 +742,20 @@ export default function NewArticleView({
             </div>
 
             <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                data-blank-template="1"
+                aria-pressed={!selectedTemplate}
+                disabled={submitting}
+                onClick={() => setTemplateId("")}
+                className={`min-h-10 px-3 py-1.5 rounded-md text-xs transition-colors cursor-pointer border ${
+                  !selectedTemplate
+                    ? "bg-[var(--bg-surface)] text-[var(--accent)] border-t-accent/45 font-medium"
+                    : "bg-t-panel/70 text-[var(--text-secondary)] border-transparent hover:bg-[var(--bg-hover)]"
+                }`}
+              >
+                空白（默认）
+              </button>
               {templates.length === 0 && (
                 <span className="text-[11px] text-[var(--text-tertiary)]">
                   暂无自定义模板，将创建空白文档。
@@ -717,6 +769,8 @@ export default function NewArticleView({
                     type="button"
                     data-template-option={t.id}
                     data-active={active ? "1" : "0"}
+                    aria-pressed={active}
+                    disabled={submitting}
                     onClick={() => {
                       setTemplateId(active ? "" : t.id);
                     }}
@@ -779,8 +833,15 @@ export default function NewArticleView({
           </div>
         </div>
 
+        {createError && (
+          <div role="alert" data-create-error="1" className="rounded-lg border border-t-danger/45 bg-t-danger/10 px-3 py-2.5 flex items-start gap-2 text-xs text-[var(--danger)]">
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+            <span>{createError}</span>
+          </div>
+        )}
+
         {/* 底部操作行：回车即可提交 */}
-        <div className="pt-3 flex items-center gap-3">
+        <div className="pt-3 flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => void handleSubmit()}
