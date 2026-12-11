@@ -154,8 +154,8 @@ async function selectAllAndInsert(cdp, selector, text) {
 async function previewState(cdp) {
   return cdp.eval(`({
     displayTitle: document.querySelector("[data-preview-display-title]")?.textContent || "",
-    source: document.querySelector("[data-title-preview]")?.dataset.titleSource || "",
-    hint: document.body.innerText.includes("正文第一个一级标题（H1）优先作为博客展示标题"),
+    source: document.querySelector("[data-title-preview]") ? "frontmatter" : "",
+    hint: document.body.innerText.includes("正式文档名称，将写入 YAML Frontmatter 的 title"),
   })`);
 }
 
@@ -183,6 +183,7 @@ try {
     templates: [
       { id: "p04-h1", label: "P04 H1 模板", md: "# 模板展示标题\n\n正文 {{title}}" },
       { id: "p04-plain", label: "P04 无 H1 模板", md: "正文 {{title}}" },
+      { id: "p04-yaml", label: "P04 带标签头", md: "---\ntags: [template]\ncustom: keep\n---\n正文 {{title}}" },
     ],
     defaultTemplateId: "blank",
     initialized: true,
@@ -222,38 +223,37 @@ try {
   const cdp = page.cdp;
   await waitFor(() => cdp.eval(`!!document.querySelector('button[title="新建文章"]')`), "新建文章入口");
   await cdp.eval(`document.querySelector('button[title="新建文章"]').click()`);
-  await waitFor(() => cdp.eval(`!!document.querySelector('input[aria-label="备用标题（新建文章）"]')`), "新建文章页");
-  await expectPreview(cdp, "未命名文章", "fallback");
+  await waitFor(() => cdp.eval(`!!document.querySelector('input[aria-label="文档标题（新建文章）"]')`), "新建文章页");
+  await expectPreview(cdp, "未命名文章", "frontmatter");
 
-  await setInput(cdp, 'input[aria-label="备用标题（新建文章）"]', "P04 备用标题");
+  await setInput(cdp, 'input[aria-label="文档标题（新建文章）"]', "P04 文档标题");
   await cdp.eval(`document.querySelector('[data-template-option="p04-h1"]').click()`);
-  await expectPreview(cdp, "模板展示标题", "h1");
+  await expectPreview(cdp, "P04 文档标题", "frontmatter");
   await cdp.eval(`document.querySelector('[data-template-option="p04-plain"]').click()`);
-  await expectPreview(cdp, "P04 备用标题", "metadata");
-  await setInput(cdp, 'input[aria-label="备用标题（新建文章）"]', "P04 另一个备用标题");
-  await expectPreview(cdp, "P04 另一个备用标题", "metadata");
+  await expectPreview(cdp, "P04 文档标题", "frontmatter");
+  await setInput(cdp, 'input[aria-label="文档标题（新建文章）"]', "P04 另一个文档标题");
+  await expectPreview(cdp, "P04 另一个文档标题", "frontmatter");
   await setInput(cdp, "#tydora-new-slug", "p04-created");
-  await setInput(cdp, 'input[aria-label="备用标题（新建文章）"]', "");
-  await expectPreview(cdp, "p04-created", "slug");
+  await setInput(cdp, 'input[aria-label="文档标题（新建文章）"]', "");
+  await expectPreview(cdp, "p04-created", "frontmatter");
 
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   assert.equal(await cdp.eval(`document.documentElement.scrollWidth <= innerWidth + 1`), true, "新建页 390px 横向溢出");
   assert.equal(await cdp.eval(`document.querySelector("[data-title-preview]").getBoundingClientRect().width <= innerWidth`), true);
   await cdp.send("Emulation.clearDeviceMetricsOverride");
 
-  await setInput(cdp, 'input[aria-label="备用标题（新建文章）"]', "P04 最终备用标题");
-  await cdp.eval(`document.querySelector('[data-template-option="p04-h1"]').click()`);
-  await expectPreview(cdp, "模板展示标题", "h1");
+  await setInput(cdp, 'input[aria-label="文档标题（新建文章）"]', "P04 最终文档标题");
+  await cdp.eval(`document.querySelector('[data-template-option="p04-yaml"]').click()`);
+  await expectPreview(cdp, "P04 最终文档标题", "frontmatter");
   await cdp.eval(`[...document.querySelectorAll("button")].find((button) => button.textContent === "创建并开始写作")?.click()`);
-  await waitFor(() => cdp.eval(`document.querySelector("[data-display-title]")?.textContent === "模板展示标题"`), "创建后展示 H1");
+  await waitFor(() => cdp.eval(`document.querySelector("[data-display-title]")?.textContent === "P04 最终文档标题"`), "创建后展示 YAML 标题");
   const created = await api("GET", "/api/notes/p04-created");
   assert.equal(created.status, 200);
-  assert.equal(created.data.title, "P04 最终备用标题");
-  assert.equal(created.data.displayTitle, "模板展示标题");
-  assert.equal(created.data.md, "# 模板展示标题\n\n正文 P04 最终备用标题");
+  assert.equal(created.data.title, "P04 最终文档标题");
+  assert.equal(created.data.displayTitle, "P04 最终文档标题");
+  assert.equal(created.data.md, "---\ntags: [template]\ncustom: keep\ntitle: P04 最终文档标题\n---\n正文 P04 最终文档标题");
   assert.equal(created.data.revision, 1);
-  assert.equal(await cdp.eval(`document.querySelector('input[aria-label="备用标题（元数据）"]')?.value`), "P04 最终备用标题");
-  assert.equal(await cdp.eval(`document.querySelector('input[aria-label="备用标题（元数据）"]')?.title.includes("这是备用标题。正文存在 H1 时，博客优先显示 H1")`), true);
+  assert.equal(await cdp.eval(`!!document.querySelector('input[aria-label="备用标题（元数据）"]')`), false);
 
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   assert.equal(await cdp.eval(`document.documentElement.scrollWidth <= innerWidth + 1`), true, "后台编辑器 390px 横向溢出");
@@ -265,20 +265,20 @@ try {
   assert.ok(mobileHeader.left >= -1 && mobileHeader.right <= mobileHeader.viewport + 1, JSON.stringify(mobileHeader));
   await cdp.send("Emulation.clearDeviceMetricsOverride");
 
-  for (const query of ["模板展示标题", "P04 最终备用标题", "p04-created"]) {
+  for (const query of ["P04 最终文档标题", "p04-created", "#template"]) {
     const result = await api("GET", `/api/search?q=${encodeURIComponent(query)}`);
     assert.equal(result.data.totalFiles, 1, `搜索 ${query}`);
-    assert.equal(result.data.results[0].displayTitle, "模板展示标题");
+    assert.equal(result.data.results[0].displayTitle, "P04 最终文档标题");
   }
 
   await cdp.eval(`document.querySelector('button[title="源码模式 (Ctrl+/)"]')?.click()`);
   await waitFor(() => cdp.eval(`!!document.querySelector(".cm-content")`), "源码编辑器");
-  const updatedMd = "# 自动保存新 H1\n\n更新正文-marker";
+  const updatedMd = "---\ntitle: 自动保存 YAML 标题\ntags: [template]\ncustom: keep\n---\n# 自动保存新 H1\n\n更新正文-marker";
   await selectAllAndInsert(cdp, ".cm-content", updatedMd);
-  await waitFor(async () => (await api("GET", "/api/notes/p04-created")).data.revision === 2, "H1 自动保存");
+  await waitFor(async () => (await api("GET", "/api/notes/p04-created")).data.revision === 2, "YAML 标题自动保存");
   const updated = await api("GET", "/api/notes/p04-created");
-  assert.equal(updated.data.title, "P04 最终备用标题");
-  assert.equal(updated.data.displayTitle, "自动保存新 H1");
+  assert.equal(updated.data.title, "P04 最终文档标题");
+  assert.equal(updated.data.displayTitle, "自动保存 YAML 标题");
   assert.equal(updated.data.md, updatedMd);
   assert.ok(cdp.savePayloads.length >= 1);
   assert.ok(cdp.savePayloads.every((payload) => !Object.hasOwn(payload, "displayTitle")));
@@ -294,25 +294,22 @@ try {
   const articleResponse = await fetch(`${origin}/p04-created.html`);
   assert.equal(articleResponse.status, 200);
   const articleHtml = await articleResponse.text();
-  assert.match(articleHtml, /<h1 class="article-title">自动保存新 H1<\/h1>/);
-  assert.doesNotMatch(articleHtml, /<div class="prose[^>]*>[\s\S]*<h1[^>]*>自动保存新 H1<\/h1>/);
+  assert.match(articleHtml, /<h1 class="article-title">自动保存 YAML 标题<\/h1>/);
+  assert.match(articleHtml, /<div class="prose[^>]*>[\s\S]*<h1[^>]*>自动保存新 H1<\/h1>/);
 
-  const withoutH1 = "没有一级标题-marker";
+  const withoutH1 = "---\ntitle: \"\"\ntags: [template]\ncustom: keep\n---\n没有一级标题-marker";
   await selectAllAndInsert(cdp, ".cm-content", withoutH1);
-  await waitFor(async () => (await api("GET", "/api/notes/p04-created")).data.revision === 3, "删除 H1 自动保存");
-  assert.equal((await api("GET", "/api/notes/p04-created")).data.displayTitle, "P04 最终备用标题");
-  await selectAllAndInsert(cdp, 'input[aria-label="备用标题（元数据）"]', "");
-  await waitFor(async () => (await api("GET", "/api/notes/p04-created")).data.revision === 4, "清空备用标题自动保存");
+  await waitFor(async () => (await api("GET", "/api/notes/p04-created")).data.revision === 3, "空 YAML 标题自动保存");
   const fallback = await api("GET", "/api/notes/p04-created");
-  assert.equal(fallback.data.displayTitle, "p04-created");
-  assert.equal(fallback.data.title, "p04-created");
+  assert.equal(fallback.data.displayTitle, "P04 最终文档标题");
+  assert.equal(fallback.data.title, "P04 最终文档标题");
   assert.equal(fallback.data.md, withoutH1);
   assert.equal((await api("POST", "/api/unpublish/p04-created")).status, 200);
   assert.equal((await fetch(`${origin}/p04-created.html`)).status, 404);
   assert.deepEqual(cdp.errors, []);
   const persisted = await readFile(path.join(rootDir, "vault", "p04-created.tydora"), "utf8");
-  assert.ok(persisted.includes(withoutH1));
-  console.log("PASS P04 browser: H1/metadata/slug previews, template switching, mobile layout, create, autosave, search, Revision, publish/unpublish");
+  assert.ok(persisted.includes("没有一级标题-marker"));
+  console.log("PASS P04 browser: YAML title previews, frontmatter template merge, mobile layout, create, autosave, search, Revision, publish/unpublish");
   console.log(`PASS P04 browser: ${cdp.savePayloads.length} autosave PUT payloads contained no displayTitle`);
 } finally {
   if (page?.cdp) await page.cdp.send("Browser.close").catch(() => {});

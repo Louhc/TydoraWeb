@@ -1,12 +1,20 @@
 import {
+  createPaperMeta,
   normalizePaperMeta,
   parsePaperMeta,
+  setPaperMeta,
   updatePaperMeta,
   type PaperMeta,
   type PaperReadingProgress,
 } from "./paper-format";
+import { extractLegacyBodyTags } from "./tydora-format";
 
 export type FrontmatterScalar = string | number | boolean | null;
+
+export interface DocumentMetadata {
+  title: string;
+  tags: string[];
+}
 
 export interface FrontmatterBlockInfo {
   raw: string;
@@ -21,6 +29,8 @@ interface FrontmatterFieldBase {
   line: number;
   endLine: number;
   raw: string;
+  /** 通用编辑器按文本展示标量，文档元数据需要区分未加引号的非字符串。 */
+  hasNonString?: boolean;
 }
 
 export interface FrontmatterScalarField extends FrontmatterFieldBase {
@@ -97,44 +107,33 @@ type ScalarParseResult =
   | { ok: true; value: string }
   | { ok: false; reason: string };
 
-function splitSourceLines(raw: string): SourceLine[] {
+/** 元数据解析被编辑器和索引频繁调用，找到结束围栏后不再拆分正文。 */
+function readFrontmatterBlock(raw: string): FrontmatterBlock | null {
   const lines: SourceLine[] = [];
   let start = 0;
   while (start < raw.length) {
     const newline = raw.indexOf("\n", start);
-    if (newline < 0) {
-      lines.push({ text: raw.slice(start), start, end: raw.length, fullEnd: raw.length });
-      break;
+    const fullEnd = newline < 0 ? raw.length : newline + 1;
+    const end = newline < 0 ? raw.length : raw[newline - 1] === "\r" ? newline - 1 : newline;
+    const text = raw.slice(start, end);
+    lines.push({ text, start, end, fullEnd });
+    const trimmed = text.trim();
+    if (lines.length === 1) {
+      if (trimmed !== "---") return null;
+    } else if (trimmed === "---" || trimmed === "...") {
+      return {
+        raw,
+        openLine: lines[0].text,
+        closeLine: text,
+        eol: raw.slice(lines[0].end, lines[0].fullEnd),
+        innerLines: lines.slice(1, -1).map((line) => line.text),
+        lines,
+        closeIndex: lines.length - 1,
+      };
     }
-    const end = newline > start && raw[newline - 1] === "\r" ? newline - 1 : newline;
-    lines.push({ text: raw.slice(start, end), start, end, fullEnd: newline + 1 });
-    start = newline + 1;
+    start = fullEnd;
   }
-  return lines;
-}
-
-function readFrontmatterBlock(raw: string): FrontmatterBlock | null {
-  const lines = splitSourceLines(raw);
-  if (lines[0]?.text.trim() !== "---") return null;
-  let closeIndex = -1;
-  for (let index = 1; index < lines.length; index++) {
-    const trimmed = lines[index].text.trim();
-    if (trimmed === "---" || trimmed === "...") {
-      closeIndex = index;
-      break;
-    }
-  }
-  if (closeIndex < 0) return null;
-  const firstEol = raw.slice(lines[0].end, lines[0].fullEnd);
-  return {
-    raw,
-    openLine: lines[0].text,
-    closeLine: lines[closeIndex].text,
-    eol: firstEol || "\n",
-    innerLines: lines.slice(1, closeIndex).map((line) => line.text),
-    lines,
-    closeIndex,
-  };
+  return null;
 }
 
 function invalid(raw: string, reason: string, line?: number): InvalidFrontmatter {
@@ -155,12 +154,17 @@ function stripInlineComment(value: string): { content: string; comment: string }
       else if (char === "'") quote = null;
       continue;
     }
-    if (char === '"' || char === "'") quote = char;
+    if ((char === '"' || char === "'") && startsQuotedValue(value, index)) quote = char;
     else if (char === "#" && (index === 0 || /\s/.test(value[index - 1]))) {
       return { content: value.slice(0, index), comment: value.slice(index) };
     }
   }
   return { content: value, comment: "" };
+}
+
+// 单词中间的撇号（如 Alice's）不应吞掉后面的逗号或注释。
+function startsQuotedValue(text: string, index: number): boolean {
+  return index === 0 || /[\s,\[]/.test(text[index - 1]);
 }
 
 function parseScalar(rawValue: string): ScalarParseResult {
@@ -215,7 +219,13 @@ function parseScalar(rawValue: string): ScalarParseResult {
   return { ok: true, value };
 }
 
-function parseInlineList(rawValue: string): { ok: true; items: string[] } | { ok: false; reason: string } {
+const NON_STRING_SCALAR = /^(?:null|~|true|false|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)$/i;
+
+function isNonString(raw: string): boolean {
+  return NON_STRING_SCALAR.test(raw) || /^(?:[{\[&*!]|[^'"][^:]*:(?:\s|$))/.test(raw);
+}
+
+function parseInlineList(rawValue: string): { ok: true; items: string[]; hasNonString?: boolean } | { ok: false; reason: string } {
   const value = rawValue.trim();
   if (!value.startsWith("[")) return { ok: false, reason: "行内列表格式损坏" };
   let quote: "'" | '"' | null = null;
@@ -232,7 +242,7 @@ function parseInlineList(rawValue: string): { ok: true; items: string[] } | { ok
       else if (char === "'") quote = null;
       continue;
     }
-    if (char === '"' || char === "'") quote = char;
+    if ((char === '"' || char === "'") && startsQuotedValue(value, index)) quote = char;
     else if (char === "[") return { ok: false, reason: "不支持嵌套行内列表" };
     else if (char === "]") {
       closeIndex = index;
@@ -262,7 +272,7 @@ function parseInlineList(rawValue: string): { ok: true; items: string[] } | { ok
       else if (char === "'") quote = null;
       continue;
     }
-    if (char === '"' || char === "'") quote = char;
+    if ((char === '"' || char === "'") && startsQuotedValue(inner, index)) quote = char;
     else if (char === ",") {
       parts.push(inner.slice(start, index));
       start = index + 1;
@@ -276,17 +286,17 @@ function parseInlineList(rawValue: string): { ok: true; items: string[] } | { ok
     if (!parsed.ok) return parsed;
     items.push(parsed.value);
   }
-  return { ok: true, items };
+  return { ok: true, items, hasNonString: parts.some((part) => isNonString(part.trim())) };
 }
 
 function consumeNestedLines(block: FrontmatterBlock, keyIndex: number): number {
   let end = keyIndex + 1;
   while (end < block.closeIndex) {
     const line = block.lines[end].text;
-    if (!line.trim() || /^\s/.test(line)) end++;
+    if (!line.trim() || /^[\s#]/.test(line) || /^-(?:\s|$)/.test(line)) end++;
     else break;
   }
-  while (end > keyIndex + 1 && !block.lines[end - 1].text.trim()) end--;
+  while (end > keyIndex + 1 && /^\s*(?:#|$)/.test(block.lines[end - 1].text)) end--;
   return end;
 }
 
@@ -359,18 +369,23 @@ function parseFields(
     if (hasNested) {
       const items: string[] = [];
       let validList = true;
+      let hasNonString = false;
+      let indent: string | undefined;
       for (let nestedIndex = index + 1; nestedIndex < end; nestedIndex++) {
         const nested = block.lines[nestedIndex].text;
-        if (!nested.trim()) continue;
+        if (/^\s*(?:#|$)/.test(nested)) continue;
         if (/^[ \t]*\t/.test(nested)) {
           return { ok: false, result: invalid(block.raw, "YAML 缩进不能使用制表符", nestedIndex + 1) };
         }
-        const item = nested.match(/^ +-[ \t]*(.*)$/);
-        if (!item || !item[1].trim() || /^(?:[^\s:'"][^:]*):(?:\s|$)/.test(item[1].trim())) {
+        const item = nested.match(/^( *)-(?:[ \t]+(.*))?$/);
+        const content = stripInlineComment(item?.[2] ?? "").content.trim();
+        if (!item || (indent !== undefined && indent !== item[1]) || /^(?:[^\s:'"][^:]*):(?:\s|$)/.test(content)) {
           validList = false;
           break;
         }
-        const parsed = parseScalar(stripInlineComment(item[1]).content);
+        indent = item[1];
+        hasNonString ||= isNonString(content);
+        const parsed = parseScalar(content);
         if (!parsed.ok) return { ok: false, result: invalid(block.raw, parsed.reason, nestedIndex + 1) };
         items.push(parsed.value);
       }
@@ -380,6 +395,7 @@ function parseFields(
           kind: "list",
           readonly: false,
           items,
+          ...(hasNonString ? { hasNonString } : {}),
           style: "block",
           raw: fieldRaw(block, index, end),
           line: index + 1,
@@ -401,6 +417,7 @@ function parseFields(
         kind: "list",
         readonly: false,
         items: parsed.items,
+        ...(parsed.hasNonString ? { hasNonString: true } : {}),
         style: "inline",
         raw: text,
         line: index + 1,
@@ -414,6 +431,7 @@ function parseFields(
         kind: "scalar",
         readonly: false,
         value: parsed.value,
+        ...(isNonString(trimmedValue) ? { hasNonString: true } : {}),
         raw: text,
         line: index + 1,
         endLine: index + 1,
@@ -454,7 +472,7 @@ function serializeScalar(value: FrontmatterScalar): string {
   if (
     value.length === 0 ||
     value !== value.trim() ||
-    /^(?:null|~|true|false|yes|no|on|off|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)$/i.test(value) ||
+    NON_STRING_SCALAR.test(value) || /^(?:yes|no|on|off)$/i.test(value) ||
     /^[-?:!&*#{}\[\],|>@`"'%]/.test(value) ||
     /[:#{}\[\],&*!|>'"%@`]/.test(value) ||
     /[\r\n\t]/.test(value)
@@ -486,7 +504,9 @@ function inlineReplacement(
   const originalValue = block.raw.slice(valueStart, line.end);
   const { content } = stripInlineComment(originalValue);
   const contentEnd = valueStart + content.trimEnd().length;
-  return block.raw.slice(0, valueStart) + serialized + block.raw.slice(contentEnd);
+  const space = valueStart === line.start + afterColon ? " " : "";
+  const beforeComment = originalValue.startsWith("#") ? " " : "";
+  return block.raw.slice(0, valueStart) + space + serialized + beforeComment + block.raw.slice(contentEnd);
 }
 
 export function patchFrontmatterPaper(raw: string, patch: FrontmatterPaperPatch): string {
@@ -514,13 +534,28 @@ export function patchFrontmatterList(raw: string, key: string, nextItems: readon
   const { block, field } = found;
   const items = nextItems.map((item) => serializeScalar(String(item)));
   if (field.kind === "list" && field.style === "block") {
-    const firstItem = block.lines[field.line];
-    const lastItem = block.lines[field.endLine - 1];
-    const indent = firstItem.text.match(/^ */)?.[0] ?? "  ";
-    const replacement = items.length > 0
-      ? items.map((item) => `${indent}- ${item}${block.eol}`).join("")
-      : "";
-    return raw.slice(0, firstItem.start) + replacement + raw.slice(lastItem.fullEnd);
+    // 逐行替换，缩短列表时将被移除项的行尾注释保留为独立注释。
+    const lines = block.lines.slice(field.line, field.endLine);
+    let index = 0;
+    let indent = "  ";
+    const replacement = lines.map((line) => {
+      const match = line.text.match(/^( *)-([ \t]*)(.*)$/);
+      if (!match) return raw.slice(line.start, line.fullEnd);
+      indent = match[1];
+      const { content, comment } = stripInlineComment(match[3]);
+      const eol = raw.slice(line.end, line.fullEnd);
+      if (index >= items.length) return comment ? indent + comment + eol : "";
+      const suffix = content.slice(content.trimEnd().length) || (comment ? " " : "");
+      return indent + "-" + (match[2] || " ") + items[index++] + suffix + comment + eol;
+    });
+    for (; index < items.length; index++) replacement.push(`${indent}- ${items[index]}${block.eol}`);
+    const prefix = raw.slice(0, lines[0].start);
+    const suffix = replacement.join("") + raw.slice(lines[lines.length - 1].fullEnd);
+    // tags: 单独一行表示 null。清空后仍然必须是列表。
+    if (!items.length && key === "tags") {
+      return inlineReplacement({ ...block, raw: prefix }, field, "[]") + suffix;
+    }
+    return prefix + suffix;
   }
   return inlineReplacement(block, field, `[${items.join(", ")}]`);
 }
@@ -566,4 +601,88 @@ export function extractRawFrontmatterBlock(md: string): { raw: string; rest: str
   if (!block) return null;
   const end = block.lines[block.closeIndex].end;
   return { raw: md.slice(0, end), rest: md.slice(end) };
+}
+
+function normalizeTags(items: readonly string[]): string[] {
+  return [...new Set(items.map((item) => item.trim()).filter(Boolean))];
+}
+
+/** 只读取首个文档围栏。缺失、类型不符或重复的字段不参与标题和标签索引。 */
+export function readDocumentMetadata(md?: string | null): DocumentMetadata {
+  const empty = { title: "", tags: [] };
+  if (typeof md !== "string") return empty;
+  const parsed = parseFrontmatter(md);
+  if (parsed.kind === "invalid") return empty;
+  const titles = parsed.fields.filter((field) => field.key === "title");
+  const tags = parsed.fields.filter((field) => field.key === "tags");
+  return {
+    title: titles.length === 1 && titles[0].kind === "scalar" && !titles[0].hasNonString
+      ? titles[0].value.trim() : "",
+    tags: tags.length === 1 && tags[0].kind === "list" && !tags[0].hasNonString
+      ? normalizeTags(tags[0].items) : [],
+  };
+}
+
+export function extractFrontmatterTags(md: string): string[] {
+  return readDocumentMetadata(md).tags;
+}
+
+/**
+ * 旧正文 `#tag` 与已有 YAML `tags` 合并去重，只在显式迁移时调用，不参与索引。
+ * 正文中的原始 `#tag` 文本不会被删除或改写。
+ */
+export function mergeLegacyTags(md: string): string[] {
+  return normalizeTags([...readDocumentMetadata(md).tags, ...extractLegacyBodyTags(md)]);
+}
+
+/**
+ * 新建文档的初始正文：Normal 与 Paper 都带顶层 `title` 与 `tags`。
+ * - 模板自带围栏时合并公共字段，不产生嵌套或重复 YAML 块；模板已填的 `tags` 原样保留。
+ * - Paper 保留完整 `paper` JSON schema，`paper.title` 留空，与笔记标题互不覆盖。
+ * - 模板围栏损坏时整份保持原样，绝不另起一个 YAML 块包裹原文。
+ */
+export function createInitialDocumentBody(input: {
+  docType: "normal" | "paper";
+  title: string;
+  templateMd?: string;
+}): string {
+  const body = input.templateMd || "";
+  if (/^[^\S\n]*---[ \t]*\r?(?:\n|$)/.test(body) && !extractRawFrontmatterBlock(body)) return body;
+  const withMetadata = patchDocumentMetadata(body, { title: input.title.trim() });
+  return input.docType === "paper"
+    ? setPaperMeta(withMetadata, createPaperMeta(""))
+    : withMetadata;
+}
+
+/** 显式更新指定字段。无围栏时新建公共字段，损坏或无法安全修改时整次保持原文。 */
+export function patchDocumentMetadata(md: string, patch: { title?: string; tags?: readonly string[] }): string {
+  if (patch.title === undefined && patch.tags === undefined) return md;
+  const extracted = extractRawFrontmatterBlock(md);
+  if (!extracted && /^[^\S\n]*---[ \t]*\r?(?:\n|$)/.test(md)) return md;
+  const eol = md.match(/\r?\n/)?.[0] ?? "\n";
+  let raw = extracted?.raw ?? `---${eol}---`;
+  const parsed = parseFrontmatter(raw);
+  if (parsed.kind === "invalid") return md;
+  const titles = parsed.fields.filter((field) => field.key === "title");
+  const tags = parsed.fields.filter((field) => field.key === "tags");
+  if (patch.title !== undefined || !extracted) {
+    const field = titles[0];
+    if (titles.length > 1 || (field && field.kind !== "scalar")) return md;
+    const title = patch.title?.trim() ?? "";
+    if (!field) raw = addFrontmatterField(raw, "title", title);
+    else if (field.hasNonString || field.value.trim() !== title) {
+      raw = patchFrontmatterScalar(raw, "title", title);
+    }
+  }
+  if (patch.tags !== undefined || !extracted) {
+    const field = tags[0];
+    if (tags.length > 1 || field?.readonly || (field?.kind === "scalar" && field.value)) return md;
+    const items = normalizeTags(patch.tags ?? []);
+    if (!field) raw = addFrontmatterField(raw, "tags", items);
+    else if (field.kind !== "list" || field.hasNonString || field.items.length !== items.length ||
+      items.some((item, index) => item !== field.items[index])) {
+      raw = patchFrontmatterList(raw, "tags", items);
+    }
+  }
+  return raw + (extracted?.rest ?? (md ? eol + md : ""));
 }

@@ -106,7 +106,7 @@ test("block list patches retain block style, indentation, delimiter and unrelate
   assert.equal(updated, "---\n# before\ntags: # key comment\n    - three\n    - \"4\"\n    - \"true\"\n# between\ncategory: test\n...\n");
   assert.deepEqual(parseFrontmatter(updated).fields.find((field) => field.key === "tags").items, ["three", "4", "true"]);
   const emptied = patchFrontmatterList(raw, "tags", []);
-  assert.equal(emptied, "---\n# before\ntags: # key comment\n# between\ncategory: test\n...\n");
+  assert.equal(emptied, "---\n# before\ntags: [] # key comment\n# between\ncategory: test\n...\n");
 });
 
 test("add and remove field target exact line ranges without disturbing unknown data", () => {

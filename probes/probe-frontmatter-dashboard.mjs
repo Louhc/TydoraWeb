@@ -182,10 +182,13 @@ try {
       rotation: 90,
     },
   };
-  const paperBody = shared.setPaperMeta("正文锚点", meta).replace("---\n", "---\n# 保留论文注释\ntags: [research, demo]\ncustom: keep-me\n");
+  const paperBody = shared.setPaperMeta("正文锚点", meta).replace("---\n", "---\n# 保留论文注释\ntitle: Paper Notes\ntags: [research, demo]\ncustom: keep-me\n");
   writeNote("frontmatter-paper", paperBody);
   writeNote("frontmatter-normal", "---\n# 保留普通注释\ntitle: Original title\ntags: [one, two]\nnested:\n  keep: true\n...\n\nNormal body");
-  writeNote("frontmatter-plain", "Plain body");
+  writeNote("frontmatter-slides", shared.createInitialSlideDeck("Deck title"));
+  writeNote("frontmatter-missing", "---\ncustom: keep\n---\nBody");
+  writeNote("frontmatter-plain", "# Legacy H1\n\n#old\n\nPlain body");
+  writeNote("frontmatter-only", shared.createInitialDocumentBody({ docType: "normal", title: "Only" }));
   writeNote("frontmatter-bad-paper", shared.setPaperMeta("Broken paper body", shared.createPaperMeta("Bad Paper")));
   writeNote("frontmatter-bad-yaml", "---\ntitle: Before broken\n---\n\nBroken YAML body");
 
@@ -234,7 +237,9 @@ try {
       progressValue: dashboard.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow'),
     };
   })()`);
+  assert(initial.text.includes("Paper Notes"));
   assert(initial.text.includes("Original Paper"));
+  assert(initial.text.includes("原论文标题"));
   assert(initial.progress.includes("第 1 / 2 页"));
   assert.equal(initial.progressValue, "50");
   assert.equal(initial.outerMeta, false);
@@ -245,16 +250,21 @@ try {
   const machineBaseline = await cdp.eval(`JSON.parse(document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw.match(/^paper: (.*)$/m)[1])`);
 
   const bodyBeforeDashboardInput = await cdp.eval(`document.querySelector('.ProseMirror').editor.state.doc.child(1).textContent`);
-  await cdp.eval(`Array.from(document.querySelectorAll('.fm-inline-value')).find((node) => node.getAttribute('aria-label') === '论文标题，点击编辑').click()`);
-  await cdp.setInput('input[aria-label="论文标题"]', "Dashboard Paper");
-  assert.notEqual(await cdp.eval(`getComputedStyle(document.querySelector('input[aria-label="论文标题"]')).caretColor`), "transparent");
-  await cdp.eval(`document.querySelector('input[aria-label="论文标题"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }))`);
+  await cdp.editInline("文档标题", "Dashboard Notes");
+  await cdp.waitFor(`document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw.includes('title: Dashboard Notes')`, "笔记标题写回");
+  assert.equal(await cdp.eval(`document.querySelector('[data-display-title]').textContent`), "Dashboard Notes");
+  assert.equal(new URL(await cdp.eval(`location.href`)).searchParams.get('file'), "frontmatter-paper");
+  assert(await cdp.eval(`document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw.includes('"title":"Original Paper"')`));
+  await cdp.eval(`Array.from(document.querySelectorAll('.fm-inline-value')).find((node) => node.getAttribute('aria-label') === '原论文标题，点击编辑').click()`);
+  await cdp.setInput('input[aria-label="原论文标题"]', "Dashboard Paper");
+  assert.notEqual(await cdp.eval(`getComputedStyle(document.querySelector('input[aria-label="原论文标题"]')).caretColor`), "transparent");
+  await cdp.eval(`document.querySelector('input[aria-label="原论文标题"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }))`);
   assert.equal(await cdp.eval(`!!document.querySelector('.link-dialog')`), false);
   await cdp.key("Backspace", "Backspace", 8);
   await cdp.key("ArrowLeft", "ArrowLeft", 37);
   assert.equal(await cdp.eval(`document.querySelector('.ProseMirror').editor.state.doc.child(1).textContent`), bodyBeforeDashboardInput);
-  await cdp.setInput('input[aria-label="论文标题"]', "Dashboard Paper");
-  await cdp.eval(`document.querySelector('input[aria-label="论文标题"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+  await cdp.setInput('input[aria-label="原论文标题"]', "Dashboard Paper");
+  await cdp.eval(`document.querySelector('input[aria-label="原论文标题"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
   await cdp.waitFor(`document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw.includes('"title":"Dashboard Paper"')`, "标题写回");
   await cdp.setInput('input[aria-label="+ 作者"]', "Bob,Alice");
   await cdp.eval(`document.querySelector('input[aria-label="+ 作者"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
@@ -274,14 +284,14 @@ try {
   assert.equal(await cdp.eval(`document.querySelector('input[aria-label="会议或期刊"]').value`), "Uncommitted Venue");
   await cdp.eval(`document.querySelector('input[aria-label="会议或期刊"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
   await cdp.eval(`document.querySelector('button[aria-label="收起文档属性"]').click()`);
-  assert((await cdp.eval(`document.querySelector('.fm-dashboard-heading').innerText`)).includes("Dashboard Paper"));
+  assert((await cdp.eval(`document.querySelector('.fm-dashboard-heading').innerText`)).includes("Dashboard Notes"));
   await cdp.eval(`document.querySelector('button[aria-label="展开文档属性"]').click()`);
   console.log("[PASS] 标题、作者、年份、Venue、DOI、arXiv 行内编辑及折叠状态保留");
 
   await cdp.switchMode("source");
   await cdp.waitFor(`document.querySelector('.paper-meta-heading')?.innerText.includes('${pdfHash.slice(0, 8)}')`, "源码模式精简论文状态栏");
   const sourceText = await cdp.eval(`document.querySelector('.cm-content').innerText`);
-  for (const expected of ["Dashboard Paper", "Original Author", "Bob", "Alice", "2026", "CRYPTO 2026", "10.1000/dashboard", "2601.00002", pdfHash, pdfUrl, `"scale":${machineBaseline.readingProgress.scale}`, `"rotation":${machineBaseline.readingProgress.rotation}`, "# 保留论文注释", "custom: keep-me", "tags: [research, demo]"]) {
+  for (const expected of ["title: Dashboard Notes", "Dashboard Paper", "Original Author", "Bob", "Alice", "2026", "CRYPTO 2026", "10.1000/dashboard", "2601.00002", pdfHash, pdfUrl, `"scale":${machineBaseline.readingProgress.scale}`, `"rotation":${machineBaseline.readingProgress.rotation}`, "# 保留论文注释", "custom: keep-me", "tags: [research, demo]"]) {
     assert(sourceText.includes(expected), `源码缺少：${expected}`);
   }
   await cdp.switchMode("wysiwym");
@@ -292,13 +302,14 @@ try {
     await sleep(150);
   }
   const savedMeta = shared.parsePaperMeta(savedPaper.body);
+  assert.deepEqual(shared.readDocumentMetadata(savedPaper.body), { title: "Dashboard Notes", tags: ["research", "demo"] });
   assert.equal(savedMeta.title, "Dashboard Paper");
   assert.deepEqual(savedMeta.authors, ["Original Author", "Bob", "Alice"]);
   assert.equal(savedMeta.pdfHash, pdfHash);
   assert.equal(savedMeta.readingProgress.scale, machineBaseline.readingProgress.scale);
   assert(savedPaper.body.includes("# 保留论文注释") && savedPaper.body.includes("custom: keep-me"));
   await cdp.send("Page.reload");
-  await cdp.waitFor(`document.querySelector('.fm-dashboard-wrapper[data-dashboard-kind="paper"]')?.innerText.includes('Dashboard Paper') && document.querySelector('button[title="下一页"]') && !document.querySelector('button[title="下一页"]').disabled`, "刷新后论文仪表盘持久化");
+  await cdp.waitFor(`document.querySelector('.fm-dashboard-wrapper[data-dashboard-kind="paper"]')?.innerText.includes('Dashboard Paper') && document.querySelector('.ProseMirror')?.editor && document.querySelector('button[title="下一页"]') && !document.querySelector('button[title="下一页"]').disabled`, "刷新后论文仪表盘持久化");
   console.log("[PASS] 双模式源码一致、机器字段与注释无损、自动保存及刷新持久化");
 
   await cdp.eval(`(() => {
@@ -355,6 +366,8 @@ try {
 
   await cdp.eval(`document.querySelector('.ProseMirror').editor.setEditable(false)`);
   await cdp.waitFor(`document.querySelector('.fm-paper-title-row .fm-inline-value')?.disabled`, "只读仪表盘");
+  assert(await cdp.eval(`document.querySelector('[data-public-field="title"] .fm-inline-value')?.disabled`));
+  assert.equal(await cdp.eval(`document.querySelectorAll('[data-public-field="tags"] input, [data-public-field="tags"] button').length`), 0);
   assert.equal(await cdp.eval(`!!document.querySelector('.fm-dashboard-wrapper input')`), false);
   assert.equal(await cdp.eval(`!!document.querySelector('a[aria-label="打开 DOI"]')`), true);
   await cdp.eval(`document.querySelector('button[aria-label="收起文档属性"]').click()`);
@@ -376,8 +389,10 @@ try {
   await cdp.waitFor(`!!document.querySelector('.fm-dashboard-wrapper[data-dashboard-kind="normal"]')`, "普通文章属性栏");
   assert((await cdp.eval(`document.querySelector('.fm-dashboard-heading').innerText`)).includes("one · two"));
   await cdp.eval(`document.querySelector('button[aria-label="展开文档属性"]').click()`);
-  await cdp.editInline("title", "Updated title");
+  await cdp.editInline("文档标题", "Updated title");
   await cdp.waitFor(`document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw.includes('title: Updated title')`, "普通标量写回");
+  assert.equal(await cdp.eval(`document.querySelectorAll('[aria-label="删除属性 title"], [aria-label="删除属性 tags"]').length`), 0);
+  assert.equal(await cdp.eval(`document.querySelectorAll('[data-public-field="title"]').length`), 1);
   await cdp.setInput('input[aria-label="+ 标签"]', "three,four");
   await cdp.eval(`document.querySelector('input[aria-label="+ 标签"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
   await cdp.waitFor(`document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw.includes('tags: [one, two, three, four]')`, "标签添加");
@@ -401,9 +416,49 @@ try {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   console.log("[PASS] 普通标量、标签、新增/删除属性、只读复杂字段与原文保留");
 
+  await cdp.send("Page.navigate", { url: `${base}/edit/?file=frontmatter-missing` });
+  await cdp.waitFor(`!!document.querySelector('.fm-dashboard-wrapper[data-dashboard-kind="normal"]')`, "缺少公共字段的属性栏");
+  await cdp.eval(`document.querySelector('button[aria-label="展开文档属性"]').click()`);
+  await cdp.editInline("文档标题", "Added title");
+  await cdp.setInput('input[aria-label="+ 标签"]', "added");
+  await cdp.eval(`document.querySelector('input[aria-label="+ 标签"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+  await cdp.waitFor(`(() => { const raw = document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw; return raw.includes('title: Added title') && raw.includes('tags: [added]') && raw.includes('custom: keep'); })()`, "补齐公共字段");
+  console.log("[PASS] 已有 YAML 缺少 title / tags 时由公共 UI 补齐");
+
+  await cdp.send("Page.navigate", { url: `${base}/edit/?file=frontmatter-slides` });
+  await cdp.waitFor(`!!document.querySelector('.fm-dashboard-wrapper[data-dashboard-kind="slides"]')`, "Slides 属性栏");
+  await cdp.editInline("文档标题", "Updated deck");
+  await cdp.setInput('input[aria-label="+ 标签"]', "presentation,demo");
+  await cdp.eval(`document.querySelector('input[aria-label="+ 标签"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+  await cdp.eval(`(() => { const select = document.querySelector('select[aria-label="Slides 主题"]'); select.value = 'dark'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await cdp.waitFor(`(() => { const raw = document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw; return raw.includes('title: Updated deck') && raw.includes('tags: [presentation, demo]') && raw.includes('theme: dark') && raw.includes('aspectRatio: "16:9"'); })()`, "Slides 公共与专属字段写回");
+  assert(await cdp.eval(`document.querySelector('.ProseMirror').editor.state.doc.textContent.includes('Deck title')`));
+  assert.equal(await cdp.eval(`document.querySelectorAll('[data-public-field="title"]').length`), 1);
+  console.log("[PASS] Slides 文档标题、标签、主题与页面比例共存，首张 H1 独立");
+
+  await cdp.send("Page.navigate", { url: `${base}/edit/?file=frontmatter-only` });
+  await cdp.waitFor(`!!document.querySelector('.fm-dashboard-wrapper[data-dashboard-kind="normal"]')`, "仅 Frontmatter 文档");
+  assert.equal(await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`), "---\ntitle: Only\ntags: []\n---");
+  console.log("[PASS] 仅 Frontmatter、无正文文档的 Markdown 往返");
+
   await cdp.send("Page.navigate", { url: `${base}/edit/?file=frontmatter-plain` });
   await cdp.waitFor(`document.querySelector('.ProseMirror')?.editor?.state.doc.textContent.includes('Plain body')`, "无 YAML 文章");
   assert.equal(await cdp.eval(`!!document.querySelector('.fm-dashboard-wrapper')`), false);
+  await cdp.eval(`document.querySelector('#right-tab-meta').click()`);
+  await cdp.waitFor(`!!document.querySelector('button[data-add-frontmatter="1"]')`, "旧文档 YAML 入口");
+  await cdp.eval(`document.querySelector('button[data-add-frontmatter="1"]').click()`);
+  await cdp.waitFor(`!!document.querySelector('.fm-dashboard-wrapper[data-dashboard-kind="normal"]')`, "迁移后统一 Dashboard");
+  const expectedMigrated = "---\ntitle: Legacy H1\ntags: [old]\n---\n# Legacy H1\n\n#old\n\nPlain body";
+  let savedLegacy;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    savedLegacy = shared.parseTydoraDocument(fs.readFileSync(path.join(rootDir, "vault", "frontmatter-plain.tydora"), "utf8"));
+    if (savedLegacy.body === expectedMigrated) break;
+    await sleep(150);
+  }
+  assert.equal(savedLegacy.body, expectedMigrated);
+  assert.equal(savedLegacy.body.slice(savedLegacy.body.indexOf("# Legacy H1")), "# Legacy H1\n\n#old\n\nPlain body");
+  assert.equal(await cdp.eval(`!!document.querySelector('button[data-add-frontmatter="1"]')`), false);
+  console.log("[PASS] 旧文档显式添加 YAML，展示标题与旧标签合并且正文原样保留");
 
   const badPaperRaw = '---\npaper: {"schema":1,\n---\n\nBroken paper body';
   await cdp.send("Page.navigate", { url: `${base}/edit/?file=frontmatter-bad-paper` });

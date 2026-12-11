@@ -9,12 +9,13 @@ import { startBlogServer } from "../server/index.mjs";
 import { createPaperMeta, setPaperMeta } from "../server/dist/shared.mjs";
 
 const BROWSER_CANDIDATES = [
+  process.env.BROWSER_PATH,
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
   "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
 ];
-const browserExe = BROWSER_CANDIDATES.find((candidate) => existsSync(candidate));
+const browserExe = BROWSER_CANDIDATES.find((candidate) => candidate && existsSync(candidate));
 assert.ok(browserExe, "Chrome/Edge executable not found");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -118,7 +119,7 @@ async function openPage(cdpBase, url) {
   const cdp = new CDP(target.webSocketDebuggerUrl);
   await cdp.send("Runtime.enable");
   await cdp.send("Page.enable");
-  await waitFor(() => cdp.eval(`document.readyState === "complete"`), "页面加载");
+  await waitFor(() => cdp.eval(`location.href === ${JSON.stringify(url)} && document.readyState === "complete"`), "页面加载");
   return { cdp, targetId: target.id };
 }
 
@@ -147,7 +148,7 @@ async function search(cdp, query, expectedTitle, expectedUrl) {
   assert.deepEqual(result.hrefs, [expectedUrl]);
 }
 
-const tmpRoot = await mkdtemp(path.join(os.tmpdir(), "tydora-p03-browser-"));
+const tmpRoot = await mkdtemp(path.join(process.env.TYDORA_PROBE_TMP || os.tmpdir(), "tydora-p03-browser-"));
 const profileDir = path.join(tmpRoot, "browser-profile");
 const cdpPort = await freePort();
 const cdpBase = `http://127.0.0.1:${cdpPort}`;
@@ -168,8 +169,10 @@ try {
       "--window-size=1440,900",
       "about:blank",
     ],
-    { stdio: "ignore" },
+    { windowsHide: true },
   );
+  browser.stdout.resume();
+  browser.stderr.resume();
   await waitForHttp(`${cdpBase}/json/list`);
 
   for (const basePath of ["", "/demo"]) {
@@ -213,12 +216,15 @@ try {
       "章节正文-marker",
     ].join("\n");
     const paperSlug = "p03-browser-paper";
+    const yamlSlug = "yaml-title";
+    const yamlBody = "---\ntitle: 同名测试\ntags: [yaml-only, 'two, three']\n---\n# 同名测试\n\n#body-only";
     const paperBody = setPaperMeta(
       "论文引言-marker\n\n# 浏览器论文笔记\n\n论文正文-marker",
       createPaperMeta("浏览器原论文标题"),
     );
     for (const [slug, title, md] of [
       [ordinarySlug, "P03 旧元数据标题", ordinaryBody],
+      [yamlSlug, "YAML 旧信封", yamlBody],
       [paperSlug, "论文备用标题", paperBody],
     ]) {
       assert.equal((await api("POST", "/api/notes", { slug, title, md })).status, 201);
@@ -226,11 +232,14 @@ try {
       const saved = await api("GET", `/api/notes/${slug}`);
       assert.equal(saved.data.title, title);
       assert.equal(saved.data.md, md);
+      if (slug === yamlSlug) assert.equal(saved.data.displayTitle, "同名测试");
     }
 
     page = await openPage(cdpBase, `${origin}/`);
     const cdp = page.cdp;
-    await waitFor(() => cdp.eval(`document.querySelector(".post-item-link")?.textContent === "浏览器论文笔记"`), "首页展示标题");
+    const titles = await cdp.eval(`[...document.querySelectorAll(".post-item-link")].map(el => el.textContent).sort()`);
+    assert.deepEqual(titles, ["浏览器展示标题", "浏览器论文笔记", "同名测试"].sort(),
+      await cdp.eval(`location.href + " " + document.body.innerText.slice(0, 300)`));
     const home = await cdp.eval(`({
       text: document.querySelector(".year-groups").innerText,
       articleHref: [...document.querySelectorAll(".post-item-link")].find((el) => el.textContent === "浏览器展示标题")?.getAttribute("href"),
@@ -241,6 +250,7 @@ try {
     assert.ok(!home.text.includes("P03 旧元数据标题"));
     assert.equal(home.articleHref, `${basePath}/${ordinarySlug}.html`);
     assert.ok(home.css.startsWith(`${basePath}/static/`));
+    assert.deepEqual(await cdp.eval(`[...document.querySelectorAll(".tag-pill[data-tag]")].map(el => el.dataset.tag).filter(Boolean).sort()`), ["two, three", "yaml-only"]);
 
     for (const query of ["浏览器展示标题", "P03 旧元数据标题", ordinarySlug]) {
       await search(cdp, query, "浏览器展示标题", `${basePath}/${ordinarySlug}.html`);
@@ -250,6 +260,9 @@ try {
     await navigate(cdp, `${origin}/archive.html`, ".archive-link");
     assert.ok(await cdp.eval(`[...document.querySelectorAll(".archive-link")].some((el) => el.textContent === "浏览器展示标题" && el.getAttribute("href") === ${JSON.stringify(`${basePath}/${ordinarySlug}.html`)})`));
 
+    await navigate(cdp, `${origin}/${yamlSlug}.html`, ".article-title");
+    assert.deepEqual(await cdp.eval(`[...document.querySelectorAll(".article-title, .prose h1")].map(el => el.textContent)`), ["同名测试", "同名测试"]);
+    assert.deepEqual(await cdp.eval(`[...document.querySelectorAll(".post-tag-chip")].map(el => el.textContent)`), ["#yaml-only", "#two, three"]);
     await navigate(cdp, `${origin}/${ordinarySlug}.html`, ".article-title");
     const article = await cdp.eval(`({
       documentTitle: document.title,
@@ -314,7 +327,7 @@ try {
     page = null;
     await new Promise((resolve) => server.close(resolve));
     servers.delete(server);
-    console.log(`PASS P03 ${label}: home/archive/search/SEO/H1/paper/mobile and prefixed URLs`);
+    console.log(`PASS P03 ${label}: YAML tags and H1, home/archive/search/SEO/H1/paper/mobile and prefixed URLs`);
   }
 
   if (browser && browser.exitCode === null) {

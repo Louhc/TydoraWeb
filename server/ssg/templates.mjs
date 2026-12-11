@@ -194,6 +194,22 @@ function getPostDisplayTitle(post) {
   return post.displayTitle || post.title;
 }
 
+function renderDocumentSeo({ post, title, description, basePath, siteOrigin }) {
+  const canonicalUrl = absoluteSiteUrl(siteOrigin, postHref(basePath, post.slug));
+  const tags = Array.isArray(post.tags) ? post.tags : [];
+  return [
+    `<link rel="canonical" href="${escHtml(canonicalUrl)}">`,
+    `<meta property="og:type" content="article">`,
+    `<meta property="og:site_name" content="LOUHC's BLOG">`,
+    `<meta property="og:locale" content="zh_CN">`,
+    `<meta property="og:title" content="${escHtml(title)}">`,
+    `<meta property="og:description" content="${escHtml(description)}">`,
+    `<meta property="og:url" content="${escHtml(canonicalUrl)}">`,
+    `<meta property="article:modified_time" content="${escHtml(post.date)}">`,
+    ...tags.map((tag) => `<meta property="article:tag" content="${escHtml(tag)}">`),
+  ].join("\n  ");
+}
+
 function renderSlidesBadge(post, compact = false) {
   if (post.docType !== "slides") return "";
   const count = Number(post.slideCount || 0);
@@ -434,10 +450,12 @@ export function renderArticlePage({
   searchIndex,
   basePath,
   assetVersion,
+  siteOrigin = "https://louhc.cn",
 }) {
   const homeUrl = siteHref(basePath, "/");
   const editUrl = `${siteHref(basePath, "/edit/")}?file=${encodeURIComponent(post.slug)}`;
   const title = getPostDisplayTitle(post);
+  const description = post.excerpt || title;
   const hasToc = Array.isArray(toc) && toc.length > 0;
 
   const tocItemsHtml = hasToc
@@ -534,13 +552,14 @@ export function renderArticlePage({
 
   return renderShell({
     title: `${title} · LOUHC's BLOG`,
-    description: post.excerpt || title,
+    description,
     activeNav: "home",
     basePath,
     assetVersion,
     includeProse: true,
     includeKatex: hasMath,
     searchIndex,
+    headHtml: renderDocumentSeo({ post, title, description, basePath, siteOrigin }),
     topSlotHtml:
       '<div class="reading-progress" aria-hidden="true"><div id="reading-progress-bar" class="reading-progress-bar"></div></div>',
     bodyHtml: mainHtml,
@@ -572,10 +591,12 @@ export function renderSlidesArticlePage({
   searchIndex,
   basePath,
   assetVersion,
+  siteOrigin = "https://louhc.cn",
 }) {
   const homeUrl = siteHref(basePath, "/");
   const editUrl = `${siteHref(basePath, "/edit/")}?file=${encodeURIComponent(post.slug)}`;
   const title = getPostDisplayTitle(post);
+  const description = post.excerpt || title;
   const slides = Array.isArray(post.slides) ? post.slides : [];
   const slideCount = slides.length;
   const theme = post.slidesMeta?.theme || "auto";
@@ -641,7 +662,7 @@ export function renderSlidesArticlePage({
 
   return renderShell({
     title: `${title} · Slides · LOUHC's BLOG`,
-    description: post.excerpt || title,
+    description,
     activeNav: "home",
     basePath,
     assetVersion,
@@ -649,6 +670,7 @@ export function renderSlidesArticlePage({
     includeKatex: hasMath,
     includeSlides: true,
     searchIndex,
+    headHtml: renderDocumentSeo({ post, title, description, basePath, siteOrigin }),
     bodyHtml: mainHtml,
     runtimeLabel: "static · slides scroll mode",
   });
@@ -792,14 +814,7 @@ export function renderPaperArticlePage({
 
   const headHtml = [
     ...readerStyles,
-    `<link rel="canonical" href="${escHtml(canonicalUrl)}">`,
-    `<meta property="og:type" content="article">`,
-    `<meta property="og:site_name" content="LOUHC's BLOG">`,
-    `<meta property="og:locale" content="zh_CN">`,
-    `<meta property="og:title" content="${escHtml(title)}">`,
-    `<meta property="og:description" content="${escHtml(description)}">`,
-    `<meta property="og:url" content="${escHtml(canonicalUrl)}">`,
-    `<meta property="article:modified_time" content="${escHtml(post.date)}">`,
+    renderDocumentSeo({ post, title, description, basePath, siteOrigin }),
     `<script type="application/ld+json">${safeJsonForScript(structuredData)}</script>`,
   ].join("\n  ");
 

@@ -24,9 +24,11 @@ import {
 import {
   addFrontmatterField,
   parseFrontmatter,
+  patchDocumentMetadata,
   patchFrontmatterList,
   patchFrontmatterPaper,
   patchFrontmatterScalar,
+  readDocumentMetadata,
   removeFrontmatterField,
   type FrontmatterPaperPatch,
   type GenericFrontmatterField,
@@ -244,8 +246,8 @@ function AddProperty({ fields, disabled, onAdd }: AddPropertyProps) {
 
   const submit = () => {
     const normalizedKey = key.trim();
-    if (!normalizedKey || /[:\r\n]/.test(normalizedKey) || fields.some((field) => field.key === normalizedKey)) {
-      setError("属性名称为空、重复或包含无效字符");
+    if (!normalizedKey || /[:\r\n]/.test(normalizedKey) || normalizedKey === "title" || normalizedKey === "tags" || fields.some((field) => field.key === normalizedKey)) {
+      setError(normalizedKey === "title" || normalizedKey === "tags" ? "请使用上方公共字段" : "属性名称为空、重复或包含无效字符");
       return;
     }
     if (onAdd(normalizedKey, value.trim())) {
@@ -354,6 +356,62 @@ function GenericFields({ fields, raw, disabled, compact = false, onRawChange }: 
   );
 }
 
+const PUBLIC_FIELD_KEYS = new Set(["title", "tags"]);
+
+interface CommonMetadataProps {
+  fields: GenericFrontmatterField[];
+  raw: string;
+  disabled: boolean;
+  onRawChange: (raw: string) => void;
+}
+
+function CommonMetadata({ fields, raw, disabled, onRawChange }: CommonMetadataProps) {
+  const titleFields = fields.filter((field) => field.key === "title");
+  const tagFields = fields.filter((field) => field.key === "tags");
+  const titleField = titleFields[0];
+  const tagsField = tagFields[0];
+  const titleSupported = titleFields.length <= 1 && (!titleField || (titleField.kind === "scalar" && !titleField.hasNonString));
+  const tagsSupported = tagFields.length <= 1 && (!tagsField || (tagsField.kind === "list" && !tagsField.hasNonString));
+  const title = titleSupported && titleField?.kind === "scalar" ? titleField.value : "";
+  const tags = tagsSupported && tagsField?.kind === "list" ? tagsField.items : [];
+
+  return (
+    <div className="fm-public-fields" data-public-metadata="1">
+      <div className="fm-property-row" data-public-field="title">
+        <span className="fm-property-key">文档标题</span>
+        <div className="fm-property-value">
+          {titleSupported ? (
+            <InlineEdit
+              value={title}
+              onCommit={(value) => onRawChange(patchDocumentMetadata(raw, { title: value }))}
+              ariaLabel="文档标题"
+              placeholder="未命名文档"
+              disabled={disabled}
+            />
+          ) : (
+            <span className="fm-field-error" role="alert">title 结构不受支持，请在源码模式修复</span>
+          )}
+        </div>
+      </div>
+      <div className="fm-property-row" data-public-field="tags">
+        <span className="fm-property-key">标签</span>
+        <div className="fm-property-value">
+          {tagsSupported ? (
+            <ChipEditor
+              items={tags}
+              onChange={(items) => onRawChange(patchDocumentMetadata(raw, { tags: items }))}
+              addLabel="+ 标签"
+              disabled={disabled}
+            />
+          ) : (
+            <span className="fm-field-error" role="alert">tags 结构不受支持，请在源码模式修复</span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function CollapseButton({ collapsed, onClick }: { collapsed: boolean; onClick: () => void }) {
   return (
     <button
@@ -420,7 +478,7 @@ export default function YamlDashboardView({ node, editor, extension, updateAttri
     const themeValid = (SLIDE_THEMES as readonly string[]).includes(themeValue);
     const aspectRatioValid = (SLIDE_ASPECT_RATIOS as readonly string[]).includes(aspectRatioValue);
     const invalidField = !themeValid ? themeField : !aspectRatioValid ? aspectRatioField : undefined;
-    const unknownFields = parsed.fields.filter((field) => !["type", "theme", "aspectRatio"].includes(field.key));
+    const unknownFields = parsed.fields.filter((field) => !["type", "theme", "aspectRatio"].includes(field.key) && !PUBLIC_FIELD_KEYS.has(field.key));
     const themeLabels = { auto: "自动", light: "浅色", dark: "深色" } as const;
     return (
       <NodeViewWrapper as="div" className="fm-dashboard-wrapper is-slides" data-type="frontmatter" data-frontmatter="1" data-dashboard-kind="slides" contentEditable={false}>
@@ -431,6 +489,7 @@ export default function YamlDashboardView({ node, editor, extension, updateAttri
           <CollapseButton collapsed={collapsed} onClick={() => setCollapsed((value) => !value)} />
         </div>
         <div className="fm-dashboard-body" hidden={collapsed}>
+          <CommonMetadata fields={parsed.fields} raw={raw} disabled={!editable} onRawChange={onRawChange} />
           <div className="fm-slides-meta-grid">
             <div className="fm-slides-meta-item">
               <span>文档类型</span>
@@ -488,6 +547,8 @@ export default function YamlDashboardView({ node, editor, extension, updateAttri
 
   if (parsed.kind === "paper") {
     const { paper } = parsed;
+    const metadata = readDocumentMetadata(raw);
+    const customFields = parsed.fields.filter((field) => field.key !== "paper" && !PUBLIC_FIELD_KEYS.has(field.key));
     const pageCount = paper.pageCount;
     const hasPages = pageCount !== null && pageCount > 0;
     const currentPage = paper.readingProgress.pageIndex + 1;
@@ -497,17 +558,18 @@ export default function YamlDashboardView({ node, editor, extension, updateAttri
       <NodeViewWrapper as="div" className="fm-dashboard-wrapper is-paper" data-type="frontmatter" data-frontmatter="1" data-dashboard-kind="paper" contentEditable={false}>
         <div className="fm-dashboard-heading">
           <BookOpen aria-hidden="true" />
-          <span className="fm-heading-title">{paper.title || "未命名论文"}</span>
+          <span className="fm-heading-title">{metadata.title || "未命名笔记"}</span>
           <span className="fm-heading-summary">{hasPages ? `${currentPage}/${pageCount} 页` : "未关联 PDF"}</span>
           <CollapseButton collapsed={collapsed} onClick={() => setCollapsed((value) => !value)} />
         </div>
         <div className="fm-dashboard-body" hidden={collapsed}>
+          <CommonMetadata fields={parsed.fields} raw={raw} disabled={!editable} onRawChange={onRawChange} />
           <div className="fm-paper-title-row">
-            <span>标题</span>
+            <span>原论文标题</span>
             <InlineEdit
               value={paper.title}
               onCommit={(title) => patchPaper({ title })}
-              ariaLabel="论文标题"
+              ariaLabel="原论文标题"
               placeholder="未命名论文"
               disabled={!editable}
               className="fm-paper-title-input"
@@ -561,18 +623,20 @@ export default function YamlDashboardView({ node, editor, extension, updateAttri
               <div className="fm-progress-placeholder" />
             )}
           </div>
-          {parsed.fields.length > 0 && (
-            <GenericFields fields={parsed.fields} raw={raw} disabled={!editable} compact onRawChange={onRawChange} />
+          {customFields.length > 0 && (
+            <GenericFields fields={customFields} raw={raw} disabled={!editable} compact onRawChange={onRawChange} />
           )}
         </div>
       </NodeViewWrapper>
     );
   }
 
-  const tags = parsed.fields.find((field) => field.key === "tags" && field.kind === "list");
-  const summary = tags?.kind === "list" && tags.items.length > 0
-    ? tags.items.slice(0, 3).join(" · ")
-    : `${parsed.fields.length} 项属性`;
+  const metadata = readDocumentMetadata(raw);
+  const customFields = parsed.fields.filter((field) => !PUBLIC_FIELD_KEYS.has(field.key));
+  const summary = [
+    metadata.title,
+    ...metadata.tags.slice(0, 3),
+  ].filter(Boolean).join(" · ") || `${customFields.length + 2} 项属性`;
   return (
     <NodeViewWrapper as="div" className="fm-dashboard-wrapper is-normal" data-type="frontmatter" data-frontmatter="1" data-dashboard-kind="normal" contentEditable={false}>
       <div className="fm-dashboard-heading">
@@ -582,7 +646,8 @@ export default function YamlDashboardView({ node, editor, extension, updateAttri
         <CollapseButton collapsed={collapsed} onClick={() => setCollapsed((value) => !value)} />
       </div>
       <div className="fm-dashboard-body" hidden={collapsed}>
-        <GenericFields fields={parsed.fields} raw={raw} disabled={!editable} onRawChange={onRawChange} />
+        <CommonMetadata fields={parsed.fields} raw={raw} disabled={!editable} onRawChange={onRawChange} />
+        <GenericFields fields={customFields} raw={raw} disabled={!editable} onRawChange={onRawChange} />
       </div>
     </NodeViewWrapper>
   );

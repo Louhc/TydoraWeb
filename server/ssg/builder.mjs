@@ -5,7 +5,7 @@ import path from "node:path";
 import { unlink } from "node:fs/promises";
 import {
   estimateReadingMinutes,
-  extractTagsFromMarkdown,
+  extractFrontmatterTags,
   parseFrontmatter,
   parsePaperMeta,
   parseSlideDeck,
@@ -125,7 +125,7 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
           words,
           readingMinutes: estimateReadingMinutes(words),
           excerpt: renderedSlides.find((item) => item.rendered.excerpt.trim())?.rendered.excerpt || "",
-          tags: extractTagsFromMarkdown(entry.body),
+          tags: extractFrontmatterTags(entry.body),
           hasMath: renderedSlides.some((item) => item.rendered.hasMath),
           paperAnchors: renderedSlides.flatMap((item) => item.rendered.paperAnchors),
           paperAnchorConflicts: Array.from(new Set(renderedSlides.flatMap((item) => item.rendered.paperAnchorConflicts))),

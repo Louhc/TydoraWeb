@@ -49,7 +49,6 @@ import { WikiLink } from "@/Editor/extensions/wiki-link";
 import { PaperRef } from "@/Editor/extensions/paper-ref";
 import { Frontmatter } from "@/Editor/extensions/frontmatter";
 import { SlideAwareHorizontalRule, SlideFrontmatter } from "@/Editor/extensions/slide-separator";
-import { Tag } from "@/Editor/extensions/tag";
 import { TemplateError } from "@/Editor/extensions/template-error";
 import { TemplateLive } from "@/Editor/extensions/template-live";
 import { Callout } from "@/Editor/extensions/callout";
@@ -346,7 +345,6 @@ export function buildWebExtensions(opts?: {
     SearchHighlight,
     WikiLink,
     PaperRef,
-    Tag,
     MixedListSplit as any,
   ];
 }
@@ -379,7 +377,7 @@ interface WebEditorProps {
   editable?: boolean;
   showLineNumbers?: boolean;
   typewriterMode?: boolean;
-  existingNotes?: ReadonlyArray<{ slug: string; title: string }>;
+  existingNotes?: ReadonlyArray<{ slug: string; title: string; displayTitle?: string }>;
   onUploadImage?: (file: File) => Promise<string | null>;
   onContextMenu?: (pos: { x: number; y: number }) => void;
   onMathClick?: (info: { latex: string; block: boolean; pos: number }) => void;
@@ -390,7 +388,7 @@ interface WebEditorProps {
 }
 
 function buildWikiTargetSet(
-  list: ReadonlyArray<{ slug: string; title: string }>,
+  list: ReadonlyArray<{ slug: string; title: string; displayTitle?: string }>,
 ): Set<string> {
   const targets = new Set<string>();
   for (const n of list) {
@@ -399,7 +397,8 @@ function buildWikiTargetSet(
       const base = n.slug.split("/").pop();
       if (base) targets.add(base);
     }
-    if (n.title) targets.add(n.title);
+    const displayTitle = n.displayTitle?.trim() || n.title?.trim();
+    if (displayTitle) targets.add(displayTitle);
   }
   return targets;
 }
@@ -470,8 +469,6 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
           switch (leafNode.type.name) {
             case "hardBreak":
               return "\n";
-            case "tag":
-              return leafNode.attrs?.tag ? `#${String(leafNode.attrs.tag)}` : "";
             case "wikiLink":
               return String(leafNode.attrs?.alias || leafNode.attrs?.target || "");
             case "paperRef":
@@ -560,7 +557,7 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     wkStorage.listeners?.forEach((fn: () => void) => fn());
   }, [editor, existingNotes]);
 
-  // 外部受控更新（例如查找替换、多标签页同步、侧栏增删标签）同步回 TipTap 且不回环触发 onChange
+  // 外部受控更新（例如查找替换、多标签页同步、YAML 元数据迁移）同步回 TipTap 且不回环触发 onChange
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     if (value === lastEmittedRef.current) return;

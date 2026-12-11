@@ -7,8 +7,6 @@ import "@/themes.css";
 import "@/Editor/theme.css";
 import "@/wikilink/WikiLink.css";
 import "@/wikilink/WikiLinkAutocomplete.css";
-import "@/tags/Tag.css";
-import "@/tags/TagAutocomplete.css";
 import "./web.css";
 import "./features/paper/paper.css";
 import "./features/frontmatter/frontmatter-dashboard.css";

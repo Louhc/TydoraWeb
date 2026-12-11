@@ -110,13 +110,28 @@ test("falls back to the trimmed final slug component, then the fixed fallback", 
   }
 });
 
-test("does not promote YAML title or paper.title over the metadata contract", () => {
-  const body = '---\ntitle: YAML 标题\npaper: {"title":"原论文标题"}\n---\n正文';
-  assert.deepEqual(resolveArticleTitle({ slug: "notes/paper-reading", body }), {
-    displayTitle: "paper-reading",
-    source: "slug",
+test("document title wins over the first H1 and envelope without promoting the original paper", () => {
+  const paper = 'paper: {"schema":1,"title":"原论文标题"}';
+  const body = `---\ntitle: "  YAML 标题  " # comment\n${paper}\n---\n# 正文`;
+  const input = Object.freeze({ slug: "notes/paper-reading", metadataTitle: "旧标题", body });
+  assert.deepEqual(resolveArticleTitle(input), {
+    displayTitle: "YAML 标题",
+    source: "frontmatter",
     headingLine: null,
   });
+  assert.deepEqual(extractFirstArticleH1(body), { text: "正文", line: 5 });
+  assert.equal(resolveArticleTitle({ slug: input.slug, body: `---\n${paper}\n---\n正文` }).displayTitle, "paper-reading");
+});
+
+test("empty, ambiguous, invalid and non-string YAML titles preserve H1 line numbers and fallbacks", () => {
+  for (const value of ["", "'  '", "null", "~", "true", "42", "[one]", "{key: value}", "'broken", "one\ntitle: two"]) {
+    const prefix = `---\r\ntitle: ${value}\r\n...\r\n`;
+    const input = { slug: "dir/old", metadataTitle: "备用", body: prefix + "# 内容" };
+    assert.deepEqual(resolveArticleTitle(input), {
+      displayTitle: "内容", source: "h1", headingLine: prefix.split("\n").length,
+    });
+    assert.equal(resolveArticleTitle({ ...input, body: prefix }).source, "metadata");
+  }
 });
 
 test("handles missing and malformed optional runtime input without mutating input", () => {

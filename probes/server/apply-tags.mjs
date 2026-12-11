@@ -2,7 +2,12 @@
 // 安全约束：只追加不删改；幂等（已含全部拟加标签则跳过）；乐观锁 expectedUpdated；
 // 每篇写后 GET 复核标签；任何非 200 记 FAIL 不_force；结束汇总并以退出码反映失败。
 import { readFile } from "node:fs/promises";
-import { extractTagsFromMarkdown } from "/opt/TydoraWeb/server/dist/shared.mjs";
+import { extractFrontmatterTags, extractLegacyBodyTags } from "/opt/TydoraWeb/server/dist/shared.mjs";
+
+// 此历史脚本校验追加的正文文本，不能用正式 YAML 索引判断写入是否成功。
+function existingTags(md) {
+  return [...extractFrontmatterTags(md), ...extractLegacyBodyTags(md)];
+}
 
 const manifestPath = process.argv[2];
 if (!manifestPath) {
@@ -35,7 +40,7 @@ for (const e of entries) {
     }
     const doc = await get.json();
     const md = doc.md || "";
-    const existing = extractTagsFromMarkdown(md);
+    const existing = existingTags(md);
     if (e.tags.every((t) => existing.includes(t))) {
       results.push({ slug: e.slug, status: "SKIP", detail: "already tagged" });
       continue;
@@ -51,7 +56,7 @@ for (const e of entries) {
       continue;
     }
     const verify = await (await fetch(`${BASE}/api/notes/${enc}`, { headers: H })).json();
-    const after = extractTagsFromMarkdown(verify.md || "");
+    const after = existingTags(verify.md || "");
     const okTags = e.tags.every((t) => after.includes(t));
     const pureAppend = (verify.md || "").startsWith(md);
     results.push({

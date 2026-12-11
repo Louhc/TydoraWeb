@@ -2,7 +2,7 @@
 // 复用线上 shared 解析器，保证标签口径与渲染一致；不写任何文件。
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
-import { parseTydoraDocument, extractTagsFromMarkdown } from "/opt/TydoraWeb/server/dist/shared.mjs";
+import { parseTydoraDocument, extractFrontmatterTags } from "/opt/TydoraWeb/server/dist/shared.mjs";
 
 const VAULTS = [
   ["prod", "/root/blog/vault"],
@@ -37,7 +37,7 @@ for (const [vault, root] of VAULTS) {
         slug,
         title: doc.title,
         dir: slug.includes("/") ? slug.slice(0, slug.lastIndexOf("/")) : "",
-        tags: extractTagsFromMarkdown(body),
+        tags: extractFrontmatterTags(body),
         head: body.replace(/\s+/g, " ").slice(0, 150),
       }),
     );

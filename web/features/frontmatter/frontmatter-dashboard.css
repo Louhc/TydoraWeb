@@ -131,7 +131,10 @@
   white-space: nowrap;
 }
 
-.fm-paper-title-row > span,
+.fm-paper-title-row > span {
+  width: 60px;
+}
+
 .fm-paper-authors > span {
   width: 30px;
 }
@@ -387,6 +390,24 @@
 
 .fm-progress-placeholder {
   opacity: 0.45;
+}
+
+.fm-public-fields {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--metadata-border, var(--border));
+}
+
+.fm-public-fields .fm-property-key {
+  width: 60px;
+  font-family: var(--font-ui);
+}
+
+.fm-public-fields .fm-field-error {
+  padding: 4px 0;
 }
 
 .fm-generic-fields {

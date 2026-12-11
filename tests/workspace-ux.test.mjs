@@ -38,8 +38,7 @@ function headerProps(saveStatus) {
     rightOpen: false,
     mode: "source",
     activeSlug: "notes/example",
-    title: "备用标题",
-    displayTitle: "正文标题",
+    displayTitle: "YAML 文档标题",
     saveStatus,
     lastSaved: "12:00:00",
     readOnly: false,
@@ -49,7 +48,6 @@ function headerProps(saveStatus) {
     onToggleLeft: () => {},
     onToggleRight: () => {},
     onChangeMode: () => {},
-    onTitleChange: () => {},
     onSaveNow: () => {},
     onPublish: () => {},
   };
@@ -70,7 +68,8 @@ test("P04: HeaderBar exposes every save state as readable text and keeps mode/pr
       assert.ok(html.includes(label), `${status} must render ${label}`);
       assert.match(html, /aria-pressed="true"[^>]*title="源码模式 \(Ctrl\+\/\)"|title="源码模式 \(Ctrl\+\/\)"[^>]*aria-pressed="true"/);
       assert.match(html, /aria-label="预览已发布文章"/);
-      assert.match(html, /aria-label="备用标题（元数据）"/);
+      assert.match(html, /data-display-title="true"[^>]*>YAML 文档标题</);
+      assert.doesNotMatch(html, /备用标题|header-title-editor/);
     }
   } finally {
     await rm(tmp, { recursive: true, force: true });
@@ -158,30 +157,25 @@ test("P04: RightDrawer has linked roving tabs and an accessible active panel", a
       open: true,
       isMobile: true,
       tab: "toc",
-      selectedTag: null,
       searchQuery: "",
       searchFocusTrigger: 0,
       width: 280,
       pulling: null,
       pullWidth: 280,
-      notes: [note],
       activeSlug: "example",
       currentNote: note,
-      title: "示例",
       md: "# 第一章\n\n## 小节",
       hasActiveNote: true,
       readOnly: false,
       onCloseMobile: noop,
       onTabChange: noop,
-      onSelectTag: noop,
-      onToggleTag: noop,
       onSearchQueryChange: noop,
-      onSearchTag: noop,
       onClearSearchHighlight: noop,
       onSelectSearchResult: noop,
       onStartPull: noop,
       onJumpHeading: noop,
-      onOpenNote: noop,
+      onAddFrontmatter: noop,
+      onMigrateLegacyTags: noop,
       onHydrateIndexes: noop,
     }));
     assert.match(html, /id="right-tab-toc" aria-selected="true" aria-controls="right-panel-toc" tabindex="0"/);
@@ -189,6 +183,92 @@ test("P04: RightDrawer has linked roving tabs and an accessible active panel", a
     assert.match(html, /role="tabpanel" id="right-panel-toc" aria-labelledby="right-tab-toc"/);
     assert.match(html, /data-toc-heading="1:0"/);
     assert.match(html, /aria-label="关闭右侧栏" class="[^"]*h-11 w-11/);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("P02: RightDrawer offers explicit frontmatter migration only for editable legacy documents", async () => {
+  const { tmp, mod } = await bundleModule("web/features/inspector/RightDrawer.tsx");
+  try {
+    const noop = () => {};
+    const renderDrawer = (md, readOnly = false) => renderToStaticMarkup(React.createElement(mod.default, {
+      open: true,
+      isMobile: true,
+      tab: "meta",
+      searchQuery: "",
+      searchFocusTrigger: 0,
+      width: 280,
+      pulling: null,
+      pullWidth: 280,
+      activeSlug: "legacy",
+      currentNote: { slug: "legacy", title: "旧标题", updated: 1, published: false, canEdit: !readOnly },
+      md,
+      hasActiveNote: true,
+      readOnly,
+      onCloseMobile: noop,
+      onTabChange: noop,
+      onSearchQueryChange: noop,
+      onClearSearchHighlight: noop,
+      onSelectSearchResult: noop,
+      onStartPull: noop,
+      onJumpHeading: noop,
+      onAddFrontmatter: noop,
+      onMigrateLegacyTags: noop,
+      onHydrateIndexes: noop,
+    }));
+    const editable = renderDrawer("# 旧标题\n\n#old\n正文");
+    assert.match(editable, /data-add-frontmatter="1"/);
+    assert.match(editable, /添加 YAML 文档属性/);
+    assert.doesNotMatch(editable, /data-add-frontmatter="1" disabled/);
+    assert.match(renderDrawer("# 旧标题\n\n#old\n正文", true), /data-add-frontmatter="1" disabled/);
+    assert.doesNotMatch(renderDrawer("---\ntitle: 已有\n---\n正文"), /data-add-frontmatter/);
+    assert.doesNotMatch(renderDrawer("---\ntitle: 未闭合\n正文"), /data-add-frontmatter/);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("P03: RightDrawer removes body-tag controls and exposes only explicit legacy-tag migration", async () => {
+  const { tmp, mod } = await bundleModule("web/features/inspector/RightDrawer.tsx");
+  try {
+    const noop = () => {};
+    const renderDrawer = (md, readOnly = false) => renderToStaticMarkup(React.createElement(mod.default, {
+      open: true,
+      isMobile: true,
+      tab: "meta",
+      searchQuery: "",
+      searchFocusTrigger: 0,
+      width: 280,
+      pulling: null,
+      pullWidth: 280,
+      activeSlug: "legacy",
+      currentNote: { slug: "legacy", title: "旧标题", updated: 1, published: false, canEdit: !readOnly },
+      md,
+      hasActiveNote: true,
+      readOnly,
+      onCloseMobile: noop,
+      onTabChange: noop,
+      onSearchQueryChange: noop,
+      onClearSearchHighlight: noop,
+      onSelectSearchResult: noop,
+      onStartPull: noop,
+      onJumpHeading: noop,
+      onAddFrontmatter: noop,
+      onMigrateLegacyTags: noop,
+      onHydrateIndexes: noop,
+    }));
+    const editable = renderDrawer("---\ntitle: 已有\ntags: [yaml]\n---\n#old\n\n#yaml\n正文");
+    assert.match(editable, /data-migrate-legacy-tags="1"/);
+    assert.match(editable, /迁移 1 个旧正文标签到 YAML/);
+    assert.match(editable, /正文 #tag 仅作为普通文本保留/);
+    assert.doesNotMatch(editable, /data-migrate-legacy-tags="1" disabled/);
+    assert.doesNotMatch(editable, /data-tags-toggle-all|data-all-tag|点击从本篇|仅看本篇|本篇暂无标签/);
+    assert.match(renderDrawer("---\ntitle: 已有\ntags: [yaml]\n---\n#old", true), /data-migrate-legacy-tags="1" disabled/);
+    assert.doesNotMatch(renderDrawer("---\ntitle: 已有\ntags: [old, yaml]\n---\n#old\n\n#yaml"), /data-migrate-legacy-tags/);
+    const unsafe = renderDrawer("---\ntitle: 已有\ntags: plain\n---\n#old");
+    assert.match(unsafe, /data-migrate-legacy-tags="1" disabled/);
+    assert.match(unsafe, /tags 结构不支持自动合并/);
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

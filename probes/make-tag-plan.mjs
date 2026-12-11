@@ -64,7 +64,7 @@ lines.push("# 加标签 dry-run 对比表（2026-12-06，只读规划，未改�
 lines.push("");
 lines.push("方案：两级标签「领域＋子类型」；仅在正文末尾追加一行 `#标签1 #标签2`（空行分隔），");
 lines.push("不删除/不修改任何现有字符与现有标签；protected 两库皆空。");
-lines.push("现有标签口径 = 线上 shared 解析器 extractTagsFromMarkdown（frontmatter + 正文 #tag）。");
+lines.push("现有标签只统计文档级 YAML tags。此历史脚本拟追加的正文 #tag 不会进入标签索引。");
 lines.push("");
 lines.push("| 库 | slug | 现有标签 | 拟追加 | 备注 |");
 lines.push("|---|---|---|---|---|");

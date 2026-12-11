@@ -164,17 +164,6 @@ export function setPaperMeta(md: string, rawMeta: PaperMeta): string {
   return `---\n${serialized}\n---\n\n${md}`;
 }
 
-export function createInitialDocumentBody(input: {
-  docType: "normal" | "paper";
-  title: string;
-  templateMd?: string;
-}): string {
-  const body = input.templateMd || "";
-  return input.docType === "paper"
-    ? setPaperMeta(body, createPaperMeta(input.title))
-    : body;
-}
-
 export function updatePaperMeta(
   md: string,
   patch: Partial<Omit<PaperMeta, "schema" | "readingProgress">> & {

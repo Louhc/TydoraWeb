@@ -79,7 +79,7 @@ test("PaperRef handles missing PDFs, malformed payloads and conflicting duplicat
   assert.match(ordinary.html, /<a href="https:\/\/example.com" target="_blank" rel="noopener noreferrer">外部链接<\/a>/);
 });
 
-test("paper template emits safe Manifest, metadata, SEO and Demo URLs while ordinary template stays unchanged", () => {
+test("paper template emits safe Manifest, metadata and shared SEO while ordinary template keeps its own shell", () => {
   const maliciousTitle = 'Paper </script><script>alert("title")</script>';
   const paperMeta = {
     ...createPaperMeta(maliciousTitle),
@@ -94,7 +94,8 @@ test("paper template emits safe Manifest, metadata, SEO and Demo URLs while ordi
   };
   const post = {
     slug: "papers/demo",
-    title: "阅读笔记",
+    title: "旧信封标题",
+    displayTitle: "阅读笔记",
     date: "2026-12-10",
     excerpt: "论文笔记摘要",
     words: 100,
@@ -129,6 +130,7 @@ test("paper template emits safe Manifest, metadata, SEO and Demo URLs while ordi
   assert.doesNotMatch(html, /<\/script><script>alert/);
   assert.match(html, /<link rel="canonical" href="https:\/\/blog.example.test\/demo\/papers\/demo.html">/);
   assert.match(html, /<meta property="og:url" content="https:\/\/blog.example.test\/demo\/papers\/demo.html">/);
+  assert.match(html, /<meta property="article:tag" content="paper">/);
   assert.match(html, /<link rel="stylesheet" href="\/demo\/static\/paper.css\?v=test-version">/);
   assert.match(html, /id="paper-reader-root"><\/div>/);
   assert.match(html, /class="paper-workspace" data-mobile-panel="notes" style="--paper-notes-size: 44%;"/);
@@ -164,8 +166,11 @@ test("paper template emits safe Manifest, metadata, SEO and Demo URLs while ordi
     basePath: "",
     assetVersion: "test-version",
   });
-  assert.doesNotMatch(ordinary, /paper-manifest|paper\.css|paper-workspace|paper-reader|rel="canonical"/);
+  assert.doesNotMatch(ordinary, /paper-manifest|paper\.css|paper-workspace|paper-reader/);
   assert.match(ordinary, /class="article-shell"/);
+  assert.match(ordinary, /<link rel="canonical" href="https:\/\/louhc.cn\/papers\/demo.html">/);
+  assert.match(ordinary, /<meta property="og:title" content="阅读笔记">/);
+  assert.match(ordinary, /<meta property="article:tag" content="paper">/);
 
   assert.deepEqual(resolvePaperPdf("/demo", PDF_URL), { paperId: PAPER_ID, url: `/demo${PDF_URL}` });
   assert.deepEqual(resolvePaperPdf("", "javascript:alert(1)"), { paperId: "", url: "" });
@@ -186,7 +191,12 @@ test("SSG builder selects paper and ordinary templates with correct Prod and Dem
     };
     const docs = new Map([
       ["ordinary", { title: "Ordinary", body: "## 普通章节\n\n普通正文", updated: 1 }],
-      ["paper", { title: "Paper Note", body: setPaperMeta(`## 论文章节\n\n${serializePaperRef(anchor)}`, paperMeta), updated: 2 }],
+      ["paper", {
+        title: "Paper Note",
+        body: setPaperMeta(`## 论文章节\n\n${serializePaperRef(anchor)}`, paperMeta)
+          .replace("---\n", "---\ntitle: YAML Paper Note\ntags: [paper-yaml]\n"),
+        updated: 2,
+      }],
     ]);
     const vault = {
       getMeta: () => Object.fromEntries(Array.from(docs.keys(), (slug) => [slug, { published: true, publishedAt: docs.get(slug).updated }])),
@@ -209,7 +219,9 @@ test("SSG builder selects paper and ordinary templates with correct Prod and Dem
       assert.doesNotMatch(ordinary, /paper-manifest|paper\.css|paper-workspace/);
       assert.match(paper, /class="paper-workspace"/);
       assert.match(paper, /完整|论文章节/);
-      assert.match(paper, /<h1 class="article-title">Paper Note<\/h1>/);
+      assert.match(paper, /<h1 class="article-title">YAML Paper Note<\/h1>/);
+      assert.match(paper, /<meta property="og:title" content="YAML Paper Note">/);
+      assert.match(paper, /<meta property="article:tag" content="paper-yaml">/);
       assert.match(paper, /<dt>原论文<\/dt><dd>Builder Paper<\/dd>/);
       assert.doesNotMatch(paper, /<h1 class="article-title">Builder Paper<\/h1>/);
 

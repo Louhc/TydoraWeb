@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, CLIENT_BUILD_ID, getNoteDisplayTitle, isReadOnlyNote, notesApi, type NoteSummary } from "../api/notesApi";
 import { resolveArticleTitle } from "@shared/article-title";
+import {
+  extractRawFrontmatterBlock,
+  mergeLegacyTags,
+  patchDocumentMetadata,
+  readDocumentMetadata,
+} from "@shared/frontmatter-format";
 import { useAutoSave } from "./useAutoSave";
 import { createTabSyncBus, type TabSyncBus } from "./tabSync";
 import {
@@ -252,7 +258,7 @@ export function useNoteStore({
         setTitle(detail.title);
         setMd(detail.md);
         setCreated(detail.created);
-        LinkIndexService.upsertNote(slug, detail.title, detail.md);
+        LinkIndexService.upsertNote(slug, resolveNoteDisplayTitle(slug, detail.title, detail.md), detail.md);
         TagIndexService.upsertNote(slug, detail.title, detail.md);
       } catch (e) {
         if ((e as Error).name === "AbortError") return;
@@ -292,7 +298,7 @@ export function useNoteStore({
           if (msg.title !== titleRef.current) setTitle(msg.title);
           if (msg.md !== mdRef.current) setMd(msg.md);
           if (conflictSlugRef.current === msg.slug) setConflictSlug(null);
-          LinkIndexService.upsertNote(msg.slug, msg.title, msg.md);
+          LinkIndexService.upsertNote(msg.slug, resolveNoteDisplayTitle(msg.slug, msg.title, msg.md), msg.md);
           TagIndexService.upsertNote(msg.slug, msg.title, msg.md);
         }
         return;
@@ -311,7 +317,7 @@ export function useNoteStore({
               : n,
           ),
         );
-        LinkIndexService.upsertNote(msg.slug, msg.title, msg.md);
+        LinkIndexService.upsertNote(msg.slug, resolveNoteDisplayTitle(msg.slug, msg.title, msg.md), msg.md);
         TagIndexService.upsertNote(msg.slug, msg.title, msg.md);
         if (!hasPendingOrInflight(msg.slug)) {
           syncServerVersion(msg.slug, {
@@ -410,7 +416,7 @@ export function useNoteStore({
         setNotes(list);
         setFolders(dirs);
         for (const n of list) {
-          LinkIndexService.ensureFileByName(n.title || n.slug, n.slug);
+          LinkIndexService.ensureFileByName(getNoteDisplayTitle(n), n.slug);
         }
         const want = new URLSearchParams(location.search).get("file") || "";
         const target =
@@ -439,13 +445,11 @@ export function useNoteStore({
       if (isSlugDeleting(slug)) return;
       setMd(nextMd);
       if (slug) {
+        const displayTitle = resolveNoteDisplayTitle(slug, titleRef.current, nextMd);
         setNotes((prev) =>
-          prev.map((n) =>
-            n.slug === slug
-              ? { ...n, displayTitle: resolveNoteDisplayTitle(slug, titleRef.current, nextMd) }
-              : n,
-          ),
+          prev.map((n) => n.slug === slug ? { ...n, displayTitle } : n),
         );
+        LinkIndexService.upsertNote(slug, displayTitle, nextMd);
         TagIndexService.upsertNote(slug, titleRef.current, nextMd);
       }
       if (readOnlyRef.current || !slug || clientOutdatedRef.current || conflictSlugRef.current === slug) {
@@ -457,33 +461,29 @@ export function useNoteStore({
     [isSlugDeleting, scheduleEditBroadcast, scheduleSave],
   );
 
-  const editTitle = useCallback(
-    (nextTitle: string) => {
-      if (nextTitle === titleRef.current) return;
-      const slug = activeSlugRef.current;
-      if (isSlugDeleting(slug)) return;
-      setTitle(nextTitle);
-      if (slug) {
-        setNotes((prev) =>
-          prev.map((n) =>
-            n.slug === slug
-              ? {
-                  ...n,
-                  title: nextTitle,
-                  displayTitle: resolveNoteDisplayTitle(slug, nextTitle, mdRef.current),
-                }
-              : n,
-          ),
-        );
-      }
-      if (readOnlyRef.current || !slug || clientOutdatedRef.current || conflictSlugRef.current === slug) {
-        return;
-      }
-      scheduleSave(slug, nextTitle, mdRef.current);
-      scheduleEditBroadcast(slug, nextTitle, mdRef.current);
-    },
-    [isSlugDeleting, scheduleEditBroadcast, scheduleSave],
-  );
+  const addFrontmatter = useCallback(() => {
+    const slug = activeSlugRef.current;
+    const currentMd = mdRef.current;
+    if (!slug || readOnlyRef.current || clientOutdatedRef.current || conflictSlugRef.current === slug) return;
+    if (extractRawFrontmatterBlock(currentMd) || /^[^\S\n]*---[ \t]*\r?(?:\n|$)/.test(currentMd)) return;
+    const nextMd = patchDocumentMetadata(currentMd, {
+      title: resolveNoteDisplayTitle(slug, titleRef.current, currentMd),
+      tags: mergeLegacyTags(currentMd),
+    });
+    if (nextMd !== currentMd) editMd(nextMd);
+  }, [editMd]);
+
+  const migrateLegacyTags = useCallback(() => {
+    const slug = activeSlugRef.current;
+    const currentMd = mdRef.current;
+    if (!slug || readOnlyRef.current || clientOutdatedRef.current || conflictSlugRef.current === slug) return;
+    if (!extractRawFrontmatterBlock(currentMd)) return;
+    const currentTags = readDocumentMetadata(currentMd).tags;
+    const mergedTags = mergeLegacyTags(currentMd);
+    if (currentTags.length === mergedTags.length && currentTags.every((tag, index) => tag === mergedTags[index])) return;
+    const nextMd = patchDocumentMetadata(currentMd, { tags: mergedTags });
+    if (nextMd !== currentMd) editMd(nextMd);
+  }, [editMd]);
 
   const createNote = useCallback(
     async (
@@ -503,7 +503,7 @@ export function useNoteStore({
           docId: res.docId,
           updated: res.updated,
         });
-        LinkIndexService.upsertNote(clean, resolvedTitle, initialMd);
+        LinkIndexService.upsertNote(clean, resolveNoteDisplayTitle(clean, resolvedTitle, initialMd), initialMd);
         TagIndexService.upsertNote(clean, resolvedTitle, initialMd);
         const { list, dirs } = await refreshTreeData();
         setNotes(list);
@@ -704,14 +704,15 @@ export function useNoteStore({
         LinkIndexService.removeNote(fromSlug);
         TagIndexService.removeNote(fromSlug);
         if (isActive) {
-          LinkIndexService.upsertNote(res.slug, res.title, mdRef.current);
+          LinkIndexService.upsertNote(res.slug, resolveNoteDisplayTitle(res.slug, res.title, mdRef.current), mdRef.current);
           TagIndexService.upsertNote(res.slug, res.title, mdRef.current);
-        } else {
-          LinkIndexService.ensureFileByName(res.title || res.slug, res.slug);
         }
         const { list, dirs } = await refreshTreeData();
         setNotes(list);
         setFolders(dirs);
+        for (const n of list) {
+          LinkIndexService.ensureFileByName(getNoteDisplayTitle(n), n.slug);
+        }
         tabSyncRef.current?.post({
           type: "tree-changed",
           reason: "rename",
@@ -759,7 +760,7 @@ export function useNoteStore({
         setNotes(list);
         setFolders(dirs);
         for (const n of list) {
-          LinkIndexService.ensureFileByName(n.title || n.slug, n.slug);
+          LinkIndexService.ensureFileByName(getNoteDisplayTitle(n), n.slug);
         }
         if (activeInFolder) {
           const nextActive = `${toDir}${activeSlugRef.current.slice(fromDir.length)}`;
@@ -830,7 +831,7 @@ export function useNoteStore({
           docId: createdRes.docId,
           updated: createdRes.updated,
         });
-        LinkIndexService.upsertNote(finalCopySlug, finalCopyTitle, detail.md);
+        LinkIndexService.upsertNote(finalCopySlug, resolveNoteDisplayTitle(finalCopySlug, finalCopyTitle, detail.md), detail.md);
         TagIndexService.upsertNote(finalCopySlug, finalCopyTitle, detail.md);
         const list = await notesApi.listNotes();
         setNotes(list);
@@ -1001,7 +1002,7 @@ export function useNoteStore({
           const item = missing[cursor++];
           try {
             const detail = await notesApi.getNote(item.slug);
-            LinkIndexService.upsertNote(item.slug, detail.title, detail.md);
+            LinkIndexService.upsertNote(item.slug, resolveNoteDisplayTitle(item.slug, detail.title, detail.md), detail.md);
             TagIndexService.upsertNote(item.slug, detail.title, detail.md);
           } catch {
             // 单篇失败不影响其余索引
@@ -1034,7 +1035,8 @@ export function useNoteStore({
     open,
     reloadActiveNote,
     editMd,
-    editTitle,
+    addFrontmatter,
+    migrateLegacyTags,
     flushSave,
     createNote,
     createFolder,

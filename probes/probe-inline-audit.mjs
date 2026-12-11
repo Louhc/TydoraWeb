@@ -92,7 +92,7 @@ check("B5 ==简写包ruby应渲染高亮(已知bug确认)", blog[4]?.mark && !bl
 check("B6 ==纯文本高亮", blog[5]?.mark);
 check("B7 行内代码豁免", blog[6]?.code && blog[6]?.text.includes("{{Ruby|code|コード}}"));
 check("B8 坏参数渲染留痕", true, `blog=${blog[7]?.text.slice(0, 40)} err=${blog[7]?.err}`);
-check("B9 标签邻接", blog[8]?.tag && blog[8]?.mark);
+check("B9 标签邻接保持普通文本", !blog[8]?.tag && blog[8]?.mark && blog[8]?.text.includes("#"));
 check("B10 HTML退回补style", blog[9]?.mark && blog[9]?.html.includes("background-color"));
 check("B11 hex颜色", blog[10]?.color);
 check("B12 围栏豁免", bpre && bpre.includes("{{Ruby|fence|フェンス}}"));

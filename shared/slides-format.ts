@@ -2,6 +2,7 @@ import {
   addFrontmatterField,
   extractRawFrontmatterBlock,
   parseFrontmatter,
+  patchDocumentMetadata,
   patchFrontmatterScalar,
   removeFrontmatterField,
   type FrontmatterParseResult,
@@ -288,9 +289,17 @@ function readSlideConfig(
   return config;
 }
 
+/**
+ * 新建演示文稿：文档级公共字段 `title` / `tags` 与 Slides 专属配置共存。
+ * 首张 Slide 的 H1 与文档 `title` 是独立字段，后续互不联动。
+ */
 export function createInitialSlideDeck(title: string): string {
   const heading = title.replace(/[\r\n]+/g, " ").trim() || "未命名演示";
-  return `---\ntype: slides\ntheme: auto\naspectRatio: "16:9"\n---\n\n# ${heading}\n\n\n\n`;
+  let raw = patchDocumentMetadata("---\n---", { title: heading, tags: [] });
+  raw = addFrontmatterField(raw, "type", "slides");
+  raw = addFrontmatterField(raw, "theme", "auto");
+  raw = addFrontmatterField(raw, "aspectRatio", "16:9");
+  return `${raw}\n\n# ${heading}\n\n\n\n`;
 }
 
 export function patchSlideDeckMeta(raw: string, patch: Partial<SlideDeckMeta>): string {

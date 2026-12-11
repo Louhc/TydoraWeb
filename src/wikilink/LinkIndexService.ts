@@ -125,13 +125,21 @@ class LinkIndexServiceImpl {
     return this.index.outlinks.has(filePath);
   }
 
-  /** 幂等地把 noteName → filePath 写入 fileByName（同名取路径更短者） */
+  /** 幂等地同步 noteName → filePath，并清除该文件已经失效的展示标题别名。 */
   ensureFileByName(noteName: string, filePath: string): void {
+    let changed = false;
+    for (const [name, path] of this.index.fileByName) {
+      if (path === filePath && name !== noteName) {
+        this.index.fileByName.delete(name);
+        changed = true;
+      }
+    }
     const existing = this.index.fileByName.get(noteName);
     if (!existing || filePath.length < existing.length) {
       this.index.fileByName.set(noteName, filePath);
-      this.emit();
+      changed = true;
     }
+    if (changed) this.emit();
   }
 
   /** 幂等地把图片名（小写，含扩展名）→ 图片路径写入 imageByName */

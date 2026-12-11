@@ -218,7 +218,6 @@ const CARD_CONTENT_CSS = `
   background: transparent;
   opacity: 0.6;
 }
-.xhs-card .md-tag, .xhs-card span[data-tag] { color: var(--accent, #0A84FF); }
 .xhs-card .mermaid-node img { border-radius: 12px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06); }
 /* 页码：右下角角落（页脚去掉后单独放在底部留白里） */
 .xhs-card .xhs-card-page { position: absolute; right: 24px; bottom: 20px; font-size: 12px; line-height: 1; letter-spacing: 0.08em; color: var(--text-secondary); opacity: 0.8; font-family: Optima-Regular, Optima, PingFangSC-light, PingFangTC-light, "PingFang SC", sans-serif; }

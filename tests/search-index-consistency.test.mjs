@@ -152,7 +152,7 @@ test("P2-6: GET /api/search integration reflects live create, update, rename, an
       body: JSON.stringify({
         slug: "search-api-doc",
         title: "索引接口测试",
-        md: "#searchtag\n\ninitial-unique-needle-42",
+        md: "---\ntags: [searchtag]\n---\n#legacy\n\ninitial-unique-needle-42",
       }),
     });
     assert.equal(cRes.status, 201);
@@ -162,18 +162,22 @@ test("P2-6: GET /api/search integration reflects live create, update, rename, an
     const s1 = await (await fetch(`${base}/api/search?q=${encodeURIComponent("#searchtag initial-unique-needle-42")}`)).json();
     assert.equal(s1.totalFiles, 1);
     assert.equal(s1.results[0].slug, "search-api-doc");
+    const searchTag = async (tag) => (await (await fetch(`${base}/api/search?q=%23${tag}`)).json()).totalFiles;
+    assert.equal(await searchTag("legacy"), 0);
 
     const uRes = await fetch(`${base}/api/notes/search-api-doc`, {
       method: "PUT",
       headers: { "content-type": "application/json", cookie },
       body: JSON.stringify({
         title: "索引接口测试",
-        md: "#searchtag\n\nupdated-unique-needle-99",
+        md: "---\ntags:\n  - revised\n---\n#searchtag\n\nupdated-unique-needle-99",
         expectedRevision: created.revision,
         expectedDocId: created.docId,
       }),
     });
     assert.equal(uRes.status, 200);
+    assert.equal(await searchTag("searchtag"), 0);
+    assert.equal(await searchTag("revised"), 1);
 
     const sOld = await (await fetch(`${base}/api/search?q=initial-unique-needle-42`)).json();
     assert.equal(sOld.totalFiles, 0);

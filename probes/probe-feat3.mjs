@@ -23,7 +23,7 @@ await sleep(9000);
 await ev(`[...document.querySelectorAll("aside button")].find(x => x.textContent.includes("probe-feat3"))?.click()`);
 await sleep(2500);
 console.log("wiki-el", await ev(`document.querySelector(".tiptap-editor .wiki-link")?.textContent`));
-console.log("tag-el", await ev(`document.querySelector(".tiptap-editor .md-tag")?.textContent`));
+console.log("tag-plain", await ev(`document.querySelector(".tiptap-editor .ProseMirror")?.textContent?.includes("#demotag")`));
 console.log("rt", await ev(`document.querySelector(".ProseMirror").editor.storage.markdown.getMarkdown()`));
 // click wiki link -> navigate
 await ev(`document.querySelector(".tiptap-editor .wiki-link")?.dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
@@ -35,10 +35,6 @@ await sleep(1500);
 await ev(`[...document.querySelectorAll("header button")].find(b => b.title === "反向链接与出链")?.click()`);
 await sleep(700);
 console.log("backlinks", await ev(`[...document.querySelectorAll(".absolute.right-4 button")].map(b => b.textContent).filter(t => t.includes("probe-feat3")).join(",")`));
-// tag panel
-await ev(`[...document.querySelectorAll("header button")].find(b => b.title === "标签面板")?.click()`);
-await sleep(700);
-console.log("tags", await ev(`[...document.querySelectorAll(".absolute.right-4 button")].map(b => b.textContent).filter(t => t.includes("demotag")).join(",")`));
 // split
 await ev(`[...document.querySelectorAll("header button")].find(b => b.title?.startsWith("分屏"))?.click()`);
 await sleep(1200);

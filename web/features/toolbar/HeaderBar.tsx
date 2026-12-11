@@ -10,7 +10,6 @@ import {
   Lock,
   PanelLeft,
   PanelRight,
-  Pencil,
   RefreshCw,
   Send,
 } from "lucide-react";
@@ -23,7 +22,6 @@ interface HeaderBarProps {
   rightOpen: boolean;
   mode: EditorMode;
   activeSlug: string;
-  title: string;
   displayTitle: string;
   saveStatus: SaveStatus;
   lastSaved: string;
@@ -34,7 +32,6 @@ interface HeaderBarProps {
   onToggleLeft: () => void;
   onToggleRight: () => void;
   onChangeMode: (next: EditorMode) => void;
-  onTitleChange: (next: string) => void;
   onSaveNow?: () => void;
   onPublish: () => void;
 }
@@ -94,7 +91,6 @@ export default function HeaderBar({
   rightOpen,
   mode,
   activeSlug,
-  title,
   displayTitle,
   saveStatus,
   lastSaved,
@@ -105,7 +101,6 @@ export default function HeaderBar({
   onToggleLeft,
   onToggleRight,
   onChangeMode,
-  onTitleChange,
   onSaveNow,
   onPublish,
 }: HeaderBarProps) {
@@ -149,24 +144,7 @@ export default function HeaderBar({
               {readOnly && <Lock className="w-3 h-3 text-[var(--text-tertiary)] shrink-0" />}
               <span data-display-title aria-label="博客展示标题" className="truncate">{displayTitle}</span>
             </div>
-            {!readOnly && (
-              <label className="header-title-editor mt-0.5 max-w-full flex items-center gap-1 rounded-md px-1.5 text-[10px] text-[var(--text-tertiary)] border border-transparent hover:border-t-border/50 focus-within:border-t-accent/60 focus-within:bg-[var(--bg-secondary)] transition-colors">
-                <Pencil className="w-3 h-3 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-                <span className="shrink-0 hidden sm:inline">备用标题</span>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => onTitleChange(e.target.value)}
-                  onKeyDown={(e) => {
-                    if ((e.key === "Enter" || e.key === "Escape") && !e.nativeEvent.isComposing) e.currentTarget.blur();
-                  }}
-                  placeholder="编辑备用标题"
-                  aria-label="备用标题（元数据）"
-                  title="这是备用标题。正文存在 H1 时，博客优先显示 H1。此处不修改文件路径"
-                  className="min-w-0 w-full py-0.5 rounded text-[10px] leading-4 text-[var(--text-secondary)] bg-transparent border-0 focus:text-[var(--text-primary)] focus:outline-none placeholder:text-[var(--text-tertiary)]"
-                />
-              </label>
-            )}
+            <span className="sr-only">文档路径：{activeSlug}.tydora</span>
           </div>
         )}
       </div>

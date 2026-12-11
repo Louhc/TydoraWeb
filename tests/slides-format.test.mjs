@@ -9,6 +9,7 @@ import {
   parseSlidePageFrontmatter,
   patchSlideDeckMeta,
   patchSlidePageMeta,
+  readDocumentMetadata,
   renderTydoraMarkdown,
 } from "../server/dist/shared.mjs";
 
@@ -249,13 +250,21 @@ test("heading ID prefixes keep anchors unique across slides and preserve legacy 
 
 test("slide deck creation emits valid metadata and metadata patches preserve unknown YAML", () => {
   const initial = createInitialSlideDeck("  产品\n发布会  ");
-  assert.equal(initial, '---\ntype: slides\ntheme: auto\naspectRatio: "16:9"\n---\n\n# 产品 发布会\n\n\n\n');
+  assert.equal(
+    initial,
+    '---\ntitle: 产品 发布会\ntags: []\ntype: slides\ntheme: auto\naspectRatio: "16:9"\n---\n\n# 产品 发布会\n\n\n\n',
+  );
+  assert.deepEqual(readDocumentMetadata(initial), { title: "产品 发布会", tags: [] });
   const created = parseSlideDeck(initial);
   assert.deepEqual(created.meta, { theme: "auto", aspectRatio: "16:9" });
   assert.deepEqual(created.errors, []);
   assert.equal(created.slides.length, 1);
   assert.equal(created.slides[0].markdown, "\n# 产品 发布会\n\n\n\n");
-  assert.equal(parseSlideDeck(createInitialSlideDeck("\n")).slides[0].markdown, "\n# 未命名演示\n\n\n\n");
+  const blank = createInitialSlideDeck("\n");
+  assert.deepEqual(readDocumentMetadata(blank), { title: "未命名演示", tags: [] });
+  assert.equal(parseSlideDeck(blank).slides[0].markdown, "\n# 未命名演示\n\n\n\n");
+  // 首张 Slide 的 H1 与文档 title 是独立字段，不为单页 Frontmatter 写入文档级 title / tags。
+  assert.doesNotMatch(initial, /layout:|background:|class:/);
 
   const raw = '---\r\n# keep comment\r\ntype: slides\r\ntheme: auto # theme comment\r\naspectRatio: "16:9"\r\ncustom: keep-me\r\nnested:\r\n  keep: true\r\n...\r\n';
   const updated = patchSlideDeckMeta(raw, { theme: "dark" });

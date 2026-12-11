@@ -8,7 +8,7 @@
  * - `==高亮==`、行内 `$...$` 与块级 `$$...$$`（KaTeX 服务端预渲染）
  * - 围栏代码块（lowlight 语法高亮 + 语言标签 + 一键复制按钮）
  * - GFM 表格（横向滚动容器）、任务列表、15 种 Callout（含 `-`/`+` 原生 `<details>` 折叠）
- * - 行内 `#标签` 与 `[[双链]]`、正文标题锚点与目录（TOC）同步输出
+ * - `[[双链]]`、正文标题锚点与目录（TOC）同步输出；正文 `#tag` 保持普通文本
  */
 
 import MarkdownIt from "markdown-it";
@@ -37,10 +37,10 @@ import {
   countMarkdownWords,
   estimateReadingMinutes,
   extractExcerpt,
-  extractTagsFromMarkdown,
   normalizeHeadingText,
   splitFrontmatter,
 } from "./tydora-format";
+import { extractFrontmatterTags } from "./frontmatter-format";
 import { decodePaperRef, PAPER_REF_SCHEME, type PaperRefAnchor } from "./paper-format";
 import type { ArticleTitleSource } from "./article-title";
 
@@ -265,7 +265,7 @@ function renderTydoraTemplatesInText(text: string): string {
       rewritten = rewriteMarkShorthand(rewritten);
     }
 
-    // 补全退回 HTML 形式保存的 mark/span 的行内 style（编辑器保存时刻意不写 style，避免与 #tag 冲突）
+    // 补全退回 HTML 形式保存的 mark/span 的行内 style；源码继续只保留数据属性。
     if (rewritten.includes("data-color=") || rewritten.includes("md-underline") || rewritten.includes("data-font=")) {
       rewritten = hydrateFallbackHtmlTags(rewritten);
     }
@@ -680,15 +680,13 @@ const CALLOUT_RE = new RegExp(
   "i",
 );
 
-// ── 行内 #tag 与 [[WikiLink]] 转换（作用于 inline 子 text token） ──────────
+// ── 行内 [[WikiLink]] 转换（作用于 inline 子 text token） ─────────────────
 
-const INLINE_TAG_OR_WIKI_RE =
-  /\[\[([^\]|\n]+?)(?:\|([^\]\n]+?))?\]\]|(?<=^|\s|[\(\[\{，,。！？；;：:"'`])#([^\s#\]\)\}，,。！？；;：:"'`、/\\]+(?:\/[^\s#\]\)\}，,。！？；;：:"'`、/\\]+)*)/g;
+const INLINE_WIKI_RE = /\[\[([^\]|\n]+?)(?:\|([^\]\n]+?))?\]\]/g;
 
 function transformTextTokens(
   children: any[],
   TokenCtor: any,
-  basePath: string,
   wikiLinkResolver?: (target: string) => string | null,
 ): any[] {
   const result: any[] = [];
@@ -705,22 +703,19 @@ function transformTextTokens(
       result.push(child);
       continue;
     }
-    if (inLink > 0 || child.type !== "text" || (!child.content.includes("#") && !child.content.includes("[["))) {
+    if (inLink > 0 || child.type !== "text" || !child.content.includes("[[")) {
       result.push(child);
       continue;
     }
 
     const src: string = child.content;
-    INLINE_TAG_OR_WIKI_RE.lastIndex = 0;
+    INLINE_WIKI_RE.lastIndex = 0;
     let last = 0;
     let match: RegExpExecArray | null;
     let matched = false;
 
-    while ((match = INLINE_TAG_OR_WIKI_RE.exec(src)) !== null) {
+    while ((match = INLINE_WIKI_RE.exec(src)) !== null) {
       const idx = match.index;
-      // 跳过纯数字 #123
-      if (match[3] && /^\d+$/.test(match[3])) continue;
-
       matched = true;
       if (idx > last) {
         const t = new TokenCtor("text", "", 0);
@@ -729,18 +724,12 @@ function transformTextTokens(
       }
 
       const htmlTok = new TokenCtor("html_inline", "", 0);
-      if (match[1] !== undefined) {
-        const target = match[1].trim();
-        const label = (match[2] || target).trim();
-        const href = wikiLinkResolver ? wikiLinkResolver(target) : null;
-        htmlTok.content = href
-          ? `<a class="wiki-link" href="${escAttr(href)}">${escHtml(label)}</a>`
-          : `<span class="wiki-link wiki-link-unresolved">${escHtml(label)}</span>`;
-      } else if (match[3]) {
-        const tag = match[3].trim();
-        const homeHref = `${basePath || ""}/?tag=${encodeURIComponent(tag)}`;
-        htmlTok.content = `<a class="md-tag" href="${escAttr(homeHref)}">#${escHtml(tag)}</a>`;
-      }
+      const target = match[1].trim();
+      const label = (match[2] || target).trim();
+      const href = wikiLinkResolver ? wikiLinkResolver(target) : null;
+      htmlTok.content = href
+        ? `<a class="wiki-link" href="${escAttr(href)}">${escHtml(label)}</a>`
+        : `<span class="wiki-link wiki-link-unresolved">${escHtml(label)}</span>`;
       result.push(htmlTok);
       last = idx + match[0].length;
     }
@@ -941,7 +930,7 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
     }
   });
 
-  // 3. Core 规则（inline 之后）：行内 #tag / [[WikiLink]] + 任务列表 checkbox + /assets/ 前缀
+  // 3. Core 规则（inline 之后）：[[WikiLink]] + 任务列表 checkbox + /assets/ 前缀
   md.core.ruler.after("inline", "tydora_post_inline", (state: any) => {
     for (const tok of state.tokens) {
       if (tok.type !== "inline" || !Array.isArray(tok.children)) continue;
@@ -949,7 +938,6 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
       tok.children = transformTextTokens(
         tok.children,
         state.Token,
-        basePath,
         options.wikiLinkResolver,
       );
 
@@ -1062,7 +1050,7 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
     excerptSource = excerptLines.join("\n");
   }
   const excerpt = extractExcerpt(excerptSource, 150);
-  const tags = extractTagsFromMarkdown(rawMd);
+  const tags = extractFrontmatterTags(rawMd);
 
   return {
     html,

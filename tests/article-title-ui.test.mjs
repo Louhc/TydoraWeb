@@ -33,7 +33,7 @@ async function bundleModule(entryRelPath) {
   return { tmp, mod: await import(pathToFileURL(outfile).href) };
 }
 
-test("P02: display title helper prefers H1-derived API title and retains legacy fallbacks", async () => {
+test("P04: display title helper prefers the API display title and retains legacy fallbacks", async () => {
   const { tmp, mod } = await bundleModule("web/api/notesApi.ts");
   try {
     const { getNoteDisplayTitle } = mod;
@@ -49,7 +49,7 @@ test("P02: display title helper prefers H1-derived API title and retains legacy 
   }
 });
 
-test("P02: HeaderBar and Sidebar render display titles while keeping metadata editing explicit", async () => {
+test("P02: HeaderBar and Sidebar render display titles without a second title editor", async () => {
   globalThis.localStorage = {
     getItem: () => null,
     setItem: () => {},
@@ -64,8 +64,7 @@ test("P02: HeaderBar and Sidebar render display titles while keeping metadata ed
         rightOpen: true,
         mode: "source",
         activeSlug: "folder/file",
-        title: "备用元数据",
-        displayTitle: "正文 H1",
+        displayTitle: "YAML 文档标题",
         saveStatus: "saved",
         lastSaved: "12:00:00",
         readOnly: false,
@@ -74,13 +73,13 @@ test("P02: HeaderBar and Sidebar render display titles while keeping metadata ed
         onToggleLeft: () => {},
         onToggleRight: () => {},
         onChangeMode: () => {},
-        onTitleChange: () => {},
         onPublish: () => {},
       }),
     );
-    assert.match(headerHtml, /data-display-title="true"[^>]*>正文 H1</);
-    assert.match(headerHtml, /aria-label="备用标题（元数据）"[^>]*value="备用元数据"/);
-    assert.match(headerHtml, /这是备用标题。正文存在 H1 时，博客优先显示 H1/);
+    assert.match(headerHtml, /data-display-title="true"[^>]*>YAML 文档标题</);
+    assert.doesNotMatch(headerHtml, /备用标题|onTitleChange|header-title-editor/);
+    assert.match(headerHtml, /文档路径：folder\/file\.tydora/);
+    assert.match(headerHtml, /aria-label="预览已发布文章"|aria-label="打开博客前台主页"/);
 
     const readOnlyHtml = renderToStaticMarkup(
       React.createElement(header.mod.default, {
@@ -88,8 +87,7 @@ test("P02: HeaderBar and Sidebar render display titles while keeping metadata ed
         rightOpen: true,
         mode: "source",
         activeSlug: "folder/file",
-        title: "备用元数据",
-        displayTitle: "正文 H1",
+        displayTitle: "YAML 文档标题",
         saveStatus: "saved",
         lastSaved: "12:00:00",
         readOnly: true,
@@ -98,12 +96,11 @@ test("P02: HeaderBar and Sidebar render display titles while keeping metadata ed
         onToggleLeft: () => {},
         onToggleRight: () => {},
         onChangeMode: () => {},
-        onTitleChange: () => {},
         onPublish: () => {},
       }),
     );
-    assert.match(readOnlyHtml, /data-display-title="true"[^>]*>正文 H1</);
-    assert.doesNotMatch(readOnlyHtml, /aria-label="备用标题（元数据）"/);
+    assert.match(readOnlyHtml, /data-display-title="true"[^>]*>YAML 文档标题</);
+    assert.doesNotMatch(readOnlyHtml, /备用标题|header-title-editor/);
 
     const noop = () => {};
     const noopAsync = async () => true;
@@ -151,7 +148,7 @@ test("P02: HeaderBar and Sidebar render display titles while keeping metadata ed
 });
 
 
-test("P04: NewArticleView explains title precedence and previews the metadata fallback", async () => {
+test("P02: NewArticleView presents the creation title as the formal YAML document title", async () => {
   const { tmp, mod } = await bundleModule("web/features/composer/NewArticleView.tsx");
   try {
     const html = renderToStaticMarkup(
@@ -159,7 +156,7 @@ test("P04: NewArticleView explains title precedence and previews the metadata fa
         notes: [],
         folders: [],
         initialDir: "",
-        initialTitle: "备用输入",
+        initialTitle: "正式文档名",
         canCancel: false,
         templates: [{ id: "fixture", label: "测试模板", md: "# 模板展示标题\n\n正文 {{title}}" }],
         onCreateTemplate: async () => null,
@@ -168,13 +165,38 @@ test("P04: NewArticleView explains title precedence and previews the metadata fa
         onCreate: async () => true,
       }),
     );
-    assert.match(html, /正文第一个一级标题（H1）优先作为博客展示标题/);
-    assert.match(html, /aria-label="备用标题（新建文章）"/);
-    assert.match(html, /data-title-preview="1" data-title-source="metadata"/);
-    assert.match(html, /data-preview-display-title="1"[^>]*>备用输入</);
-    assert.match(html, /来源：备用标题/);
-    assert.match(html, /文章路径只决定 URL/);
+    assert.match(html, /正式文档名称，将写入 YAML Frontmatter 的 title/);
+    assert.match(html, /aria-label="文档标题（新建文章）"/);
+    assert.match(html, /将写入 YAML title/);
+    assert.match(html, /data-preview-display-title="1"[^>]*>正式文档名</);
+    assert.match(html, /正文 H1 与文章路径不会随标题联动/);
+    assert.doesNotMatch(html, /备用标题|正文第一个一级标题|data-title-source|来源：/);
   } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("P04: WikiLink aliases follow display title updates without stale names", async () => {
+  const { tmp, mod } = await bundleModule("src/wikilink/LinkIndexService.ts");
+  const service = mod.LinkIndexService;
+  try {
+    service.clear();
+    service.ensureFileByName("初始 YAML 标题", "nested/target");
+    assert.equal(service.findFileByNoteName("初始 YAML 标题"), "nested/target");
+
+    service.ensureFileByName("更新后 YAML 标题", "nested/target");
+    assert.equal(service.findFileByNoteName("初始 YAML 标题"), undefined);
+    assert.equal(service.findFileByNoteName("更新后 YAML 标题"), "nested/target");
+    assert.deepEqual(service.searchNotes("更新后 YAML"), [
+      { name: "更新后 YAML 标题", path: "nested/target" },
+    ]);
+
+    service.upsertNote("nested/target", "最终 YAML 标题", "[[linked-note]]");
+    assert.equal(service.findFileByNoteName("更新后 YAML 标题"), undefined);
+    assert.equal(service.resolveTargetPath("最终 YAML 标题"), "nested/target");
+    assert.deepEqual(service.getOutlinks("nested/target"), ["linked-note"]);
+  } finally {
+    service.clear();
     await rm(tmp, { recursive: true, force: true });
   }
 });

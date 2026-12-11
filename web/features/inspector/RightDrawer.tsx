@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   AlertCircle,
-  Check,
   CircleDot,
   Clock,
   Copy,
   Download,
   Eye,
   EyeOff,
+  FilePlus2,
   FileText,
   Hash,
   Images,
@@ -21,7 +21,14 @@ import {
   Unlock,
   X,
 } from "lucide-react";
-import { getNoteDisplayTitle, type NoteSummary } from "../../api/notesApi";
+import type { NoteSummary } from "../../api/notesApi";
+import {
+  extractRawFrontmatterBlock,
+  mergeLegacyTags,
+  patchDocumentMetadata,
+  readDocumentMetadata,
+} from "@shared/frontmatter-format";
+import { extractLegacyBodyTags } from "@shared/tydora-format";
 import { SIDE_MIN_W, type PullState } from "../../state/useSidebarLayout";
 import { TagIndexService } from "@/tags/TagIndexService";
 import {
@@ -42,30 +49,23 @@ interface RightDrawerProps {
   open: boolean;
   isMobile?: boolean;
   tab: RightDrawerTab;
-  selectedTag: string | null;
   searchQuery: string;
   searchFocusTrigger: number;
   width: number;
   pulling: PullState | null;
   pullWidth: number;
-  notes: NoteSummary[];
   activeSlug: string;
   currentNote: NoteSummary | undefined;
-  title: string;
   md: string;
   hasActiveNote: boolean;
   readOnly: boolean;
   onCloseMobile?: () => void;
   onTabChange: (tab: RightDrawerTab) => void;
-  onSelectTag: (tag: string | null) => void;
-  onToggleTag: (tag: string) => void;
   onSearchQueryChange: (q: string) => void;
-  onSearchTag: (tag: string) => void;
   onClearSearchHighlight: () => void;
   onSelectSearchResult: (slug: string, line?: number, highlightQuery?: string) => void;
   onStartPull: (e: React.MouseEvent) => void;
   onJumpHeading: (heading: TocHeading) => void;
-  onOpenNote: (slug: string) => void;
   onTogglePin?: (slug: string, pinned: boolean) => void;
   onPublish?: (slug: string) => void;
   onUnpublish?: (slug: string) => void;
@@ -75,24 +75,24 @@ interface RightDrawerProps {
   onExport?: () => void;
   onCopySource?: () => void;
   onRequestDelete?: () => void;
+  onAddFrontmatter: () => void;
+  onMigrateLegacyTags: () => void;
   onHydrateIndexes: () => void;
 }
 
 /**
  * 右侧辅助工作栏（三分栏导航：搜索 / 大纲 / 文档）：
- * 集中承载当前文档的属性（含是否只读与只读保护管理）、标签增删及文档导出/源码/删除操作。
+ * 集中承载当前文档的属性（含是否只读与只读保护管理）、YAML 元数据迁移及文档导出/源码/删除操作。
  */
 export default function RightDrawer({
   open,
   isMobile = false,
   tab,
-  selectedTag,
   searchQuery,
   searchFocusTrigger,
   width,
   pulling,
   pullWidth,
-  notes,
   activeSlug,
   currentNote,
   md,
@@ -100,15 +100,11 @@ export default function RightDrawer({
   readOnly,
   onCloseMobile,
   onTabChange,
-  onSelectTag,
-  onToggleTag,
   onSearchQueryChange,
-  onSearchTag,
   onClearSearchHighlight,
   onSelectSearchResult,
   onStartPull,
   onJumpHeading,
-  onOpenNote,
   onTogglePin,
   onPublish,
   onUnpublish,
@@ -118,10 +114,11 @@ export default function RightDrawer({
   onExport,
   onCopySource,
   onRequestDelete,
+  onAddFrontmatter,
+  onMigrateLegacyTags,
   onHydrateIndexes,
 }: RightDrawerProps) {
   const tagVersion = useSyncExternalStore(subscribeTags, getTagsVersion, getTagsVersion);
-  const [showAllTags, setShowAllTags] = useState(false);
   const [activeHeading, setActiveHeading] = useState<string | null>(null);
   const [unlockToken, setUnlockToken] = useState("");
   const [showUnlockToken, setShowUnlockToken] = useState(false);
@@ -143,32 +140,28 @@ export default function RightDrawer({
 
   const toc = useMemo(() => extractTocFromMarkdown(md), [md]);
   const wordCount = useMemo(() => countMarkdownWords(md), [md]);
+  const hasFrontmatter = Boolean(extractRawFrontmatterBlock(md));
+  const hasBrokenFrontmatter = !hasFrontmatter && /^[^\S\n]*---[ \t]*\r?(?:\n|$)/.test(md);
+  const showAddFrontmatter = hasActiveNote && !hasFrontmatter && !hasBrokenFrontmatter;
 
-  const currentTags = useMemo(() => {
-    void tagVersion;
-    return activeSlug ? TagIndexService.getFileTags(activeSlug) : [];
-  }, [activeSlug, tagVersion]);
-
-  const currentTagSet = useMemo(() => new Set(currentTags), [currentTags]);
+  const pendingLegacyTags = useMemo(() => {
+    if (!hasActiveNote) return [];
+    const yamlTags = new Set(readDocumentMetadata(md).tags);
+    return extractLegacyBodyTags(md).filter((tag) => !yamlTags.has(tag));
+  }, [hasActiveNote, md]);
+  const legacyMigrationPreview = useMemo(
+    () => pendingLegacyTags.length > 0
+      ? patchDocumentMetadata(md, { tags: mergeLegacyTags(md) })
+      : md,
+    [md, pendingLegacyTags],
+  );
+  const showMigrateLegacyTags = hasActiveNote && hasFrontmatter && pendingLegacyTags.length > 0;
+  const canMigrateLegacyTags = legacyMigrationPreview !== md;
 
   const allTags = useMemo(() => {
     void tagVersion;
     return TagIndexService.getAllTags();
   }, [tagVersion]);
-
-  const tagNotes = useMemo(() => {
-    void tagVersion;
-    return selectedTag ? TagIndexService.getTagFiles(selectedTag) : [];
-  }, [selectedTag, tagVersion]);
-
-  const resolveNoteByName = (name: string): NoteSummary | undefined =>
-    notes.find(
-      (n) =>
-        n.slug === name ||
-        n.title === name ||
-        getNoteDisplayTitle(n) === name ||
-        n.slug.endsWith(`/${name}`),
-    );
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -248,7 +241,7 @@ export default function RightDrawer({
             [
               ["search", "搜索", Search, "全局搜索 (⌘⇧F)"],
               ["toc", "大纲", ListTree, "文档大纲"],
-              ["meta", "文档", FileText, "文档属性、标签与操作"],
+              ["meta", "文档", FileText, "文档属性、YAML 迁移与操作"],
             ] as const
           ).map(([k, label, Icon, tip]) => {
             const active = tab === k;
@@ -538,135 +531,55 @@ export default function RightDrawer({
               )}
             </section>
 
-            {/* 2. 标签（收起时点击移除，展开全部标签后可增删） */}
-            <section className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider flex items-center gap-1.5">
-                  <Hash className="w-3.5 h-3.5" />
-                  <span>标签</span>
+            {(showAddFrontmatter || showMigrateLegacyTags) && (
+              <section className="space-y-2" data-frontmatter-migration="1">
+                <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
+                  YAML 文档属性
                 </div>
-                {allTags.length > 0 && (
+                {showAddFrontmatter && (
                   <button
                     type="button"
-                    data-tags-toggle-all="1"
-                    onClick={() => {
-                      setShowAllTags((v) => !v);
-                      onSelectTag(null);
-                    }}
-                    className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer"
+                    data-add-frontmatter="1"
+                    disabled={readOnly}
+                    onClick={onAddFrontmatter}
+                    title={readOnly ? "只读文档不能添加 YAML 文档属性" : "以当前展示标题和旧正文标签初始化 YAML；正文与路径保持不变"}
+                    className="w-full text-left px-2.5 py-2 rounded-md bg-t-bg/60 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    {showAllTags ? "仅看本篇" : `全部 (${allTags.length})`}
+                    <FilePlus2 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                    <span>添加 YAML 文档属性</span>
                   </button>
                 )}
-              </div>
-
-              {showAllTags ? (
-                allTags.length === 0 ? (
-                  <div className="text-[11px] text-[var(--text-tertiary)] pl-1">全库暂无标签</div>
-                ) : (
-                  <div className="space-y-1.5">
-                    <div className="text-[10.5px] text-[var(--text-tertiary)] pl-0.5">
-                      {readOnly || !hasActiveNote
-                        ? "当前文档不可编辑，无法增删标签"
-                        : "点击标签为当前文档添加或移除"}
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {allTags.map((tag) => {
-                        const attached = currentTagSet.has(tag);
-                        return (
-                          <button
-                            key={tag}
-                            type="button"
-                            data-all-tag={tag}
-                            aria-pressed={attached}
-                            disabled={readOnly || !hasActiveNote}
-                            title={
-                              readOnly || !hasActiveNote
-                                ? "当前文档不可编辑"
-                                : attached
-                                  ? `点击从本篇移除 #${tag}`
-                                  : `点击为本篇添加 #${tag}`
-                            }
-                            onClick={() => onToggleTag(tag)}
-                            className={`px-2 py-0.5 rounded-full text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                              attached
-                                ? "bg-t-accent/15 text-[var(--accent)] ring-1 ring-t-accent/45 font-medium"
-                                : "bg-t-bg/70 text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)]"
-                            }`}
-                          >
-                            {attached && <Check className="w-2.5 h-2.5 shrink-0" />}
-                            <span>#{tag}</span>
-                            <span className="opacity-60">{TagIndexService.getTagCount(tag)}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )
-              ) : selectedTag ? (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-[var(--accent)] truncate">
-                      #{selectedTag}
-                    </span>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onSearchTag(selectedTag)}
-                        className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer"
-                      >
-                        全文搜
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onSelectTag(null)}
-                        className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                      >
-                        返回
-                      </button>
-                    </div>
-                  </div>
-                  {tagNotes.length === 0 ? (
-                    <div className="text-[11px] text-[var(--text-tertiary)]">无关联文章</div>
-                  ) : (
-                    <div className="space-y-0.5">
-                      {tagNotes.map((slug) => {
-                        const note = resolveNoteByName(slug);
-                        return (
-                          <button
-                            key={slug}
-                            type="button"
-                            onClick={() => onOpenNote(note?.slug ?? slug)}
-                            className="w-full text-left px-2 py-1.5 rounded-md text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] truncate cursor-pointer"
-                          >
-                            {note ? getNoteDisplayTitle(note) : slug}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              ) : currentTags.length === 0 ? (
-                <div className="text-[11px] text-[var(--text-tertiary)] pl-1">本篇暂无标签</div>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {currentTags.map((tag) => (
+                {showMigrateLegacyTags && (
+                  <>
                     <button
-                      key={tag}
                       type="button"
-                      disabled={readOnly || !hasActiveNote}
-                      onClick={() => onToggleTag(tag)}
-                      title={readOnly || !hasActiveNote ? "当前文档不可编辑" : `点击从本篇移除 #${tag}`}
-                      className="px-2 py-0.5 rounded-full text-[11px] bg-t-bg/70 text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                      data-migrate-legacy-tags="1"
+                      disabled={readOnly || !canMigrateLegacyTags}
+                      onClick={onMigrateLegacyTags}
+                      title={readOnly
+                        ? "只读文档不能迁移标签"
+                        : canMigrateLegacyTags
+                          ? `将 ${pendingLegacyTags.length} 个旧正文标签合并到 YAML tags；正文保持不变`
+                          : "YAML tags 结构不支持自动合并，请先在源码模式修复"}
+                      className="w-full text-left px-2.5 py-2 rounded-md bg-t-bg/60 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      #{tag}
+                      <Hash className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                      <span>迁移 {pendingLegacyTags.length} 个旧正文标签到 YAML</span>
                     </button>
-                  ))}
-                </div>
-              )}
-            </section>
+                    {!canMigrateLegacyTags && (
+                      <p className="text-[11px] text-[var(--danger)]" role="alert">
+                        tags 结构不支持自动合并，请先在源码模式修复。
+                      </p>
+                    )}
+                  </>
+                )}
+                <p className="text-[11px] leading-relaxed text-[var(--text-tertiary)]">
+                  标签只在 YAML tags 中管理；正文 #tag 仅作为普通文本保留。
+                </p>
+              </section>
+            )}
 
-            {/* 3. 文档操作（原设置「文档与账号」中的文档操作迁移至此） */}
+            {/* 2. 文档操作（原设置「文档与账号」中的文档操作迁移至此） */}
             <section className="space-y-2">
               <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
                 文档操作

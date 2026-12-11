@@ -15,7 +15,7 @@
 // 兼容：同时能解析裸 HTML `<ruby>漢字<rt>かんじ</rt></ruby>`，方便从别处粘贴。
 // 渲染：输出 `<ruby>漢字<rt>かんじ</rt></ruby>`，样式见 Editor/theme.css 的 .md-ruby。
 //
-// 实现范式与 extensions/tag.ts 完全一致：
+// 实现范式
 //   - addInputRules：输入 `{{Ruby|…}}` 即时转成节点；
 //   - addStorage().markdown.serialize：存盘写回简写；
 //   - addStorage().markdown.parse.setup：解析时先把简写替换成 ruby 标签，

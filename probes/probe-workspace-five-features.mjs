@@ -238,7 +238,7 @@ try {
   );
   assert.equal(draftFrontendUrl, "/", "未发布草稿的前台按钮应指向主页 /");
 
-  // ── 验收 5：右侧栏「文档」重组 + 标签增删 + 设置「账号」精简 ──
+  // ── 验收 5：右侧栏「文档」重组 + 无正文标签增删区 + 设置「账号」精简 ──
   const drawerCheck = await tab1.ev(`(async () => {
     const aside = document.querySelector('aside.side-right');
     if (aside && getComputedStyle(aside).opacity === '0') {
@@ -253,25 +253,9 @@ try {
     const asideText = document.querySelector('aside.side-right')?.innerText || '';
     const hasEnableProtect = Boolean(document.querySelector('aside.side-right [data-enable-protect="1"]'));
 
-    // 展开全部标签
-    const expandBtn = document.querySelector('aside.side-right [data-tags-toggle-all="1"]');
-    expandBtn?.click();
-    await new Promise((r) => setTimeout(r, 250));
-
-    // 点击未添加的 #前端 → 应添加标签而不是切去筛选文章列表
-    const feBtnBefore = document.querySelector('aside.side-right [data-all-tag="前端"]');
-    const pressedBefore = feBtnBefore?.getAttribute('aria-pressed');
-    feBtnBefore?.click();
-    await new Promise((r) => setTimeout(r, 250));
-    const pressedAfterAdd = document.querySelector('aside.side-right [data-all-tag="前端"]')?.getAttribute('aria-pressed');
-    const stillExpanded = Boolean(document.querySelector('aside.side-right [data-all-tag="前端"]'));
-    const editorHasFeTag = (document.querySelector('.tiptap-editor .ProseMirror')?.innerText || '').includes('#前端');
-
-    // 再点一次 #前端 → 应移除标签
-    document.querySelector('aside.side-right [data-all-tag="前端"]')?.click();
-    await new Promise((r) => setTimeout(r, 250));
-    const pressedAfterRemove = document.querySelector('aside.side-right [data-all-tag="前端"]')?.getAttribute('aria-pressed');
-    const editorStillHasFeTag = (document.querySelector('.tiptap-editor .ProseMirror')?.innerText || '').includes('#前端');
+    const hasIndependentTagManager = Boolean(
+      aside?.querySelector('[data-tags-toggle-all="1"], [data-all-tag]'),
+    );
 
     // 打开设置弹窗，核对「账号」页签及内容
     const settingsBtn = Array.from(document.querySelectorAll('button')).find((b) =>
@@ -300,12 +284,7 @@ try {
         asideText.includes('复制 Markdown 源码') &&
         asideText.includes('删除当前文章'),
       hasEnableProtect,
-      pressedBefore,
-      pressedAfterAdd,
-      stillExpanded,
-      editorHasFeTag,
-      pressedAfterRemove,
-      editorStillHasFeTag,
+      hasIndependentTagManager,
       settingsNavLabels,
       hasAccountTab: settingsNavLabels.includes('账号'),
       hasOldDocAccountTab: settingsNavLabels.includes('文档与账号'),
@@ -318,12 +297,7 @@ try {
   assert.equal(drawerCheck.hasReadOnlyRow, true, "文章属性应包含是否只读");
   assert.equal(drawerCheck.hasDocActions, true, "文档操作应迁移至右侧栏");
   assert.equal(drawerCheck.hasEnableProtect, true, "非 Demo 模式下右侧栏应展示开启保护按钮");
-  assert.equal(drawerCheck.pressedBefore, "false", "初始 #前端 未添加");
-  assert.equal(drawerCheck.pressedAfterAdd, "true", "点击 #前端 后应点亮为已添加");
-  assert.equal(drawerCheck.stillExpanded, true, "点击后应留在全部标签增删态而非跳转筛选列表");
-  assert.equal(drawerCheck.editorHasFeTag, true, "编辑器文档应已写入 #前端");
-  assert.equal(drawerCheck.pressedAfterRemove, "false", "再次点击 #前端 后应移除");
-  assert.equal(drawerCheck.editorStillHasFeTag, false, "编辑器文档应已移除 #前端");
+  assert.equal(drawerCheck.hasIndependentTagManager, false, "右侧栏不应残留正文标签增删区");
   assert.equal(drawerCheck.hasAccountTab, true, "设置导航应包含「账号」");
   assert.equal(drawerCheck.hasOldDocAccountTab, false, "设置导航不应再有「文档与账号」");
   assert.equal(drawerCheck.modalHasOldDocActions, false, "设置「账号」页不应残留文档操作");

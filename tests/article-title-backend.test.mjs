@@ -290,3 +290,121 @@ test("P02: Vault list and every search synchronization path preserve both title 
     await rm(env.tmp, { recursive: true, force: true });
   }
 });
+
+test("P04: YAML title and tags update Notes APIs and both search paths without changing identity", async () => {
+  for (const basePath of ["", "/demo"]) {
+    const env = await createTempEnv("tydora-p04-yaml-api-");
+    const server = await startBlogServer({
+      rootDir: env.rootDir,
+      staticDir: env.staticDir,
+      assetsDir: env.assetsDir,
+      port: 0,
+      noAuth: true,
+      basePath,
+      buildId: "dev",
+    });
+
+    try {
+      const base = `http://127.0.0.1:${server.address().port}${basePath}`;
+      const slug = "metadata/yaml-source";
+      const initialMd = [
+        "---",
+        "title: 初始 YAML 标题",
+        "tags: [initial-tag]",
+        "---",
+        "# 初始正文 H1",
+        "",
+        "#body-only",
+        "",
+        "initial body",
+      ].join("\n");
+      const created = await requestJson(base, "POST", "/api/notes", {
+        slug,
+        title: "旧信封标题",
+        md: initialMd,
+      });
+      assert.equal(created.res.status, 201);
+
+      const list1 = await requestJson(base, "GET", "/api/notes");
+      const summary1 = list1.data.find((note) => note.slug === slug);
+      assert.equal(summary1.title, "旧信封标题");
+      assert.equal(summary1.displayTitle, "初始 YAML 标题");
+      const detail1 = await requestJson(base, "GET", `/api/notes/${slug}`);
+      assert.equal(detail1.data.title, "旧信封标题");
+      assert.equal(detail1.data.displayTitle, "初始 YAML 标题");
+      assert.equal(detail1.data.md, initialMd);
+      assert.equal(detail1.res.headers.get("etag"), `"${created.data.docId}:1"`);
+      assertSingleTitleResult(
+        (await requestJson(base, "GET", `/api/search?q=${encodeURIComponent("初始 YAML 标题")}`)).data,
+        slug,
+        "初始 YAML 标题",
+        "旧信封标题",
+      );
+      const rebuildsBeforeUpdate = server._services.vault.getSearchIndexStats().rebuildCount;
+
+      const updatedMd = initialMd
+        .replace("title: 初始 YAML 标题", "title: 更新后 YAML 标题")
+        .replace("tags: [initial-tag]", "tags: [updated-tag]")
+        .replace("# 初始正文 H1", "# 更新后正文 H1");
+      const updated = await requestJson(base, "PUT", `/api/notes/${slug}`, {
+        title: "旧信封标题",
+        displayTitle: "不得持久化的伪造标题",
+        md: updatedMd,
+        expectedRevision: created.data.revision,
+        expectedDocId: created.data.docId,
+      });
+      assert.equal(updated.res.status, 200);
+      assert.equal(updated.data.revision, 2);
+      assertSingleTitleResult(
+        (await requestJson(base, "GET", `/api/search?q=${encodeURIComponent("更新后 YAML 标题")}`)).data,
+        slug,
+        "更新后 YAML 标题",
+        "旧信封标题",
+      );
+      assert.equal(server._services.vault.getSearchIndexStats().rebuildCount, rebuildsBeforeUpdate);
+
+      const list2 = await requestJson(base, "GET", "/api/notes");
+      const summary2 = list2.data.find((note) => note.slug === slug);
+      assert.equal(summary2.slug, slug);
+      assert.equal(summary2.title, "旧信封标题");
+      assert.equal(summary2.displayTitle, "更新后 YAML 标题");
+      const detail2 = await requestJson(base, "GET", `/api/notes/${slug}`);
+      assert.equal(detail2.data.title, "旧信封标题");
+      assert.equal(detail2.data.displayTitle, "更新后 YAML 标题");
+      assert.equal(detail2.data.md, updatedMd);
+      const persisted = parseTydoraDocument(
+        await readFile(path.join(env.rootDir, "vault", "metadata", "yaml-source.tydora"), "utf8"),
+      );
+      assert.equal(persisted.title, "旧信封标题");
+      assert.equal(persisted.body, updatedMd);
+
+      for (const query of ["更新后 YAML 标题", "旧信封标题", slug]) {
+        assertSingleTitleResult(
+          (await requestJson(base, "GET", `/api/search?q=${encodeURIComponent(query)}`)).data,
+          slug,
+          "更新后 YAML 标题",
+          "旧信封标题",
+        );
+      }
+      assert.equal((await requestJson(base, "GET", `/api/search?q=${encodeURIComponent("初始 YAML 标题")}`)).data.totalFiles, 0);
+      assert.equal((await requestJson(base, "GET", "/api/search?q=%23updated-tag")).data.totalFiles, 1);
+      assert.equal((await requestJson(base, "GET", "/api/search?q=%23initial-tag")).data.totalFiles, 0);
+      assert.equal((await requestJson(base, "GET", "/api/search?q=%23body-only")).data.totalFiles, 0);
+
+      server._services.vault._corruptSearchIndexForTest();
+      assertSingleTitleResult(
+        (await requestJson(base, "GET", `/api/search?q=${encodeURIComponent("旧信封标题")}`)).data,
+        slug,
+        "更新后 YAML 标题",
+        "旧信封标题",
+      );
+      const fallbackTag = (await requestJson(base, "GET", "/api/search?q=%23updated-tag")).data;
+      assert.equal(fallbackTag.totalFiles, 1);
+      assert.equal(fallbackTag.results[0].displayTitle, "更新后 YAML 标题");
+      assert.equal((await requestJson(base, "GET", "/api/search?q=%23body-only")).data.totalFiles, 0);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      await rm(env.tmp, { recursive: true, force: true });
+    }
+  }
+});

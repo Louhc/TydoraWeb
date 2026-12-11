@@ -1,7 +1,8 @@
 import MarkdownIt from "markdown-it";
+import { readDocumentMetadata } from "./frontmatter-format";
 import { normalizeHeadingText, splitFrontmatter } from "./tydora-format";
 
-export type ArticleTitleSource = "h1" | "metadata" | "slug" | "fallback";
+export type ArticleTitleSource = "frontmatter" | "h1" | "metadata" | "slug" | "fallback";
 
 export interface ArticleH1 {
   text: string;
@@ -61,6 +62,11 @@ export function resolveArticleTitle(input: {
   metadataTitle?: string | null;
   body?: string | null;
 }): ArticleTitleResolution {
+  const { title } = readDocumentMetadata(input.body);
+  if (title) {
+    return { displayTitle: title, source: "frontmatter", headingLine: null };
+  }
+
   const h1 = extractFirstArticleH1(input.body);
   if (h1) {
     return { displayTitle: h1.text, source: "h1", headingLine: h1.line };

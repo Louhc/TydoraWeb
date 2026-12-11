@@ -18,9 +18,8 @@ import {
   X,
 } from "lucide-react";
 import { validateSlug } from "@shared/tydora-format";
-import { resolveArticleTitle } from "@shared/article-title";
 import { createInitialSlideDeck } from "@shared/slides-format";
-import { createInitialDocumentBody } from "@shared/paper-format";
+import { createInitialDocumentBody } from "@shared/frontmatter-format";
 import type { NoteSummary } from "../../api/notesApi";
 import { renderTemplateContent, type ArticleTemplate } from "../../state/useTemplates";
 import TemplateEditorForm from "../settings/TemplateEditorForm";
@@ -256,28 +255,17 @@ export default function NewArticleView({
     });
   }, [docType, selectedTemplate, resolvedTitle, finalSlug, dir]);
 
+  const documentTitle = resolvedTitle || (docType === "slides" ? "未命名演示" : "未命名文章");
   const initialMd = useMemo(
     () => docType === "slides"
-      ? createInitialSlideDeck(resolvedTitle || "未命名演示")
+      ? createInitialSlideDeck(documentTitle)
       : createInitialDocumentBody({
         docType,
-        title: resolvedTitle || "未命名文章",
+        title: documentTitle,
         templateMd: previewMd,
       }),
-    [docType, resolvedTitle, previewMd],
+    [docType, documentTitle, previewMd],
   );
-
-  const titlePreview = useMemo(
-    () => resolveArticleTitle({ slug: finalSlug, metadataTitle: title, body: initialMd }),
-    [finalSlug, title, initialMd],
-  );
-
-  const titleSourceLabel = {
-    h1: "正文 H1",
-    metadata: "备用标题",
-    slug: "文件名",
-    fallback: "固定兜底",
-  }[titlePreview.source];
 
   const selectPdf = (file: File | undefined) => {
     if (!file) return;
@@ -350,7 +338,7 @@ export default function NewArticleView({
         {/* 主标题输入：与编辑器正文标题完全同尺幅、零跳动 */}
         <div className="border-b border-t-border/35 pb-4">
           <label htmlFor="tydora-new-title" className="block mb-2 text-xs font-medium text-[var(--text-secondary)]">
-            文章标题
+            文档标题
           </label>
           <input
             ref={titleInputRef}
@@ -368,27 +356,25 @@ export default function NewArticleView({
               }
             }}
             disabled={submitting}
-            aria-label="备用标题（新建文章）"
-            placeholder="输入文章标题..."
+            aria-label="文档标题（新建文章）"
+            placeholder="输入文档标题..."
             className="w-full bg-transparent border-0 outline-none text-[28px] sm:text-[32px] font-bold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] leading-tight disabled:opacity-60"
           />
           <div className="mt-3 space-y-2 text-[11px] leading-relaxed text-[var(--text-tertiary)]">
             <p className="m-0">
-              正文第一个一级标题（H1）优先作为博客展示标题；没有 H1 时使用这里填写的备用标题。文章路径只决定 URL。
+              这里填写正式文档名称，将写入 YAML Frontmatter 的 title，并用于生成默认路径。创建后可在文档属性中修改；正文 H1 与文章路径不会随标题联动。
             </p>
             <div
               data-title-preview="1"
-              data-title-source={titlePreview.source}
               className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-md bg-t-panel/50 px-2.5 py-2"
             >
-              <span className="shrink-0">预计博客标题</span>
+              <span className="shrink-0">将写入 YAML title</span>
               <span
                 data-preview-display-title="1"
                 className="min-w-0 break-words text-xs font-medium text-[var(--text-primary)]"
               >
-                {titlePreview.displayTitle}
+                {documentTitle}
               </span>
-              <span className="shrink-0">来源：{titleSourceLabel}</span>
             </div>
           </div>
         </div>

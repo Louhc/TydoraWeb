@@ -85,6 +85,17 @@ test("renderer hides only the resolved H1 after an introduction and excludes it 
   assert.equal(setext.rendered.excerpt, "Setext 引言 Setext 正文");
 });
 
+test("YAML title preserves even identical body H1s and exposes only document tags", () => {
+  const md = "---\ntitle: 同名\ntags: [one, 'two, three']\n---\n# 同名\n\n#legacy\n\n# 后续";
+  const { resolution, rendered } = renderWithResolvedTitle(md, "same", "备用");
+  assert.deepEqual(resolution, { displayTitle: "同名", source: "frontmatter", headingLine: null });
+  assert.match(rendered.html, /<h1>同名<\/h1>/);
+  assert.match(rendered.html, /<h1>后续<\/h1>/);
+  assert.deepEqual(rendered.tags, ["one", "two, three"]);
+  assert.match(rendered.html, /<p>#legacy<\/p>/);
+  assert.doesNotMatch(rendered.html, /md-tag|\?tag=legacy/);
+});
+
 test("renderer preserves all body headings when title does not come from an H1", () => {
   const markdown = "## 二级标题\n\n正文\n\n### 三级标题";
   const { resolution, rendered } = renderWithResolvedTitle(markdown, "nested/no-h1", "");
@@ -110,7 +121,7 @@ test("ordinary article template uses displayTitle for its title and description 
       excerpt: "",
       words: 0,
       readingMinutes: 1,
-      tags: [],
+      tags: ["yaml-tag"],
     },
     bodyHtml: "<p>正文</p>",
     toc: [],
@@ -120,9 +131,13 @@ test("ordinary article template uses displayTitle for its title and description 
     searchIndex: [],
     basePath: "/demo",
     assetVersion: "test",
+    siteOrigin: "https://blog.example.test",
   });
   assert.match(html, /<title>展示 &lt;标题&gt; · LOUHC&#39;s BLOG<\/title>/);
   assert.match(html, /<meta name="description" content="展示 &lt;标题&gt;">/);
+  assert.match(html, /<meta property="og:title" content="展示 &lt;标题&gt;">/);
+  assert.match(html, /<meta property="article:tag" content="yaml-tag">/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/blog.example.test\/demo\/nested\/slug.html">/);
   assert.match(html, /<h1 class="article-title">展示 &lt;标题&gt;<\/h1>/);
   assert.match(html, /href="\/demo\/edit\/\?file=nested%2Fslug"/);
 });
@@ -134,15 +149,15 @@ test("SSG unifies home, archive, article, navigation, search, SEO and paper titl
     const docs = new Map([
       ["nested/alpha", {
         title: "Alpha Metadata",
-        body: "# Alpha H1\n\nAlpha body",
+        body: "---\ntitle: Alpha H1\ntags: [alpha-yaml]\n---\n# Alpha Body H1\n\nAlpha body",
         updated: 100,
       }],
       ["paper-note", {
         title: "Paper Metadata",
         body: setPaperMeta(
-          "Paper introduction\n\n# Paper Note H1\n\nPaper note body",
+          "Paper introduction\n\n# Paper Body H1\n\nPaper note body",
           createPaperMeta("Original Paper Title"),
-        ),
+        ).replace("---\n", "---\ntitle: Paper Note H1\ntags: [paper-yaml]\n"),
         updated: 400,
       }],
       ["gamma", {
@@ -152,7 +167,7 @@ test("SSG unifies home, archive, article, navigation, search, SEO and paper titl
       }],
       ["beta", {
         title: "Beta Metadata",
-        body: "Beta intro\n\n# Beta H1\n\nBeta body\n\n# Beta Second",
+        body: "---\ntitle: Beta H1\ntags: [beta-yaml]\n---\nBeta intro\n\n# Beta Body H1\n\nBeta body\n\n#body-only\n\n# Beta Second",
         updated: 200,
       }],
     ]);
@@ -186,10 +201,20 @@ test("SSG unifies home, archive, article, navigation, search, SEO and paper titl
       assert.ok(home.indexOf("gamma") < home.indexOf("Beta H1"));
       assert.ok(home.includes(`href="${prefix}/nested/alpha.html"`));
       assert.ok(home.includes(`href="${prefix}/static/blog.css`));
+      for (const tag of ["alpha-yaml", "paper-yaml", "beta-yaml"]) {
+        assert.ok(home.includes(`data-tag="${tag}"`), `home YAML tag: ${tag}`);
+      }
+      assert.doesNotMatch(home, /data-tag="body-only"/);
 
       assert.match(beta, /<title>Beta H1 · LOUHC&#39;s BLOG<\/title>/);
+      assert.match(beta, /<meta property="og:title" content="Beta H1">/);
+      assert.match(beta, /<meta property="article:tag" content="beta-yaml">/);
+      assert.doesNotMatch(beta, /<meta property="article:tag" content="body-only">/);
+      assert.match(beta, new RegExp(`<link rel="canonical" href="https://blog.example.test${prefix}/beta.html">`));
       assert.match(beta, /<h1 class="article-title">Beta H1<\/h1>/);
+      assert.match(beta, /<h1>Beta Body H1<\/h1>/);
       assert.match(beta, /<h1>Beta Second<\/h1>/);
+      assert.match(beta, /<p>#body-only<\/p>/);
       assert.equal((beta.match(/<h1 class="article-title">Beta H1<\/h1>/g) || []).length, 1);
       assert.ok(beta.includes("Beta intro"));
       const description = beta.match(/<meta name="description" content="([^"]*)">/);
@@ -210,9 +235,11 @@ test("SSG unifies home, archive, article, navigation, search, SEO and paper titl
       assert.match(paper, /<h1 class="article-title">Paper Note H1<\/h1>/);
       assert.match(paper, /<title>Paper Note H1 · 论文笔记 · LOUHC&#39;s BLOG<\/title>/);
       assert.match(paper, /<meta property="og:title" content="Paper Note H1">/);
+      assert.match(paper, /<meta property="article:tag" content="paper-yaml">/);
       assert.match(paper, /<dt>原论文<\/dt><dd>Original Paper Title<\/dd>/);
       assert.doesNotMatch(paper, /<h1 class="article-title">Original Paper Title<\/h1>/);
       assert.match(paper, /Paper introduction/);
+      assert.match(paper, /<h1>Paper Body H1<\/h1>/);
       const canonical = `https://blog.example.test${prefix}/paper-note.html`;
       assert.ok(paper.includes(`<link rel="canonical" href="${canonical}">`));
       const manifest = readJsonBlock(paper, "paper-manifest");
@@ -251,7 +278,7 @@ test("SSG WikiLinks keep exact slugs and resolve only unique title or basename a
       ].join("\n"),
       updated: 900,
     }],
-    ["unique-target", { title: "旧标题", body: "# 唯一标题\n\n目标", updated: 100 }],
+    ["unique-target", { title: "旧标题", body: "---\ntitle: 唯一标题\n---\n# 旧正文 H1\n\n目标", updated: 100 }],
     ["alias-collision", { title: "旧标题", body: "# unique-target\n\n冲突标题", updated: 200 }],
     ["nested/shared", { title: "一", body: "nested body", updated: 300 }],
     ["other/shared", { title: "二", body: "other body", updated: 400 }],

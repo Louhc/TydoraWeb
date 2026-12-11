@@ -5,8 +5,10 @@ import {
   createPaperMeta,
   decodePaperRef,
   encodePaperRef,
+  parseFrontmatter,
   parsePaperMeta,
   parseTydoraDocument,
+  readDocumentMetadata,
   serializePaperRef,
   serializeTydoraDocument,
   setPaperMeta,
@@ -27,8 +29,36 @@ test("legacy and ordinary .tydora documents remain unchanged without paper metad
   assert.equal(parsed.body, "---\ntags: [日语]\ncustom: 保留我\n---\n\n正文");
   assert.equal(parsePaperMeta(parsed.body), null);
   assert.equal(parseTydoraDocument(serializeTydoraDocument(parsed)).body, parsed.body);
-  assert.equal(createInitialDocumentBody({ docType: "normal", title: "空白" }), "");
-  assert.equal(createInitialDocumentBody({ docType: "normal", title: "模板", templateMd: "## 正文" }), "## 正文");
+});
+
+test("new normal documents always start with public title and tags frontmatter", () => {
+  assert.equal(
+    createInitialDocumentBody({ docType: "normal", title: "空白" }),
+    "---\ntitle: 空白\ntags: []\n---",
+  );
+  assert.equal(
+    createInitialDocumentBody({ docType: "normal", title: "模板", templateMd: "## 正文" }),
+    "---\ntitle: 模板\ntags: []\n---\n## 正文",
+  );
+  assert.equal(
+    createInitialDocumentBody({ docType: "normal", title: "  " }),
+    '---\ntitle: ""\ntags: []\n---',
+  );
+});
+
+test("template frontmatter merges public fields without nesting or duplicating YAML blocks", () => {
+  const merged = createInitialDocumentBody({
+    docType: "normal",
+    title: "文档",
+    templateMd: "---\ntags: [a]\ncustom: keep\n---\n\n## 正文\n",
+  });
+  assert.equal(merged, "---\ntags: [a]\ncustom: keep\ntitle: 文档\n---\n\n## 正文\n");
+  assert.equal((merged.match(/^---$/gm) || []).length, 2);
+  assert.deepEqual(readDocumentMetadata(merged), { title: "文档", tags: ["a"] });
+
+  // 模板围栏损坏时整份保持原样，绝不另起一个 YAML 块包裹原文。
+  const broken = "---\ntitle: unclosed\n\n正文";
+  assert.equal(createInitialDocumentBody({ docType: "normal", title: "文档", templateMd: broken }), broken);
 });
 
 test("new paper reading progress defaults to fit-width without changing the schema", () => {
@@ -80,12 +110,18 @@ test("paper notes can be created without PDF and with a custom template", () => 
     templateMd: "## 研究问题\n\n## 我的理解",
   });
   const meta = parsePaperMeta(body);
-  assert.equal(meta?.title, "格密码论文");
+  // 顶层 title 是笔记文档名称；paper.title 表示原论文标题，两者互不覆盖。
+  assert.equal(meta?.title, "");
+  assert.deepEqual(readDocumentMetadata(body), { title: "格密码论文", tags: [] });
+  assert.equal(parseFrontmatter(body).kind, "paper");
   assert.equal(meta?.pdfUrl, "");
   assert.equal(meta?.pdfHash, "");
   assert.equal(meta?.pageCount, null);
+  assert.equal(meta?.readingProgress.scaleMode, "width");
   assert.match(body, /## 研究问题/);
   assert.match(body, /## 我的理解/);
+  assert.equal((body.match(/^---$/gm) || []).length, 2);
+  assert.equal(body.split("\n").filter((line) => line.startsWith("paper:")).length, 1);
 });
 
 test("PaperRef codec preserves all anchor fields, Unicode and multiple PDF rectangles", () => {

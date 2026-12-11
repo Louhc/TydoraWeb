@@ -215,7 +215,7 @@ try {
   }
 
   const slug = "p02-live-title";
-  const initialMd = "# 浏览器初始 H1\n\n初始正文-marker";
+  const initialMd = "---\ntitle: 浏览器 YAML 标题\ntags: []\n---\n# 浏览器初始 H1\n\n初始正文-marker";
   const created = await api("POST", "/api/notes", {
     slug,
     title: "浏览器备用标题",
@@ -241,94 +241,96 @@ try {
   first = await openPage(cdpBase, `${origin}/edit/?file=${encodeURIComponent(slug)}`);
   const pageA = first.cdp;
   await waitFor(
-    async () => (await headerState(pageA)).displayTitle === "浏览器初始 H1",
+    async () => (await headerState(pageA)).displayTitle === "浏览器 YAML 标题",
     "首个标签初始展示标题",
   );
   let state = await headerState(pageA);
-  assert.equal(state.metadataTitle, "浏览器备用标题");
-  assert.ok(state.sidebarTitles.includes("浏览器初始 H1"));
+  assert.equal(state.metadataTitle, null);
+  assert.ok(state.sidebarTitles.includes("浏览器 YAML 标题"));
   assert.ok(!state.sidebarTitles.includes("浏览器备用标题"));
+  assert.ok(!state.sidebarTitles.includes("浏览器初始 H1"));
 
   await switchToSource(pageA);
   second = await openPage(cdpBase, `${origin}/edit/?file=${encodeURIComponent(slug)}`);
   const pageB = second.cdp;
   await waitFor(
-    async () => (await headerState(pageB)).displayTitle === "浏览器初始 H1",
+    async () => (await headerState(pageB)).displayTitle === "浏览器 YAML 标题",
     "第二个标签初始展示标题",
   );
 
-  const updatedMd = "# 浏览器即时 H1\n\n更新正文-marker";
+  const updatedMd = "---\ntitle: 浏览器即时 YAML\ntags: []\n---\n# 浏览器即时 H1\n\n更新正文-marker";
   await replaceSource(pageA, updatedMd);
   state = await headerState(pageA);
-  assert.equal(state.displayTitle, "浏览器即时 H1");
-  assert.equal(state.metadataTitle, "浏览器备用标题");
-  assert.ok(state.sidebarTitles.includes("浏览器即时 H1"));
+  assert.equal(state.displayTitle, "浏览器即时 YAML");
+  assert.equal(state.metadataTitle, null);
+  assert.ok(state.sidebarTitles.includes("浏览器即时 YAML"));
   await waitFor(
-    async () => (await headerState(pageB)).displayTitle === "浏览器即时 H1",
-    "跨标签 H1 即时同步",
+    async () => (await headerState(pageB)).displayTitle === "浏览器即时 YAML",
+    "跨标签 YAML 标题即时同步",
   );
-  assert.equal((await headerState(pageB)).metadataTitle, "浏览器备用标题");
-  await waitFor(async () => (await api("GET", `/api/notes/${slug}`)).data.revision === 2, "H1 自动保存");
+  assert.equal((await headerState(pageB)).metadataTitle, null);
+  await waitFor(async () => (await api("GET", `/api/notes/${slug}`)).data.revision === 2, "YAML 标题自动保存");
   const saved2 = await api("GET", `/api/notes/${slug}`);
   assert.equal(saved2.data.title, "浏览器备用标题");
-  assert.equal(saved2.data.displayTitle, "浏览器即时 H1");
+  assert.equal(saved2.data.displayTitle, "浏览器即时 YAML");
   assert.equal(saved2.data.md, updatedMd);
   assert.ok(pageA.savePayloads.length >= 1);
   assert.ok(pageA.savePayloads.every((payload) => payload.title === "浏览器备用标题"));
   assert.ok(pageA.savePayloads.every((payload) => !Object.hasOwn(payload, "displayTitle")));
 
-  const withoutH1 = "只有正文，没有一级标题-marker";
+  const withoutH1 = "---\ntitle: 浏览器即时 YAML\ntags: []\n---\n只有正文，没有一级标题-marker";
   await replaceSource(pageA, withoutH1);
   await waitFor(
-    async () => (await headerState(pageA)).displayTitle === "浏览器备用标题",
-    "删除 H1 后本地回退元数据",
+    async () => (await headerState(pageA)).displayTitle === "浏览器即时 YAML",
+    "删除 H1 后 YAML 标题保持不变",
   );
   await waitFor(
-    async () => (await headerState(pageB)).displayTitle === "浏览器备用标题",
-    "删除 H1 后跨标签回退",
+    async () => (await headerState(pageB)).displayTitle === "浏览器即时 YAML",
+    "删除 H1 后跨标签标题保持不变",
   );
   await waitFor(async () => (await api("GET", `/api/notes/${slug}`)).data.revision === 3, "删除 H1 自动保存");
   const saved3 = await api("GET", `/api/notes/${slug}`);
   assert.equal(saved3.data.title, "浏览器备用标题");
-  assert.equal(saved3.data.displayTitle, "浏览器备用标题");
+  assert.equal(saved3.data.displayTitle, "浏览器即时 YAML");
   assert.equal(saved3.data.md, withoutH1);
 
-  await selectAllAndInsert(pageA, 'input[aria-label="备用标题（元数据）"]', "浏览器新备用标题");
+  const renamedTitleMd = "---\ntitle: 浏览器新 YAML 标题\ntags: []\n---\n只有正文，没有一级标题-marker";
+  await replaceSource(pageA, renamedTitleMd);
   await waitFor(
-    async () => (await headerState(pageA)).displayTitle === "浏览器新备用标题",
-    "备用标题编辑即时展示",
+    async () => (await headerState(pageA)).displayTitle === "浏览器新 YAML 标题",
+    "YAML 标题编辑即时展示",
   );
-  await waitFor(async () => (await api("GET", `/api/notes/${slug}`)).data.revision === 4, "备用标题自动保存");
+  await waitFor(async () => (await api("GET", `/api/notes/${slug}`)).data.revision === 4, "YAML 标题自动保存");
   const saved4 = await api("GET", `/api/notes/${slug}`);
-  assert.equal(saved4.data.title, "浏览器新备用标题");
-  assert.equal(saved4.data.displayTitle, "浏览器新备用标题");
-  assert.equal(saved4.data.md, withoutH1);
+  assert.equal(saved4.data.title, "浏览器备用标题");
+  assert.equal(saved4.data.displayTitle, "浏览器新 YAML 标题");
+  assert.equal(saved4.data.md, renamedTitleMd);
 
-  const finalMd = "# 浏览器最终 H1\n\n最终正文-marker";
+  const finalMd = "---\ntitle: 浏览器新 YAML 标题\ntags: []\n---\n# 浏览器最终 H1\n\n最终正文-marker";
   await replaceSource(pageA, finalMd);
   await waitFor(async () => (await api("GET", `/api/notes/${slug}`)).data.revision === 5, "再次添加 H1 自动保存");
   const saved5 = await api("GET", `/api/notes/${slug}`);
-  assert.equal(saved5.data.title, "浏览器新备用标题");
-  assert.equal(saved5.data.displayTitle, "浏览器最终 H1");
+  assert.equal(saved5.data.title, "浏览器备用标题");
+  assert.equal(saved5.data.displayTitle, "浏览器新 YAML 标题");
   assert.equal(saved5.data.md, finalMd);
   assert.ok(pageA.savePayloads.every((payload) => !Object.hasOwn(payload, "displayTitle")));
 
-  for (const query of ["浏览器最终 H1", "浏览器新备用标题", slug]) {
+  for (const query of ["浏览器新 YAML 标题", "浏览器备用标题", slug]) {
     const result = await api("GET", `/api/search?q=${encodeURIComponent(query)}`);
     assert.equal(result.data.totalFiles, 1, `搜索 ${query}`);
-    assert.equal(result.data.results[0].displayTitle, "浏览器最终 H1");
-    assert.equal(result.data.results[0].metadataTitle, "浏览器新备用标题");
+    assert.equal(result.data.results[0].displayTitle, "浏览器新 YAML 标题");
+    assert.equal(result.data.results[0].metadataTitle, "浏览器备用标题");
   }
 
   await pageA.eval(`(() => {
     const input = document.querySelector('input[aria-label="全局搜索"]');
     if (!input) return false;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "浏览器新备用标题");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "浏览器备用标题");
     input.dispatchEvent(new Event("input", { bubbles: true }));
     return true;
   })()`);
   await waitFor(
-    () => pageA.eval(`[...document.querySelectorAll('button[title="${slug}"]')].some((el) => el.textContent.includes("浏览器最终 H1"))`),
+    () => pageA.eval(`[...document.querySelectorAll('button[title="${slug}"]')].some((el) => el.textContent.includes("浏览器新 YAML 标题"))`),
     "搜索 UI 使用展示标题检索旧元数据",
   );
 
@@ -352,15 +354,15 @@ try {
   await pageA.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
   await waitFor(async () => (await api("GET", `/api/notes/${renamedSlug}`)).status === 200, "侧栏重命名完成");
   const renamed = await api("GET", `/api/notes/${renamedSlug}`);
-  assert.equal(renamed.data.title, "浏览器新备用标题");
-  assert.equal(renamed.data.displayTitle, "浏览器最终 H1");
+  assert.equal(renamed.data.title, "浏览器备用标题");
+  assert.equal(renamed.data.displayTitle, "浏览器新 YAML 标题");
   assert.equal(renamed.data.md, finalMd);
   assert.equal((await api("GET", `/api/notes/${slug}`)).status, 404);
   await waitFor(
-    async () => (await headerState(pageA)).displayTitle === "浏览器最终 H1",
+    async () => (await headerState(pageA)).displayTitle === "浏览器新 YAML 标题",
     "重命名后编辑器展示标题保持",
   );
-  assert.equal((await headerState(pageA)).metadataTitle, "浏览器新备用标题");
+  assert.equal((await headerState(pageA)).metadataTitle, null);
 
   const readOnlySlug = "browser/p02-read-only";
   const readOnlyMd = "# 只读展示 H1\n\n只读正文";
@@ -376,6 +378,9 @@ try {
   assert.equal(state.displayTitle, "只读展示 H1");
   assert.equal(state.metadataTitle, null);
   assert.ok(await pageA.eval(`document.body.innerText.includes("此文章已开启只读保护")`));
+  await pageA.eval(`document.querySelector('#right-tab-meta').click()`);
+  await waitFor(() => pageA.eval(`document.querySelector('button[data-add-frontmatter="1"]')?.disabled === true`), "只读文档禁用 YAML 迁移");
+  assert.equal(await pageA.eval(`document.body.innerText.includes("只读正文")`), true);
   const denied = await api("PUT", `/api/notes/${readOnlySlug}`, {
     title: "只读覆盖",
     md: "denied",
@@ -386,7 +391,7 @@ try {
 
   assert.deepEqual(pageA.errors, []);
   assert.deepEqual(pageB.errors, []);
-  console.log("PASS P02 browser: H1 immediate title, metadata fallback, autosave isolation, cross-tab sync, search UI, path-only rename, and read-only protection");
+  console.log("PASS P02 browser: YAML title priority, independent H1, autosave isolation, cross-tab sync, search UI, path-only rename, and read-only migration protection");
   console.log(`PASS P02 browser: ${pageA.savePayloads.length} autosave PUT payloads contained metadata title/md and no displayTitle`);
 } finally {
   if (second?.targetId) await fetch(`${cdpBase}/json/close/${second.targetId}`).catch(() => {});

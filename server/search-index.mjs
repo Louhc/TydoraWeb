@@ -10,7 +10,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { readFile, stat } from "node:fs/promises";
 import {
-  extractTagsFromMarkdown,
+  extractFrontmatterTags,
   foldQuery,
   foldText,
   matchContent,
@@ -59,7 +59,7 @@ export function createSearchIndex({
     const hasRuby = foldedBody.includes("{{ruby");
     const foldedRubyBase = hasRuby ? foldText(rubyExpandedLine(body, "base").toLowerCase()) : "";
     const foldedRubyRt = hasRuby ? foldText(rubyExpandedLine(body, "rt").toLowerCase()) : "";
-    const tags = extractTagsFromMarkdown(body);
+    const tags = extractFrontmatterTags(body);
     const bodyBytes = Buffer.byteLength(body, "utf8");
 
     let cachedBody = null;
@@ -280,7 +280,7 @@ export function createSearchIndex({
         const displayTitle = resolveArticleTitle({ slug, metadataTitle, body }).displayTitle;
 
         if (tagFilter) {
-          const fileTags = extractTagsFromMarkdown(body);
+          const fileTags = extractFrontmatterTags(body);
           if (!fileTags.some((t) => matchesTagQuery(t, tagFilter))) {
             continue;
           }

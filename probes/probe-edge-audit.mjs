@@ -106,7 +106,7 @@ check("B 标题ruby+锚点", b.heads[0]?.ruby && b.anchors.length >= 3, JSON.str
 check("B 重复标题锚点唯一", new Set(b.anchors).size === b.anchors.length, JSON.stringify(b.anchors));
 check("B 表格单元格ruby不被竖线劈裂", b.tableCells === 2 && b.tableRuby, `cells=${b.tableCells} text=${b.tableText}`);
 check("B callout内模板", b.callout && b.calloutRuby);
-check("B 标签豁免集合", JSON.stringify(b.tags.sort()) === JSON.stringify(["code-tag-inline", "实标签"].sort()), JSON.stringify(b.tags));
+check("B 正文标签不再生成特殊节点", b.tags.length === 0, JSON.stringify(b.tags));
 check("B 数学正常+坏公式错误标记", b.mathOk && b.mathErr, `ok=${b.mathOk} err=${b.mathErr}`);
 check("B 链接文字ruby", b.linkRuby);
 

@@ -16,7 +16,7 @@ interface GlobalSearchPanelProps {
 /**
  * 右侧栏全局搜索面板（迁移自桌面端 Tydora 边栏全文搜索）：
  * - 支持全库标题 / 路径 / 正文搜索；
- * - 支持 `#标签` 与 `#标签 关键字` 组合筛选；
+ * - 支持 `#标签` 与 `#标签 关键字` 组合筛选（仅匹配 YAML tags）；
  * - 支持 T1 繁简 / 异体字等价折叠（凍＝冻）与 `{{Ruby|本体|读音}}` 三形命中；
  * - 点击文章或具体命中行自动打开并跳转高亮，清空搜索框自动清除正文高亮。
  */
@@ -155,7 +155,7 @@ export default function GlobalSearchPanel({
                 支持繁简 / 异体字等价（如 <span className="font-mono text-[var(--text-secondary)]">凍＝冻</span>）、注音本体与读音匹配。
               </p>
               <p className="text-[var(--text-tertiary)]">
-                输入 <span className="font-mono text-[var(--accent)]">#标签 关键字</span> 可按标签范围检索。
+                输入 <span className="font-mono text-[var(--accent)]">#标签 关键字</span> 可按 YAML 标签范围检索。
               </p>
             </div>
 

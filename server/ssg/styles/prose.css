@@ -112,8 +112,8 @@
   opacity: 0.85;
 }
 
-/* ── 链接、双链与行内标签 ── */
-.prose a:not(.heading-anchor):not(.md-tag):not(.wiki-link) {
+/* ── 链接与双链 ── */
+.prose a:not(.heading-anchor):not(.wiki-link) {
   color: var(--accent);
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
@@ -122,7 +122,7 @@
   transition: text-decoration-color 0.15s ease;
 }
 
-.prose a:not(.heading-anchor):not(.md-tag):not(.wiki-link):hover {
+.prose a:not(.heading-anchor):not(.wiki-link):hover {
   text-decoration-color: var(--accent);
 }
 
@@ -144,26 +144,6 @@
 .prose .wiki-link-unresolved {
   color: var(--text-secondary);
   background: var(--bg-hover);
-}
-
-.prose .md-tag {
-  display: inline-block;
-  padding: 0 7px;
-  margin: 0 1px;
-  border-radius: 999px;
-  font-size: 0.82em;
-  line-height: 1.65;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
-  text-decoration: none;
-  vertical-align: baseline;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.prose .md-tag:hover {
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 /* ── Tydora 行内扩展：高亮、颜色、下划线、注音、错误块 ── */

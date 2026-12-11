@@ -30,6 +30,7 @@ function createTestVault(docs) {
 
 const DECK_BODY = [
   "---",
+  "title: Deck YAML",
   "type: slides",
   "theme: auto",
   'aspectRatio: "16:9"',
@@ -40,12 +41,15 @@ const DECK_BODY = [
   "",
   "首屏摘要 slide-search-needle。",
   "",
+  "#body-only",
+  "",
   "[[ordinary]]",
   "",
   "---",
   "layout: center",
   'background: "#101827"',
   "class: compact",
+  "tags: [page-only]",
   "---",
   "",
   "## Repeated Heading",
@@ -98,9 +102,13 @@ test("slides template has independent accessible structure, metadata and Demo ed
     searchIndex: [],
     basePath: "/demo",
     assetVersion: "test-version",
+    siteOrigin: "https://blog.example.test",
   });
 
   assert.match(html, /<title>演示 &lt;标题&gt; · Slides · LOUHC&#39;s BLOG<\/title>/);
+  assert.match(html, /<meta property="og:title" content="演示 &lt;标题&gt;">/);
+  assert.match(html, /<meta property="article:tag" content="demo">/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/blog.example.test\/demo\/nested\/deck.html">/);
   assert.match(html, /<main class="slides-shell" data-slides-theme="dark" data-slide-count="1">/);
   assert.match(html, /class="slides-scroll"[^>]*role="region"/);
   assert.match(html, /class="slide slide-layout-cover slide-class-lead slide-has-image"/);
@@ -138,7 +146,7 @@ test("SSG renders ordered slides, shared Markdown features, unique anchors and l
     const originals = new Map(Array.from(docs, ([slug, doc]) => [slug, { ...doc }]));
 
     try {
-      const builder = createSsgBuilder({ vault: createTestVault(docs), staticDir, basePath });
+      const builder = createSsgBuilder({ vault: createTestVault(docs), staticDir, basePath, siteOrigin: "https://blog.example.test" });
       const result = await builder.rebuildAll();
       assert.equal(result.rebuilt, 3);
       assert.equal(result.skipped, 0);
@@ -165,9 +173,18 @@ test("SSG renders ordered slides, shared Markdown features, unique anchors and l
       assert.match(deck, new RegExp(`href="${prefix.replace("/", "\\/")}\\/ordinary\\.html"`));
       assert.ok(deck.includes(`<style class="slides-backgrounds">#slide-2 .slide{background-color:#101827;}#slide-3 .slide{background-image:url("${prefix}/assets/slides/cover.png");}</style>`));
       assert.ok(deck.indexOf("首屏摘要") < deck.indexOf("行内公式"));
+      assert.match(deck, /<p>#body-only<\/p>/);
+      assert.doesNotMatch(deck, /md-tag|class="post-tag-chip" href="[^"]*\?tag=body-only"/);
       assert.ok(deck.indexOf("行内公式") < deck.indexOf("第三页正文"));
       assert.match(deck, /class="slide slide-layout-center slide-class-compact"/);
       assert.match(deck, /class="slide slide-layout-section slide-has-image"/);
+      assert.match(deck, /<h1 id="slides-title">Deck YAML<\/h1>/);
+      assert.match(deck, /<h1>Deck Cover<\/h1>/);
+      assert.match(deck, /<title>Deck YAML · Slides · LOUHC&#39;s BLOG<\/title>/);
+      assert.match(deck, /<meta property="og:title" content="Deck YAML">/);
+      assert.match(deck, new RegExp(`<link rel="canonical" href="https://blog.example.test${prefix}/nested/deck.html">`));
+      assert.match(deck, /<meta property="article:tag" content="deck">/);
+      assert.doesNotMatch(deck, /<meta property="article:tag" content="(?:body-only|page-only)">/);
       assert.match(deck, /<meta name="description" content="Deck Cover：\s*首屏摘要 slide-search-needle。[^"]*"/);
 
       for (const other of [ordinary, paper]) {
@@ -179,17 +196,21 @@ test("SSG renders ordered slides, shared Markdown features, unique anchors and l
       for (const listing of [home, archive]) {
         assert.match(listing, /Slides · 3 页/);
         assert.match(listing, /post-type-slides/);
+        assert.match(listing, />Deck YAML<\/a>/);
+        assert.doesNotMatch(listing, />Deck Cover<\/a>/);
       }
       assert.match(home, /data-doc-type="slides"/);
       const searchIndex = readJsonBlock(home, "blog-index");
       const deckIndex = searchIndex.find((post) => post.slug === "nested/deck");
       assert.equal(deckIndex.docType, "slides");
       assert.equal(deckIndex.slideCount, 3);
-      assert.equal(deckIndex.title, "Deck Cover");
+      assert.equal(deckIndex.title, "Deck YAML");
+      assert.equal(deckIndex.displayTitle, "Deck YAML");
       assert.equal(deckIndex.metadataTitle, "Deck Metadata");
       assert.ok(deckIndex.excerpt.includes("slide-search-needle"));
       assert.ok(!deckIndex.excerpt.includes("第三页正文"));
       assert.deepEqual(deckIndex.tags, ["deck", "demo"]);
+      assert.doesNotMatch(home, /data-tag="(?:body-only|page-only)"/);
       assert.equal(deckIndex.url, `${prefix}/nested/deck.html`);
       assert.deepEqual(searchIndex.map((post) => post.slug), ["nested/deck", "paper", "ordinary"]);
 

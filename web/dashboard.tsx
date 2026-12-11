@@ -38,9 +38,7 @@ import {
 } from "./editor/commands";
 import { downloadTydoraFile, publishNoteDocument } from "./editor/publishHelper";
 import type { TocHeading } from "./utils/markdownMeta";
-import { toggleMarkdownTag } from "./utils/markdownTagToggle";
 import { WikiLinkAutocomplete } from "@/wikilink/WikiLinkAutocomplete";
-import { TagAutocomplete } from "@/tags/TagAutocomplete";
 import { parsePaperMeta, updatePaperMeta } from "@shared/paper-format";
 
 export default function Dashboard() {
@@ -120,7 +118,6 @@ function Workspace({
     },
     [layout.isMobile, layout.closeAll],
   );
-  const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [globalSearchQuery, setGlobalSearchQuery] = useState("");
   const [searchFocusTrigger, setSearchFocusTrigger] = useState(0);
   const [ctxPos, setCtxPos] = useState<{ x: number; y: number } | null>(null);
@@ -142,7 +139,7 @@ function Workspace({
     }
   });
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [ac, setAc] = useState<{ kind: "wiki" | "tag"; query: string; x: number; y: number; from: number } | null>(null);
+  const [ac, setAc] = useState<{ kind: "wiki"; query: string; x: number; y: number; from: number } | null>(null);
   const [mathDialog, setMathDialog] = useState<MathDialogState | null>(null);
   const mathDialogRef = useRef<MathDialogState | null>(null);
   mathDialogRef.current = mathDialog;
@@ -204,58 +201,31 @@ function Workspace({
     setLinkDialog(null);
   }, [store.activeSlug, mode, creating]);
 
-  // 自动补全打开期间实时追踪光标前文本：删除 # / 输入空格 / 转为标题 / 移走光标时立刻收起，继续输入时同步更新 query
+  // WikiLink 自动补全打开期间实时追踪光标前文本：删除 [[ / 移走光标时收起，继续输入时同步 query
   useEffect(() => {
     if (!ac) return;
     const ed = editorRef.current?.getEditor();
     if (!ed || ed.isDestroyed) return;
 
     const syncAutocomplete = () => {
-      if (ed.isDestroyed) {
+      if (ed.isDestroyed || !ed.state.selection.empty) {
         setAc(null);
         return;
       }
       const { selection } = ed.state;
-      if (!selection.empty) {
+      const $from = selection.$from;
+      const textBefore = $from.parent.textBetween(0, $from.parentOffset, "\n", "\0");
+      const m = textBefore.match(/(?:\[\[([^\]]*)|【【([^】]*))$/);
+      if (!m) {
         setAc(null);
         return;
       }
-      const $from = selection.$from;
-      const textBefore = $from.parent.textBetween(0, $from.parentOffset, "\n", "\0");
-
-      if (ac.kind === "tag") {
-        if (ed.isActive("codeBlock")) {
-          setAc(null);
-          return;
-        }
-        const m = textBefore.match(
-          /(?:^#([^\s#\]\)\}，,。！？；;：:"'`、/\\]+)|\s#([^\s#\]\)\}，,。！？；;：:"'`、/\\]*))$/,
+      const nextQuery = m[1] ?? m[2] ?? "";
+      const nextFrom = selection.head - m[0].length;
+      if (nextQuery !== ac.query || nextFrom !== ac.from) {
+        setAc((prev) =>
+          prev ? { ...prev, query: nextQuery, from: nextFrom } : prev,
         );
-        if (!m) {
-          setAc(null);
-          return;
-        }
-        const nextQuery = m[1] ?? m[2] ?? "";
-        const hashOffsetInMatch = m[0].indexOf("#");
-        const nextFrom = selection.head - (m[0].length - hashOffsetInMatch);
-        if (nextQuery !== ac.query || nextFrom !== ac.from) {
-          setAc((prev) =>
-            prev && prev.kind === "tag" ? { ...prev, query: nextQuery, from: nextFrom } : prev,
-          );
-        }
-      } else {
-        const m = textBefore.match(/(?:\[\[([^\]]*)|【【([^】]*))$/);
-        if (!m) {
-          setAc(null);
-          return;
-        }
-        const nextQuery = m[1] ?? m[2] ?? "";
-        const nextFrom = selection.head - m[0].length;
-        if (nextQuery !== ac.query || nextFrom !== ac.from) {
-          setAc((prev) =>
-            prev && prev.kind === "wiki" ? { ...prev, query: nextQuery, from: nextFrom } : prev,
-          );
-        }
       }
     };
 
@@ -362,7 +332,7 @@ function Workspace({
     return () => window.clearTimeout(timer);
   }, [creating, store.activeSlug, store.md, mode]);
 
-  // 双链与标签交互事件桥接
+  // 双链与编辑器对话框事件桥接
   useEffect(() => {
     const onWikiClick = (e: Event) => {
       const rawName = String((e as CustomEvent).detail?.noteName ?? "");
@@ -375,7 +345,7 @@ function Workspace({
       const cleanName = name.trim();
       if (!cleanName) return;
       const target = notesRef.current.find(
-        (n) => n.title === cleanName || n.slug === cleanName || n.slug.endsWith(`/${cleanName}`),
+        (n) => getNoteDisplayTitle(n) === cleanName || n.slug === cleanName || n.slug.endsWith(`/${cleanName}`),
       );
       if (target) {
         setComposeDir(null);
@@ -393,21 +363,12 @@ function Workspace({
       setComposeDir(nextDir);
       if (layout.isMobile) layout.closeAll();
     };
-    const onTagClick = (e: Event) => {
-      setSelectedTag((e as CustomEvent).detail?.tag ?? null);
-      setRightTab("meta");
-      layout.setRightOpen(true);
-    };
-    const onAc = (kind: "wiki" | "tag") => (e: Event) => {
+    const onWikiAc = (e: Event) => {
       const d = (e as CustomEvent).detail;
-      setAc({ kind, query: d.query, x: d.screenPosition?.x ?? 0, y: d.screenPosition?.y ?? 0, from: d.editorPosition });
+      setAc({ kind: "wiki", query: d.query, x: d.screenPosition?.x ?? 0, y: d.screenPosition?.y ?? 0, from: d.editorPosition });
     };
-    const onWikiAc = onAc("wiki");
-    const onTagAc = onAc("tag");
     window.addEventListener("wiki-link-click", onWikiClick);
-    window.addEventListener("tag-click", onTagClick);
     window.addEventListener("wiki-link-trigger", onWikiAc);
-    window.addEventListener("tag-trigger", onTagAc);
     const onMathOpen = (e: Event) => {
       const d = (e as CustomEvent).detail;
       setMathDialog({
@@ -458,15 +419,13 @@ function Workspace({
     window.addEventListener("link-dialog-open", onLinkOpen);
     return () => {
       window.removeEventListener("wiki-link-click", onWikiClick);
-      window.removeEventListener("tag-click", onTagClick);
       window.removeEventListener("wiki-link-trigger", onWikiAc);
-      window.removeEventListener("tag-trigger", onTagAc);
       window.removeEventListener("math-dialog-open", onMathOpen);
       window.removeEventListener("table-dialog-open", onTableOpen);
       window.removeEventListener("ruby-dialog-open", onRubyOpen);
       window.removeEventListener("link-dialog-open", onLinkOpen);
     };
-  }, [store.open, store.flushSave, layout.setRightOpen, layout.isMobile, layout.closeAll]);
+  }, [store.open, store.flushSave, layout.isMobile, layout.closeAll]);
 
   const handleMathClick = useCallback((info: { latex: string; block: boolean; pos: number }) => {
     setMathDialog({
@@ -800,16 +759,6 @@ function Workspace({
     [creating, mode, store.activeSlug, store.open, layout.isMobile, layout.closeAll],
   );
 
-  const handleSearchTag = useCallback(
-    (tag: string) => {
-      setGlobalSearchQuery(`#${tag}`);
-      setRightTab("search");
-      layout.setRightOpen(true);
-      setSearchFocusTrigger((n) => n + 1);
-    },
-    [layout.setRightOpen],
-  );
-
   const handleCreateSubmit = useCallback(async (payload: { slug: string; title: string; initialMd: string; docType: "normal" | "paper" | "slides"; pdfFile: File | null }) => {
     const ok = await store.createNote(payload.slug, {
       title: payload.title,
@@ -859,17 +808,6 @@ function Workspace({
     }
   };
 
-  const handleToggleTag = useCallback(
-    (tag: string) => {
-      if (!store.activeSlug || store.readOnly) return;
-      const res = toggleMarkdownTag(store.md, tag);
-      if (!res.changed) return;
-      store.editMd(res.md);
-      toast(res.added ? `已添加标签 #${tag}` : `已移除标签 #${tag}`, "info");
-    },
-    [store.activeSlug, store.readOnly, store.md, store.editMd, toast],
-  );
-
   const handleJumpHeading = (h: TocHeading) => {
     if (creating) return;
     if (layout.isMobile) layout.closeAll();
@@ -880,22 +818,11 @@ function Workspace({
   const handleAcSelect = (value: string) => {
     const ed = editorRef.current?.getEditor();
     if (ac && ed) {
-      if (ac.kind === "tag") {
-        ed.chain()
-          .focus()
-          .deleteRange({ from: ac.from, to: ed.state.selection.head })
-          .insertContent([
-            { type: "tag", attrs: { tag: value } },
-            { type: "text", text: " " },
-          ])
-          .run();
-      } else {
-        ed.chain()
-          .focus()
-          .deleteRange({ from: ac.from, to: ed.state.selection.head })
-          .insertContent(`[[${value}]]`)
-          .run();
-      }
+      ed.chain()
+        .focus()
+        .deleteRange({ from: ac.from, to: ed.state.selection.head })
+        .insertContent(`[[${value}]]`)
+        .run();
     }
     setAc(null);
   };
@@ -1050,13 +977,12 @@ function Workspace({
 
         <HeaderBar
           leftOpen={layout.leftOpen} rightOpen={layout.rightOpen} mode={mode}
-          activeSlug={store.activeSlug} title={store.title} displayTitle={store.displayTitle}
+          activeSlug={store.activeSlug} displayTitle={store.displayTitle}
           saveStatus={store.saveStatus} lastSaved={store.lastSaved} readOnly={store.readOnly}
           hasActiveNote={!creating && !!store.activeSlug}
           published={Boolean(store.currentNote?.published)}
           publishing={publishing}
           onToggleLeft={layout.toggleLeft} onToggleRight={layout.toggleRight} onChangeMode={handleChangeMode}
-          onTitleChange={store.editTitle}
           onSaveNow={() => void handleSaveNow()}
           onPublish={() => void handlePublish()}
         />
@@ -1192,8 +1118,7 @@ function Workspace({
         {!creating && (
           <>
             <FindReplaceBar open={fr.open} showReplace={fr.showReplace} query={fr.query} replace={fr.replace} matchCount={fr.matchCount} activeIndex={fr.idx} readOnly={store.readOnly} onQueryChange={fr.setQuery} onReplaceChange={fr.setReplace} onToggleReplace={fr.openReplace} onPrev={fr.prev} onNext={fr.next} onReplaceOne={fr.replaceOne} onReplaceAll={fr.replaceAll} onClose={fr.close} />
-            {ac?.kind === "wiki" && <WikiLinkAutocomplete query={ac.query} position={{ x: ac.x, y: ac.y }} onSelect={handleAcSelect} onClose={() => setAc(null)} />}
-            {ac?.kind === "tag" && <TagAutocomplete query={ac.query} position={{ x: ac.x, y: ac.y }} onSelect={handleAcSelect} onClose={() => setAc(null)} />}
+            {ac && <WikiLinkAutocomplete query={ac.query} position={{ x: ac.x, y: ac.y }} onSelect={handleAcSelect} onClose={() => setAc(null)} />}
             <WebContextMenu editor={editorRef.current?.getEditor() ?? null} position={ctxPos} onClose={() => setCtxPos(null)} onToast={toast} />
             <WebXhsPanel
               open={xhsOpen}
@@ -1254,30 +1179,23 @@ function Workspace({
         open={layout.rightOpen}
         isMobile={layout.isMobile}
         tab={rightTab}
-        selectedTag={selectedTag}
         searchQuery={globalSearchQuery}
         searchFocusTrigger={searchFocusTrigger}
         width={layout.rightWidth}
         pulling={layout.pulling}
         pullWidth={layout.pullWidth}
-        notes={store.notes}
         activeSlug={store.activeSlug}
         currentNote={store.currentNote}
-        title={store.displayTitle}
         md={store.md}
         hasActiveNote={!creating && !!store.activeSlug}
         readOnly={store.readOnly}
         onCloseMobile={layout.closeAll}
         onTabChange={setRightTab}
-        onSelectTag={setSelectedTag}
-        onToggleTag={handleToggleTag}
         onSearchQueryChange={setGlobalSearchQuery}
-        onSearchTag={handleSearchTag}
         onClearSearchHighlight={handleClearGlobalSearchHighlight}
         onSelectSearchResult={handleSelectSearchResult}
         onStartPull={layout.startPull("right")}
         onJumpHeading={handleJumpHeading}
-        onOpenNote={handleSelectNote}
         onTogglePin={(slug, pinned) => void store.setNotePinned(slug, pinned)}
          onPublish={(slug) => void store.publishNoteBySlug(slug)}
          onUnpublish={(slug) => void store.unpublishNoteBySlug(slug)}
@@ -1301,6 +1219,8 @@ function Workspace({
         onRequestDelete={() => {
           if (store.activeSlug) requestDeleteSelection({ slugs: [store.activeSlug], dirs: [] });
         }}
+        onAddFrontmatter={store.addFrontmatter}
+        onMigrateLegacyTags={store.migrateLegacyTags}
         onHydrateIndexes={() => void store.hydrateUnindexedNotes()}
       />
       <SettingsModal

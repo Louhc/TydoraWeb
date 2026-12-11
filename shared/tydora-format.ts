@@ -7,7 +7,7 @@
  * - 模板解包与摘要提取（修复 `{{Ruby|漢字|かんじ}}` 被抽成读音的 Bug）
  * - 统一字数统计与阅读时长估算
  * - 过滤代码块内 `#` 注释的大纲（TOC）提取
- * - 与 TagIndexService 一致的标签提取（frontmatter + 正文 `#tag`，跳过代码块与行内 HTML）
+ * - 旧正文标签迁移（正式标签由 frontmatter-format 提供）
  */
 
 import {
@@ -387,32 +387,13 @@ export function unwrapTemplatesToPlainText(text: string): string {
   );
 }
 
-/**
- * 提取 Markdown 中的所有标签（frontmatter `tags` + 正文 `#tag`）。
- * 与 `src/tags/TagIndexService.ts` 同源，同时跳过围栏代码块、行内代码与行内 HTML。
- */
+/** 旧正文语法，只供显式迁移和历史审计工具使用，不参与索引或日常编辑。 */
 const TAG_REGEX =
   /(?<=^|\s|[\(\[\{，,。！？；;：:"'`「『《【〔〖〈])#([^\s#\]\)\}，,。！？；;：:"'`、/\\」』》】〕〗〉]+(?:\/[^\s#\]\)\}，,。！？；;：:"'`、/\\」』》】〕〗〉]+)*)/g;
 
-export function extractTagsFromMarkdown(content: string): string[] {
+export function extractLegacyBodyTags(content: string): string[] {
   const tags = new Set<string>();
-  const { frontmatter, body } = splitFrontmatter(content);
-
-  if (frontmatter) {
-    const tagsLineMatch =
-      frontmatter.match(/^tags:\s*\[([^\]]*)\]/m) || frontmatter.match(/^tags:\s*([^\n]*)/m);
-    if (tagsLineMatch) {
-      const raw = tagsLineMatch[1] || "";
-      raw.split(/[,，\s]+/).forEach((t) => {
-        const clean = t.trim().replace(/^['"](.*)['"]$/, "$1").replace(/^#/, "");
-        if (clean) tags.add(clean);
-      });
-    }
-    for (const m of frontmatter.matchAll(/^\s*-\s*#?([^\n#]+)/gm)) {
-      const clean = m[1].trim().replace(/^['"](.*)['"]$/, "$1");
-      if (clean) tags.add(clean);
-    }
-  }
+  const { body } = splitFrontmatter(content);
 
   // 正文先去掉围栏代码块、行内代码、行内 HTML 以及模板参数（避免 #hex 误识别为标签）
   const prose = stripInlineHtml(

@@ -1,29 +1,11 @@
 // src/tags/TagIndexService.ts
 // 纯内存标签索引服务（已剥离 Tauri 磁盘扫描，支持增量更新与订阅通知）
 
-import { extractTagsFromMarkdown } from "@shared/tydora-format";
-import { stripInlineHtml } from "../utils/markdownText";
+import { extractFrontmatterTags } from "@shared/frontmatter-format";
 
-/** 解析 Markdown 文本中的所有 #标签 */
-export function parseTags(content: string): string[] {
-  const tags = new Set<string>();
-  // 必须先剥掉行内 HTML：避免 <span data-color="#e03131"> 等颜色十六进制被误认成标签
-  const regex = /(?<=^|\s|[\(\[\{，,。！？；;：:"'`])#([^\s#\]\)\}，,。！？；;：:"'`、/\\]+(?:\/[^\s#\]\)\}，,。！？；;：:"'`、/\\]+)*)/g;
-  let match: RegExpExecArray | null;
-  const text = stripInlineHtml(content);
-  while ((match = regex.exec(text)) !== null) {
-    const tag = match[1].trim();
-    if (tag && !/^\d+$/.test(tag)) {
-      tags.add(tag);
-    }
-  }
-  return Array.from(tags);
-}
-
-/** 解析单个文件内容，抽取标签（与服务端博客 SSG 共享同一规则） */
-export function extractTagsFromContent(content: string): string[] {
-  return extractTagsFromMarkdown(content);
-}
+/** 与搜索和 SSG 共用文档级标签解析，保留原有查询入口。 */
+export const parseTags = extractFrontmatterTags;
+export const extractTagsFromContent = extractFrontmatterTags;
 
 export interface TagIndex {
   /** 文件路径 / slug → 该文件的标签列表 */
