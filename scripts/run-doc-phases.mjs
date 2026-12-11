@@ -19,6 +19,17 @@ const defaultRoot = path.resolve(here, "..");
 const modelAlias = "kimi-code/k3.1-pro";
 const modelId = "k3.1-pro";
 const modelEffort = "high";
+const maxEffortPhases = new Map([
+  ["docs/yaml-metadata-plan.md", new Set(["P03", "P04"])],
+  ["docs/slides-ux-plan.md", new Set(["P02", "P03", "P04"])],
+]);
+const documentOrder = [
+  "docs/blog-title-plan.md",
+  "docs/slides-mode-plan.md",
+  "docs/yaml-metadata-plan.md",
+  "docs/slides-ux-plan.md",
+  "docs/tydora-ux-review.md",
+];
 const workspaceId = process.env.KIMI_DESKTOP_WORKSPACE_ID || "wm_4b55be91-7b69-46b0-9c3e-c7cf3790c73d";
 const runsDir = path.join(defaultRoot, "archive", "phase-runs");
 const lockPath = path.join(runsDir, "orchestrator.lock");
@@ -31,7 +42,11 @@ export function collectPhasePlan(root = defaultRoot) {
   const docsDir = path.join(root, "docs");
   const documents = readdirSync(docsDir)
     .filter((name) => name.endsWith(".md") && name !== "template.md")
-    .sort();
+    .sort((a, b) => {
+      const aIndex = documentOrder.indexOf(`docs/${a}`);
+      const bIndex = documentOrder.indexOf(`docs/${b}`);
+      return (aIndex < 0 ? documentOrder.length : aIndex) - (bIndex < 0 ? documentOrder.length : bIndex) || a.localeCompare(b);
+    });
   const plan = [];
 
   for (const name of documents) {
@@ -61,6 +76,10 @@ export function collectPhasePlan(root = defaultRoot) {
   }
 
   return plan;
+}
+
+export function phaseThinkingEffort(phase) {
+  return maxEffortPhases.get(phase.document)?.has(phase.id) ? "max" : modelEffort;
 }
 
 export function buildPhasePrompt(phase, root = defaultRoot) {
@@ -420,7 +439,7 @@ async function waitForSessionSettled(server, sessionId) {
   }
 }
 
-async function runPhaseTurn(server, sessionId, text) {
+async function runPhaseTurn(server, sessionId, text, thinking = modelEffort) {
   try {
     const promptId = `phase-${randomUUID()}`;
     const prompt = await api(server, `/api/v1/sessions/${sessionId}/prompts`, {
@@ -429,7 +448,7 @@ async function runPhaseTurn(server, sessionId, text) {
         prompt_id: promptId,
         content: [{ type: "text", text }],
         model: modelAlias,
-        thinking: modelEffort,
+        thinking,
         permission_mode: "auto",
         plan_mode: false,
       },
@@ -467,6 +486,7 @@ async function executePhase(server, phase, runDir, { onSession, onQuota }) {
   const base = `${phase.document.replace(/[^a-z0-9]+/gi, "-")}-${phase.id}`;
   const eventPath = path.join(runDir, `${base}.jsonl`);
   const title = `[Auto] ${path.basename(phase.document, ".md")} ${phase.id} ${phase.title}`;
+  const effort = phaseThinkingEffort(phase);
   const session = await api(server, "/api/v1/sessions", {
     method: "POST",
     body: {
@@ -475,7 +495,7 @@ async function executePhase(server, phase, runDir, { onSession, onQuota }) {
       title,
       agent_config: {
         model: modelAlias,
-        thinking: modelEffort,
+        thinking: effort,
         permission_mode: "auto",
         plan_mode: false,
       },
@@ -492,7 +512,7 @@ async function executePhase(server, phase, runDir, { onSession, onQuota }) {
   try {
     await subscription.ready;
     while (true) {
-      const turn = await runPhaseTurn(server, session.id, promptText);
+      const turn = await runPhaseTurn(server, session.id, promptText, effort);
       const quotaKind = turn.outcome !== "completed" ? quotaKindFromError(turn.error) : null;
       if (quotaKind) {
         const attempt = quotaWaits.length + 1;
@@ -575,9 +595,15 @@ function resumedTaskSnapshot() {
 }
 
 function taskCommitMessage(document) {
-  const blog = document === "docs/blog-title-plan.md";
+  const subjects = {
+    "docs/blog-title-plan.md": "feat(blog): 完成博客标题规范化",
+    "docs/tydora-ux-review.md": "feat(ux): 完成用户体验优化与架构评估",
+    "docs/slides-mode-plan.md": "feat(slides): 实现 Slides 文档与演示模式",
+    "docs/yaml-metadata-plan.md": "feat(metadata): 统一 YAML 元数据与标签体系",
+    "docs/slides-ux-plan.md": "feat(slides): 重构演示文稿用户体验",
+  };
   return {
-    subject: blog ? "feat(blog): 完成博客标题规范化" : "feat(ux): 完成用户体验优化与架构评估",
+    subject: subjects[document] ?? "feat: 完成文档任务",
     body: `- 完成 ${document} 的全部 Phase\n- 通过任务记录的构建、测试与整体验收`,
   };
 }
@@ -832,6 +858,7 @@ async function main() {
       sessionId: null,
       workspaceId: null,
       turnOutcome: null,
+      thinking: phaseThinkingEffort(phase),
       result: null,
     })),
   };
@@ -862,8 +889,9 @@ async function main() {
         onSession: async (session) => {
           item.sessionId = session.id;
           item.workspaceId = session.workspace_id;
+          item.thinking = phaseThinkingEffort(phase);
           writeJson(statePath, state);
-          console.log(`[orchestrator] DESKTOP SESSION ${phase.document} ${phase.id} session=${session.id} workspace=${session.workspace_id}`);
+          console.log(`[orchestrator] DESKTOP SESSION ${phase.document} ${phase.id} session=${session.id} workspace=${session.workspace_id} thinking=${phaseThinkingEffort(phase)}`);
         },
         onQuota: async (quota) => {
           item.status = quota.status;

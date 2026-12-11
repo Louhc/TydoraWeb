@@ -9,6 +9,7 @@ import {
   collectPhasePlan,
   deploymentOutputPassed,
   parseRotatedToken,
+  phaseThinkingEffort,
   quotaKindFromError,
   selectQuotaReset,
   turnAssistantResult,
@@ -179,4 +180,19 @@ test("collectPhasePlan accepts Completed with an execution-note suffix", (t) => 
   );
   const [phase] = collectPhasePlan(root);
   assert.equal(phase.skipped, true);
+});
+
+test("phaseThinkingEffort applies Max only to the requested design phases", () => {
+  for (const [document, id, expected] of [
+    ["docs/yaml-metadata-plan.md", "P03", "max"],
+    ["docs/yaml-metadata-plan.md", "P04", "max"],
+    ["docs/slides-ux-plan.md", "P02", "max"],
+    ["docs/slides-ux-plan.md", "P03", "max"],
+    ["docs/slides-ux-plan.md", "P04", "max"],
+    ["docs/yaml-metadata-plan.md", "P02", "high"],
+    ["docs/slides-ux-plan.md", "P01", "high"],
+    ["docs/slides-ux-plan.md", "P05", "high"],
+  ]) {
+    assert.equal(phaseThinkingEffort({ document, id }), expected);
+  }
 });
