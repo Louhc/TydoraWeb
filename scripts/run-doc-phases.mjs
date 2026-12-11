@@ -618,7 +618,7 @@ export function deploymentOutputPassed(output) {
   });
 }
 
-function runNativePush(logFile) {
+export function runNativePush(logFile) {
   const statusFile = `${logFile}.exitcode`;
   for (const file of [logFile, statusFile]) {
     if (existsSync(file)) unlinkSync(file);
@@ -626,20 +626,20 @@ function runNativePush(logFile) {
   const quote = (value) => `'${value.replaceAll("'", "''")}'`;
   const inner = [
     `Set-Location ${quote(defaultRoot)}`,
-    `git push origin main 2>&1 | Out-File -FilePath ${quote(logFile)} -Encoding utf8`,
+    `git push origin main > ${quote(logFile)} 2>&1`,
     "$code = $LASTEXITCODE",
     `[IO.File]::WriteAllText(${quote(statusFile)}, [string]$code)`,
     "exit $code",
   ].join("; ");
-  const encoded = Buffer.from(inner, "utf16le").toString("base64");
-  const outer = `$r = ([wmiclass]'Win32_Process').Create('powershell.exe -NoProfile -EncodedCommand ${encoded}'); if ($r.ReturnValue -ne 0) { exit $r.ReturnValue }; $deadline = (Get-Date).AddMinutes(25); while (-not (Test-Path ${quote(statusFile)})) { if ((Get-Date) -gt $deadline) { exit 124 }; Start-Sleep -Seconds 1 }; exit [int](Get-Content ${quote(statusFile)})`;
+  const command = `powershell.exe -NoProfile -Command "${inner}"`;
+  const outer = `$r = ([wmiclass]'Win32_Process').Create(${quote(command)}); if ($r.ReturnValue -ne 0) { exit $r.ReturnValue }; $deadline = (Get-Date).AddMinutes(25); while (-not (Test-Path ${quote(statusFile)})) { if ((Get-Date) -gt $deadline) { exit 124 }; Start-Sleep -Seconds 1 }; exit [int](Get-Content ${quote(statusFile)})`;
   const result = spawnSync("powershell.exe", ["-NoProfile", "-Command", outer], {
     cwd: defaultRoot,
     encoding: "utf8",
     shell: false,
     timeout: 30 * 60 * 1000,
   });
-  const output = existsSync(logFile) ? readFileSync(logFile, "utf8") : "";
+  const output = existsSync(logFile) ? readFileSync(logFile, "utf16le").replace(/^\uFEFF/, "") : "";
   if (result.error || result.status !== 0) {
     throw new Error(`WMI 原生 PowerShell push 失败：${result.error?.message ?? result.stderr ?? output}`);
   }
@@ -669,6 +669,16 @@ function pushAndDeploy(document, runDir) {
     throw new Error(`${document} 部署输出缺少 DEPLOY DONE 或四路由 200，详见 ${base}-deploy.log`);
   }
   return { document, commit: gitResult(["rev-parse", "HEAD"]).trim(), pushed: true, deployed: true, verified: true, pushOutput: pushOutput.slice(-1000), deployOutput: deployOutput.slice(-3000) };
+}
+
+async function cancelSession(sessionId) {
+  const entry = resolveCliEntry();
+  const server = await connectDesktopServer(entry);
+  await api(server, `/api/v1/sessions/${sessionId}:cancel`, {
+    method: "POST",
+    body: { include_background: true },
+  });
+  console.log(`[orchestrator] 已取消冗余 session ${sessionId}，保留其提交与推送结果。`);
 }
 
 async function waitSessionAndContinue(sessionId) {
@@ -939,16 +949,19 @@ async function main() {
 
 const invokedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
 if (invokedPath === fileURLToPath(import.meta.url)) {
+  const cancelIndex = process.argv.indexOf("--cancel-session");
   const deliveryIndex = process.argv.indexOf("--delivery-session");
   const waitSessionIndex = process.argv.indexOf("--wait-session");
   const watchIndex = process.argv.indexOf("--watch-current");
-  const action = deliveryIndex >= 0
-    ? deliverTaskWithSession(process.argv[deliveryIndex + 1])
-    : waitSessionIndex >= 0
-      ? waitSessionAndContinue(process.argv[waitSessionIndex + 1])
-      : watchIndex >= 0
-        ? watchCurrentAndResume(Number(process.argv[watchIndex + 1]), path.resolve(process.argv[watchIndex + 2]))
-        : main();
+  const action = cancelIndex >= 0
+    ? cancelSession(process.argv[cancelIndex + 1])
+    : deliveryIndex >= 0
+      ? deliverTaskWithSession(process.argv[deliveryIndex + 1])
+      : waitSessionIndex >= 0
+        ? waitSessionAndContinue(process.argv[waitSessionIndex + 1])
+        : watchIndex >= 0
+          ? watchCurrentAndResume(Number(process.argv[watchIndex + 1]), path.resolve(process.argv[watchIndex + 2]))
+          : main();
   action.catch((error) => {
     console.error(`[orchestrator] ${error.stack || error.message}`);
     process.exitCode = 1;
