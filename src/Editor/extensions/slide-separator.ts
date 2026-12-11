@@ -140,13 +140,21 @@ export const SlideAwareHorizontalRule = HorizontalRule.extend({
   },
 });
 
-export const SlideFrontmatter = Node.create({
+export interface SlideFrontmatterOptions {
+  onSwitchToSource?: () => void;
+}
+
+export const SlideFrontmatter = Node.create<SlideFrontmatterOptions>({
   name: "slideFrontmatter",
   group: "block",
   atom: true,
   selectable: true,
   draggable: false,
   isolating: true,
+
+  addOptions() {
+    return { onSwitchToSource: undefined };
+  },
 
   addAttributes() {
     return { raw: { default: "" } };

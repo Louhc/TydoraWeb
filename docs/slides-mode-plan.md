@@ -838,6 +838,7 @@ Passed。分页符可插入、删除和自动保存；页码正确，标准 `---
 - 既有 `probes/paper-phase2.mjs` 在进入新建流程前因其分栏比例断言退出：期望约 42%，实际为 44.3408%。该现象不属于 P02 改动范围，未修改此探针；P02 自有探针已补做真实 Paper PDF 创建上传验证。
 - PDF 上传探针最初使用 Demo 免登录访客，按项目权限规则被服务端正确拒绝；改用临时 Token 鉴权实例后上传通过，未改变服务端权限。
 - 所有浏览器验证均使用临时 Vault、临时浏览器 profile 和随机本地端口，结束后关闭进程并删除临时目录；未操作生产 Vault。
+- 后续体验修正（2026-12-11）：根据实际使用反馈，将 `slideFrontmatter` 的原始 `pre` 视图升级为“第 N 页设置”仪表盘，提供布局、背景和 class 控件；新增 `SlideFrontmatterDashboardView` 与共享 `parseSlidePageFrontmatter` / `patchSlidePageMeta`，保留原始 Markdown、行内注释和 CRLF，非法 YAML 提供源码修复入口。真实浏览器验证三个控件写回、共享解析一致性、动态只读及三次模式往返通过；全量 185 项测试、类型检查和构建通过。
 
 **Unresolved Issues**
 

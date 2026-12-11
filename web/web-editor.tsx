@@ -70,6 +70,7 @@ import { isSafeNavigableHref } from "./features/overlays/LinkDialog";
 import { DARK_CODE_VARS } from "./state/useTheme";
 import { extractRawFrontmatterBlock } from "@shared/frontmatter-format";
 import YamlDashboardView from "./features/frontmatter/YamlDashboardView";
+import SlideFrontmatterDashboardView from "./features/slides/SlideFrontmatterDashboardView";
 
 export const CODE_THEME_VARS = DARK_CODE_VARS;
 
@@ -171,7 +172,17 @@ export function buildWebExtensions(opts?: {
       onSwitchToSource: opts?.onSwitchToSource,
     }),
     SlideAwareHorizontalRule,
-    SlideFrontmatter,
+    SlideFrontmatter.extend({
+      addNodeView() {
+        return ReactNodeViewRenderer(SlideFrontmatterDashboardView, {
+          stopEvent: ({ event }) => event.target instanceof Element &&
+            Boolean(event.target.closest(".fm-dashboard-wrapper")),
+          ignoreMutation: () => true,
+        });
+      },
+    }).configure({
+      onSwitchToSource: opts?.onSwitchToSource,
+    }),
     Paragraph.extend({
       addStorage() {
         return {

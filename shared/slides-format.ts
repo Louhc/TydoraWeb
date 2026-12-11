@@ -3,6 +3,8 @@ import {
   extractRawFrontmatterBlock,
   parseFrontmatter,
   patchFrontmatterScalar,
+  removeFrontmatterField,
+  type FrontmatterParseResult,
   type GenericFrontmatterField,
 } from "./frontmatter-format";
 
@@ -308,6 +310,48 @@ export function patchSlideDeckMeta(raw: string, patch: Partial<SlideDeckMeta>): 
       : addFrontmatterField(next, key, value);
   }
   return next;
+}
+
+export interface SlidePageMetaPatch {
+  layout?: SlideLayout;
+  background?: string | null;
+  className?: SlideClassName | null;
+}
+
+function wrapSlidePageFrontmatter(raw: string): { block: string; prefixLength: number } {
+  const eol = raw.includes("\r\n") ? "\r\n" : "\n";
+  const prefix = `---${eol}`;
+  return { block: `${prefix}${raw}`, prefixLength: prefix.length };
+}
+
+export function parseSlidePageFrontmatter(raw: string): FrontmatterParseResult {
+  return parseFrontmatter(wrapSlidePageFrontmatter(raw).block);
+}
+
+export function patchSlidePageMeta(raw: string, patch: SlidePageMetaPatch): string {
+  const wrapped = wrapSlidePageFrontmatter(raw);
+  let next = wrapped.block;
+  for (const key of ["layout", "background", "className"] as const) {
+    const value = patch[key];
+    if (value === undefined) continue;
+    const fieldKey = key === "className" ? "class" : key;
+    if (value === null) {
+      next = removeFrontmatterField(next, fieldKey);
+      continue;
+    }
+    const allowed = key === "layout" ? SLIDE_LAYOUTS : key === "className" ? SLIDE_CLASS_NAMES : null;
+    if ((allowed && !(allowed as readonly string[]).includes(value)) || (key === "background" && !isValidSlideBackground(value))) {
+      return raw;
+    }
+    const parsed = parseFrontmatter(next);
+    if (parsed.kind === "invalid") return raw;
+    const field = parsed.fields.find((candidate) => candidate.key === fieldKey);
+    if (field && field.kind !== "scalar") return raw;
+    next = field
+      ? patchFrontmatterScalar(next, fieldKey, value)
+      : addFrontmatterField(next, fieldKey, value);
+  }
+  return next.slice(wrapped.prefixLength);
 }
 
 export function parseSlideDeck(md: string): ParsedSlideDeck {

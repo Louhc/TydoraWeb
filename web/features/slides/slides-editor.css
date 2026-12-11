@@ -45,22 +45,44 @@
   box-shadow: 0 0 0 2px var(--bg-hover);
 }
 
-.tiptap-editor pre[data-slide-frontmatter] {
-  max-width: 100%;
+.tiptap-editor .fm-dashboard-wrapper.is-slide-page {
   margin: -10px 0 20px;
-  padding: 9px 12px;
-  overflow: auto;
-  border: 1px dashed var(--metadata-border, var(--border));
-  border-radius: 6px;
-  background: var(--metadata-bg, var(--bg-secondary));
+}
+
+.fm-slide-page-background > input {
+  width: 100%;
+  min-width: 0;
+  min-height: 26px;
+  padding: 3px 7px;
+  border: 1px solid var(--metadata-border, var(--border));
+  border-radius: 5px;
+  outline: none;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.fm-slide-page-background > input:focus {
+  border-color: var(--accent);
+}
+
+.fm-slide-page-background > input:disabled {
   color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.55;
-  user-select: text;
+  cursor: default;
+  opacity: 0.75;
+}
+
+.fm-slide-page-background > small {
+  color: var(--danger);
+  font-size: 10px;
+}
+
+@media (max-width: 520px) {
+  .fm-slide-page-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .tiptap-export-content hr[data-slide-separator],
-.tiptap-export-content pre[data-slide-frontmatter] {
+.tiptap-export-content [data-slide-frontmatter] {
   display: none;
 }

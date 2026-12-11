@@ -6,7 +6,9 @@ import {
   isValidSlideBackground,
   parseFrontmatter,
   parseSlideDeck,
+  parseSlidePageFrontmatter,
   patchSlideDeckMeta,
+  patchSlidePageMeta,
   renderTydoraMarkdown,
 } from "../server/dist/shared.mjs";
 
@@ -267,4 +269,30 @@ test("slide deck creation emits valid metadata and metadata patches preserve unk
   const withTheme = patchSlideDeckMeta(withoutOptional, { theme: "light", aspectRatio: "16:9" });
   assert.equal(withTheme, '---\ntype: slides\ncustom: keep\ntheme: light\naspectRatio: "16:9"\n---');
   assert.deepEqual(parseSlideDeck(`${withTheme}\n\n# One`).errors, []);
+});
+
+
+test("slide page dashboard patches preserve raw metadata and reject invalid values", () => {
+  const raw = 'layout: center # keep layout\r\nbackground: "#101827"\r\nclass: lead\r\n---';
+  assert.equal(parseSlidePageFrontmatter(raw).kind, "normal");
+
+  const updated = patchSlidePageMeta(raw, { layout: "cover", background: "#0f172a", className: "compact" });
+  assert.equal(updated, 'layout: cover # keep layout\r\nbackground: "#0f172a"\r\nclass: compact\r\n---');
+
+  const cleared = patchSlidePageMeta(updated, { background: null, className: null });
+  assert.equal(cleared, "layout: cover # keep layout\r\n---");
+
+  const added = patchSlidePageMeta(cleared, { background: "/assets/background.png", className: "lead" });
+  assert.equal(added, "layout: cover # keep layout\r\nbackground: /assets/background.png\r\nclass: lead\r\n---");
+  const deck = parseSlideDeck(deckWithBody(`# One\r\n---\r\n${added}\r\n# Two`, "\r\n"));
+  assert.deepEqual(deck.errors, []);
+  assert.equal(deck.slides[1].layout, "cover");
+  assert.equal(deck.slides[1].background, "/assets/background.png");
+  assert.equal(deck.slides[1].className, "lead");
+
+  assert.equal(patchSlidePageMeta(raw, { layout: "diagonal" }), raw);
+  assert.equal(patchSlidePageMeta(raw, { background: "javascript:alert(1)" }), raw);
+  assert.equal(patchSlidePageMeta(raw, { className: "arbitrary" }), raw);
+  const malformed = 'layout: "broken\n---';
+  assert.equal(patchSlidePageMeta(malformed, { layout: "center" }), malformed);
 });

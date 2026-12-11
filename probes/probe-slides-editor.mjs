@@ -238,6 +238,7 @@ try {
     "---",
     "layout: center",
     'background: "#101827"',
+    "class: compact",
     "---",
     "",
     "# Two",
@@ -254,34 +255,60 @@ try {
   await cdp.switchMode("source");
   await cdp.replaceSource(customSource);
   await cdp.switchMode("wysiwym");
-  await cdp.waitFor(`document.querySelectorAll('hr[data-slide-separator]').length === 2 && !!document.querySelector('pre[data-slide-frontmatter]')`, "Slides 自定义内容解析");
+  await cdp.waitFor(`document.querySelectorAll('hr[data-slide-separator]').length === 2 && !!document.querySelector('[data-dashboard-kind="slide-page"]')`, "Slides 自定义内容解析");
   const rendered = await cdp.eval(`(() => {
     const editor = document.querySelector('.ProseMirror').editor;
+    let pageRaw = '';
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === 'slideFrontmatter') pageRaw = node.attrs.raw;
+    });
     return {
       md: editor.storage.markdown.getMarkdown(),
       labels: Array.from(document.querySelectorAll('hr[data-slide-separator]')).map((node) => ({ label: node.dataset.slideLabel, from: node.dataset.slideFrom, to: node.dataset.slideTo, pseudo: getComputedStyle(node, '::after').content })),
-      pageRaw: document.querySelector('pre[data-slide-frontmatter]').textContent,
+      pageRaw,
+      pageTitle: document.querySelector('[data-dashboard-kind="slide-page"] .fm-heading-title')?.textContent,
+      pageLayout: document.querySelector('[data-slide-page-layout]')?.value,
+      pageBackground: document.querySelector('[data-slide-page-background]')?.value,
+      pageClass: document.querySelector('[data-slide-page-class]')?.value,
       normalRules: Array.from(document.querySelectorAll('.ProseMirror hr')).filter((node) => !node.dataset.slideSeparator).length,
     };
   })()`);
   assert.deepEqual(rendered.labels.map((item) => [item.from, item.to]), [["1", "2"], ["2", "3"]]);
   assert(rendered.labels.every((item) => item.label.includes("下一页") && item.pseudo.includes("下一页")));
-  assert.equal(rendered.pageRaw, 'layout: center\nbackground: "#101827"\n---');
+  assert.equal(rendered.pageRaw, 'layout: center\nbackground: "#101827"\nclass: compact\n---');
+  assert.equal(rendered.pageTitle, "第 2 页设置");
+  assert.equal(rendered.pageLayout, "center");
+  assert.equal(rendered.pageBackground, "#101827");
+  assert.equal(rendered.pageClass, "compact");
   assert.equal(rendered.normalRules, 1);
-  assert(rendered.md.includes('---\nlayout: center\nbackground: "#101827"\n---\n\n# Two'));
+  assert(rendered.md.includes('---\nlayout: center\nbackground: "#101827"\nclass: compact\n---\n\n# Two'));
   assert(rendered.md.includes("***\n\nOrdinary rule"));
   assert.deepEqual(parseSlideDeck(rendered.md).errors, []);
   assert.equal(parseSlideDeck(rendered.md).slides.length, 3);
   assert.equal(parseSlideDeck(rendered.md).slides[1].layout, "center");
   assert.equal(await cdp.eval(`Array.from(document.querySelectorAll('[data-dashboard-kind="slides"] .fm-generic-fields .fm-inline-value')).every((button) => button.disabled)`), true);
   assert.equal(await cdp.eval(`!!document.querySelector('[data-dashboard-kind="slides"] .fm-remove-property')`), false);
-  console.log("[PASS] 顶层分页视觉、动态页码、单页 Frontmatter 与普通水平分割线");
+  console.log("[PASS] 顶层分页视觉、动态页码、单页属性仪表盘与普通水平分割线");
+
+  await cdp.setSelect('select[data-slide-page-layout="1"]', "cover");
+  await cdp.waitFor(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown().includes('layout: cover')`, "单页布局写回");
+  await cdp.setSelect('select[data-slide-page-class="1"]', "lead");
+  await cdp.waitFor(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown().includes('class: lead')`, "单页样式写回");
+  await cdp.eval(`document.querySelector('[data-slide-page-background]').focus()`);
+  await cdp.setInput('[data-slide-page-background="1"]', "#0f172a");
+  await cdp.eval(`document.querySelector('[data-slide-page-background]').blur()`);
+  await cdp.waitFor(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown().includes('background: "#0f172a"')`, "单页背景写回");
+  const pagePatched = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
+  assert.equal(parseSlideDeck(pagePatched).slides[1].layout, "cover");
+  assert.equal(parseSlideDeck(pagePatched).slides[1].background, "#0f172a");
+  assert.equal(parseSlideDeck(pagePatched).slides[1].className, "lead");
+  console.log("[PASS] 单页 Dashboard 布局、背景、样式写回与共享解析结果一致");
 
   await cdp.setSelect('select[data-slide-theme="1"]', "dark");
   await cdp.waitFor(`document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw.includes('theme: dark # keep theme comment')`, "主题写回");
   const patched = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
   assert(patched.includes("# keep document comment") && patched.includes("custom: keep-me") && patched.includes("nested:\n  keep: true"));
-  assert.equal(patched.split("# One")[1], rendered.md.split("# One")[1]);
+  assert.equal(patched.split("# One")[1], pagePatched.split("# One")[1]);
   assert.equal(await cdp.eval(`document.querySelector('select[data-slide-aspect-ratio="1"]').value`), "16:9");
   console.log("[PASS] Dashboard 主题与比例、未知字段、注释和正文无损");
 
@@ -323,7 +350,7 @@ try {
     window.__slidesReadonlyRaw = editor.state.doc.firstChild.attrs.raw;
     editor.setEditable(false);
   })()`);
-  await cdp.waitFor(`document.querySelector('select[data-slide-theme="1"]').disabled && document.querySelector('select[data-slide-aspect-ratio="1"]').disabled`, "Slides 只读 Dashboard");
+  await cdp.waitFor(`document.querySelector('select[data-slide-theme="1"]').disabled && document.querySelector('select[data-slide-aspect-ratio="1"]').disabled && document.querySelector('select[data-slide-page-layout="1"]').disabled && document.querySelector('select[data-slide-page-class="1"]').disabled && document.querySelector('[data-slide-page-background="1"]').disabled`, "Slides 只读 Dashboard");
   await cdp.setSelect('select[data-slide-theme="1"]', "light");
   assert.equal(await cdp.eval(`document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw`), await cdp.eval(`window.__slidesReadonlyRaw`));
   await cdp.eval(`document.querySelector('.ProseMirror').editor.setEditable(true)`);
