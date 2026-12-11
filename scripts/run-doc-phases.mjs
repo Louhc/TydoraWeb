@@ -176,8 +176,14 @@ export function parseRotatedToken(output) {
   return clean.match(/New server token:\s*([^\s]+)/)?.[1] ?? null;
 }
 
-function desktopToken(entry) {
+function storedDesktopToken() {
   if (process.env.KIMI_DESKTOP_TOKEN) return process.env.KIMI_DESKTOP_TOKEN;
+  const home = process.env.KIMI_CODE_HOME || path.join(homedir(), ".kimi-code");
+  const tokenFile = path.join(home, "server.token");
+  return existsSync(tokenFile) ? readFileSync(tokenFile, "utf8").trim() : null;
+}
+
+function desktopToken(entry) {
   const result = runCli(entry, ["web", "rotate-token"]);
   if (result.error || result.status !== 0) {
     throw new Error(`无法通过官方 rotate-token 获取 Desktop 认证：${result.error?.message ?? result.stderr}`);
@@ -204,10 +210,7 @@ function desktopInstances() {
     .sort((a, b) => (b.started_at ?? 0) - (a.started_at ?? 0));
 }
 
-async function connectDesktopServer(entry) {
-  const instances = desktopInstances();
-  if (!instances.length) throw new Error("未发现正在运行的 Kimi Code Desktop Server");
-  const token = desktopToken(entry);
+async function connectWithToken(instances, token) {
   for (const instance of instances) {
     const host = ["0.0.0.0", "::", "::1"].includes(instance.host) ? "127.0.0.1" : instance.host;
     const origin = `http://${host}:${instance.port}`;
@@ -229,6 +232,20 @@ async function connectDesktopServer(entry) {
       // Try the next registered Desktop instance.
     }
   }
+  return null;
+}
+
+async function connectDesktopServer(entry) {
+  const instances = desktopInstances();
+  if (!instances.length) throw new Error("未发现正在运行的 Kimi Code Desktop Server");
+  const stored = storedDesktopToken();
+  if (stored) {
+    const server = await connectWithToken(instances, stored);
+    if (server) return server;
+  }
+  const rotated = desktopToken(entry);
+  const server = await connectWithToken(instances, rotated);
+  if (server) return server;
   throw new Error("Desktop Server 认证或连接失败");
 }
 
@@ -740,16 +757,20 @@ async function main() {
   const onlyIndex = process.argv.indexOf("--only-phase");
   const onlyDocument = onlyIndex >= 0 ? process.argv[onlyIndex + 1] : null;
   const onlyId = onlyIndex >= 0 ? process.argv[onlyIndex + 2] : null;
+  const onlyPlanIndex = process.argv.indexOf("--only-document");
+  const onlyPlanDocument = onlyPlanIndex >= 0 ? process.argv[onlyPlanIndex + 1] : null;
   const entry = resolveCliEntry();
-  const plan = onlyDocument && onlyId
-    ? collectPhasePlan()
-      .filter((phase) => phase.document === onlyDocument && phase.id === onlyId)
-      .map((phase) => ({ ...phase, skipped: false }))
-    : recoveryUx014
+  const plan = onlyPlanDocument
+    ? collectPhasePlan().filter((phase) => phase.document === onlyPlanDocument)
+    : onlyDocument && onlyId
       ? collectPhasePlan()
-        .filter((phase) => phase.document === "docs/tydora-ux-review.md" && ["P03", "P05"].includes(phase.id))
-        .map((phase) => ({ ...phase, skipped: false, recoveryUx014: true }))
-      : collectPhasePlan();
+        .filter((phase) => phase.document === onlyDocument && phase.id === onlyId)
+        .map((phase) => ({ ...phase, skipped: false }))
+      : recoveryUx014
+        ? collectPhasePlan()
+          .filter((phase) => phase.document === "docs/tydora-ux-review.md" && ["P03", "P05"].includes(phase.id))
+          .map((phase) => ({ ...phase, skipped: false, recoveryUx014: true }))
+        : collectPhasePlan();
   const pending = plan.filter((phase) => !phase.skipped);
   const cliVersion = preflight(entry);
 
