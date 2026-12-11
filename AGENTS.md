@@ -29,33 +29,17 @@
   - **demo**：`tydora-blog-demo.service`（`127.0.0.1:3083`），路由 `/demo/` 与 `/demo/edit/`，数据 `/root/blog-demo`，静态 `/var/www/demo/blog`，`BLOG_NO_AUTH=1` 纯展示免登录（与 prod 功能一致、数据独立）。
 - **一键同步部署**：`deploy/deploy-remote.sh` 拉取 `origin/main` → 构建 → 同时重启 `tydora-blog.service` 与 `tydora-blog-demo.service` → 分别触发 prod 与 demo 静态重建。
 
-## 上传部署执行手册（快速通道，代理必读）
+## 上传部署指南
 
-语义：「上传并部署」= commit 当前改动，push 到 github 并部署到服务器。
+「上传并部署」= commit 当前改动 + push + 部署。
 
-### 环境事实
+根本坑：MSYS2 ssh 不读 Windows `~/.ssh/config`，直连 github.com:22 被断。已双修勿改：`core.sshCommand` 指 Windows OpenSSH，msys 家目录 config 补同映射；`git ls-remote origin main` 秒回即通；推送中断先核对远端再补推。
 
-- Windows 原生 + pwsh：**每条命令独立新进程**，环境变量不跨命令残留——网络隔离靠「push 与部署分成两条命令」实现，无需全局改配置。
-- git 为 MSYS2（`D:\msys64`），已配置 `http(s).proxy=127.0.0.1:7890`；GitHub SSH 走 `~/.ssh/github` + `ssh.github.com:443`（见 `~/.ssh/config`）。仓库已设 `core.sshCommand=C:/Windows/System32/OpenSSH/ssh.exe`，强制 git 用 Windows OpenSSH（读 Windows `~/.ssh/config`），不受 PATH 中 MSYS2 ssh 抢先的影响。
-- 服务器 ssh/scp 用 `~/.ssh/aliyun`（或 `$env:ALIYUN_KEY`），一律 `-o BatchMode=yes`：失败立即报错，绝不挂起等输入。
-- 本机为 Clash 系 fake-IP 代理：域名可能被解析到 `198.18.x.x`；对服务器的 ssh/scp 直连 IP `120.77.70.138`，不受影响。
-- 服务器链路：caddy(80/443) → nginx(3081) → prod(3082)/demo(3083)。
+步骤：
+1. `git status` 摸清待推提交。
+2. `npm run typecheck`、`npm run build` 必过。
+3. 推送（独立命令带代理）：`$env:HTTPS_PROXY='http://127.0.0.1:7890'; git push origin main`。
+4. 部署（另一命令零代理、直连服务器）：`powershell -NoProfile -ExecutionPolicy Bypass -File deploy\deploy.ps1`。先推后部署，bundle 缺失时远端回退拉 origin/main。
+5. 验证脚本输出：四路由 200、rebuild ok、prod 鉴权 / demo 免登录、DEPLOY DONE。
 
-### 固定步骤（按序执行）
-
-1. **状态一条命令摸清**：`git status; git log --oneline -3; git remote -v`。确认待推提交与未提交改动。
-2. **门槛**：`npm run typecheck` 与 `npm run build` 必跑并通过；无依赖的检查/构建可并行发出。
-3. **推送（独立命令，带代理）**：
-   `$env:HTTP_PROXY='http://127.0.0.1:7890'; $env:HTTPS_PROXY='http://127.0.0.1:7890'; git push origin main`
-4. **部署（另一条独立命令，零代理环境变量）**：
-   `powershell -NoProfile -ExecutionPolicy Bypass -File deploy\deploy.ps1`
-   **必须先 push 成功再部署**：bundle 缺失时 `deploy-remote.sh` 回退直拉 `origin/main`，先推后兜底才成立。
-5. **验证以脚本输出为准**：四路由（`/`、`/edit/`、`/demo/`、`/demo/edit/`）200、prod/demo rebuild `ok:true`、prod `authRequired:true` / demo `authRequired:false`、301 无 `:3081` 泄漏、末尾 `DEPLOY DONE`。全绿即完成，不必另起公网探测。
-
-### 已知坑与处置（遇到按此办理，不要反复瞎试）
-
-- **MSYS2 ssh 不读 Windows 配置**：`D:\msys64\usr\bin\ssh.exe` 不读 `C:\Users\<用户>\.ssh\config`，会直连 `github.com:22` 被远端关闭，报 `Could not read from remote repository`。处置：确认 `git config core.sshCommand` 为 `C:/Windows/System32/OpenSSH/ssh.exe`（本仓库已设，勿改回）；链路验证用 `git ls-remote origin main`，秒回即通。**推送被中断后先 `git ls-remote` 核对远端是否已有该提交，再决定补推，不盲目重推。**
-- **bundle stale 锁**：`%TEMP%\tydora-main.bundle.lock` 存在且无 git 进程（`Get-Process git`）→ 是上次中断的残留，直接删除；再 `git bundle create $env:TEMP\tydora-main.bundle main` 实测成功后删掉测试 bundle。`deploy.ps1` 本身不清锁：锁在则 bundle 失败、scp 无货、走 GitHub 回退。
-- **公网 HTTPS 探测假警报**：Windows PowerShell 5.1 的 `Invoke-WebRequest` 默认 TLS 旧，报「基础连接已关闭」≠ 服务器故障。复核用 `curl.exe --tlsv1.2`，或服务器侧 `curl -sk --resolve louhc.cn:443:127.0.0.1 https://louhc.cn/`；解析到 `198.18.x.x` 即本机代理问题，与部署无关。
-- **不空等**：构建约 1–2 分钟、部署全程约 3–5 分钟，给足超时；超时转后台再收结果，不反复重试同一命令。
-- **代理不串流**：push 的 `*_PROXY` 只存在于 push 那条命令的进程里；部署命令不得设置任何代理环境变量，也不把 push 与部署写进同一条命令。
+网络分离：push 走 7890，部署直连 IP，两条命令分开。bundle 锁 `%TEMP%\tydora-main.bundle.lock` 残留且无 git 进程即删。

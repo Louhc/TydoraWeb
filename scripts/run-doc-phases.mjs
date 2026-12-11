@@ -692,11 +692,19 @@ async function deliverTaskWithSession(document) {
   try {
     server = await connectDesktopServer(entry);
     await validateWorkspace(server);
+    const remainingChanges = process.argv.includes("--remaining-changes");
     const phase = {
       id: "DELIVERY",
       document,
-      title: "修正统一提交并完成推送部署",
-      prompt: `你是 TydoraWeb 的独立交付 Agent。请全自主完成 ${document} 的任务交付，不要执行其他文档或新的产品 Phase。
+      title: remainingChanges ? "提交剩余工作区修改并推送" : "修正统一提交并完成推送部署",
+      prompt: remainingChanges ? `你是 TydoraWeb 的独立交付 Agent。用户已明确要求把当前工作区剩余的其他修改也 push。
+
+要求：
+1. 先阅读 AGENTS.md 并检查 git status 与剩余 diff。当前剩余修改均已获得用户提交授权，包括 AGENTS.md、deploy/nginx/homepage.conf、docs/slides-mode-plan.md、docs/template.md 和历史文档删除。不要执行新的产品 Phase，不要部署。
+2. 逐项审核剩余文件，使用 Conventional Commits 中文主题和分条正文做一次统一提交，不要改动提交内容本身，不要混入 archive 下的诊断日志或临时文件。
+3. 使用 WMI 独立原生 PowerShell 方式 push，参考 scripts/run-doc-phases.mjs 的 runNativePush。不要在 Kimi MSYS2 进程中直接 push。
+4. 核对本地 HEAD 与远端 main 完全一致；不要把 PowerShell 的 NativeCommandError 文案单独当作成功依据。
+5. 最终列出提交哈希、包含文件、远端核对结果，明确说明未执行部署。最后一行单独输出 PHASE_RESULT: COMPLETED；失败则输出 PHASE_RESULT: BLOCKED。` : `你是 TydoraWeb 的独立交付 Agent。请全自主完成 ${document} 的任务交付，不要执行其他文档或新的产品 Phase。
 
 背景：P05 已完成，但上一次统一提交 8613b89ad262c9756cb656e3796d10aceaa710dcf49ec87a41f265f223bf23d0 只包含文档和部分截图，遗漏了此前多次运行产生的 UX 产品代码、探针和测试。该提交尚未成功 push，不能部署不完整内容。
 
