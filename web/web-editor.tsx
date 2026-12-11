@@ -48,6 +48,7 @@ import { SearchHighlight } from "@/Editor/extensions/search-highlight";
 import { WikiLink } from "@/Editor/extensions/wiki-link";
 import { PaperRef } from "@/Editor/extensions/paper-ref";
 import { Frontmatter } from "@/Editor/extensions/frontmatter";
+import { SlideAwareHorizontalRule, SlideFrontmatter } from "@/Editor/extensions/slide-separator";
 import { Tag } from "@/Editor/extensions/tag";
 import { TemplateError } from "@/Editor/extensions/template-error";
 import { TemplateLive } from "@/Editor/extensions/template-live";
@@ -155,6 +156,7 @@ export function buildWebExtensions(opts?: {
       listItem: false,
       heading: false,
       hardBreak: false,
+      horizontalRule: false,
     }),
     Document.extend({ content: "frontmatter? block+" }),
     Frontmatter.extend({
@@ -168,6 +170,8 @@ export function buildWebExtensions(opts?: {
     }).configure({
       onSwitchToSource: opts?.onSwitchToSource,
     }),
+    SlideAwareHorizontalRule,
+    SlideFrontmatter,
     Paragraph.extend({
       addStorage() {
         return {

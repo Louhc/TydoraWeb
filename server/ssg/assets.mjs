@@ -3,6 +3,7 @@
  * - tokens.css（直接源出 src/themes.css，前后台单一真相源）
  * - prose.css / blog.css / blog.js
  * - paper.css（仅论文笔记静态页引用）
+ * - slides.css / slides.js（仅 Slides 静态页引用）
  * - paper-reader（Vite manifest 中的独立 Reader 入口、依赖 chunk、CSS 与 PDF Worker）
  * - KaTeX（仅保留 .woff2 声明的精简 katex.min.css + 独立 .woff2 字体文件）
  * - 站点图标集（favicon.ico/png 各尺寸/apple-touch/android-chrome/site.webmanifest）
@@ -79,12 +80,14 @@ export async function syncBlogStaticAssets(staticDir) {
   await mkdir(katexFontsOutDir, { recursive: true });
   const reader = await syncPaperReaderAssets(outRoot);
 
-  const [tokensCss, proseCss, paperCss, blogCss, blogJs, themeInitJs] = await Promise.all([
+  const [tokensCss, proseCss, paperCss, blogCss, blogJs, slidesCss, slidesJs, themeInitJs] = await Promise.all([
     readFile(path.join(REPO_ROOT, "src", "themes.css"), "utf8"),
     readFile(path.join(SSG_DIR, "styles", "prose.css"), "utf8"),
     readFile(path.join(SSG_DIR, "styles", "paper.css"), "utf8"),
     readFile(path.join(SSG_DIR, "styles", "blog.css"), "utf8"),
     readFile(path.join(SSG_DIR, "scripts", "blog.js"), "utf8"),
+    readFile(path.join(SSG_DIR, "styles", "slides.css"), "utf8"),
+    readFile(path.join(SSG_DIR, "scripts", "slides.js"), "utf8"),
     readFile(path.join(SSG_DIR, "scripts", "theme-init.js"), "utf8"),
   ]);
 
@@ -94,6 +97,8 @@ export async function syncBlogStaticAssets(staticDir) {
     writeFile(path.join(outRoot, "paper.css"), paperCss, "utf8"),
     writeFile(path.join(outRoot, "blog.css"), blogCss, "utf8"),
     writeFile(path.join(outRoot, "blog.js"), blogJs, "utf8"),
+    writeFile(path.join(outRoot, "slides.css"), slidesCss, "utf8"),
+    writeFile(path.join(outRoot, "slides.js"), slidesJs, "utf8"),
     writeFile(path.join(outRoot, "theme-init.js"), themeInitJs, "utf8"),
   ]);
 
@@ -127,7 +132,7 @@ export async function syncBlogStaticAssets(staticDir) {
   await copyFile(path.join(faviconSrcDir, "favicon.ico"), path.join(staticDir, "favicon.ico"));
 
   return {
-    version: shortHash([tokensCss, proseCss, paperCss, blogCss, blogJs, themeInitJs, katexCss, faviconIco, JSON.stringify(reader)]),
+    version: shortHash([tokensCss, proseCss, paperCss, blogCss, blogJs, slidesCss, slidesJs, themeInitJs, katexCss, faviconIco, JSON.stringify(reader)]),
     reader,
   };
 }

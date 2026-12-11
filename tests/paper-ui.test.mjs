@@ -162,9 +162,10 @@ test("creation view defaults to a normal blank document and lists only actual cu
       onCancel: () => {},
       onCreate: async () => true,
     }));
-    assert.equal((html.match(/name="document-type"/g) || []).length, 2);
+    assert.equal((html.match(/name="document-type"/g) || []).length, 3);
     assert.match(html, /data-doc-type="normal"[^>]*data-active="1"/);
     assert.match(html, /data-doc-type="paper"[^>]*data-active="0"/);
+    assert.match(html, /data-doc-type="slides"[^>]*data-active="0"/);
     assert.doesNotMatch(html, /data-pdf-input/);
     assert.match(html, /我的日语模板/);
     assert.match(html, /我的 Railgun 模板/);

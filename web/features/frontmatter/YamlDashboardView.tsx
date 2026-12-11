@@ -18,6 +18,7 @@ import {
   List as ListIcon,
   Pencil,
   Plus,
+  Presentation,
   X,
 } from "lucide-react";
 import {
@@ -30,6 +31,11 @@ import {
   type FrontmatterPaperPatch,
   type GenericFrontmatterField,
 } from "@shared/frontmatter-format";
+import {
+  patchSlideDeckMeta,
+  SLIDE_ASPECT_RATIOS,
+  SLIDE_THEMES,
+} from "@shared/slides-format";
 
 interface InlineEditProps {
   value: string;
@@ -402,6 +408,80 @@ export default function YamlDashboardView({ node, editor, extension, updateAttri
           </button>
         </div>
         <pre className="fm-invalid-source"><code>{raw}</code></pre>
+      </NodeViewWrapper>
+    );
+  }
+
+  if (parsed.kind === "slides") {
+    const themeField = parsed.fields.find((field) => field.key === "theme");
+    const aspectRatioField = parsed.fields.find((field) => field.key === "aspectRatio");
+    const themeValue = !themeField ? "auto" : themeField.kind === "scalar" ? themeField.value : "";
+    const aspectRatioValue = !aspectRatioField ? "16:9" : aspectRatioField.kind === "scalar" ? aspectRatioField.value : "";
+    const themeValid = (SLIDE_THEMES as readonly string[]).includes(themeValue);
+    const aspectRatioValid = (SLIDE_ASPECT_RATIOS as readonly string[]).includes(aspectRatioValue);
+    const invalidField = !themeValid ? themeField : !aspectRatioValid ? aspectRatioField : undefined;
+    const unknownFields = parsed.fields.filter((field) => !["type", "theme", "aspectRatio"].includes(field.key));
+    const themeLabels = { auto: "自动", light: "浅色", dark: "深色" } as const;
+    return (
+      <NodeViewWrapper as="div" className="fm-dashboard-wrapper is-slides" data-type="frontmatter" data-frontmatter="1" data-dashboard-kind="slides" contentEditable={false}>
+        <div className="fm-dashboard-heading">
+          <Presentation aria-hidden="true" />
+          <span className="fm-heading-title">Slides 演示</span>
+          <span className="fm-heading-summary">{themeValid ? themeLabels[themeValue as keyof typeof themeLabels] : "主题无效"} · {aspectRatioValid ? aspectRatioValue : "比例无效"}</span>
+          <CollapseButton collapsed={collapsed} onClick={() => setCollapsed((value) => !value)} />
+        </div>
+        <div className="fm-dashboard-body" hidden={collapsed}>
+          <div className="fm-slides-meta-grid">
+            <div className="fm-slides-meta-item">
+              <span>文档类型</span>
+              <strong>Slides</strong>
+            </div>
+            <label className="fm-slides-meta-item">
+              <span>主题</span>
+              <select
+                aria-label="Slides 主题"
+                data-slide-theme="1"
+                value={themeValid ? themeValue : "__invalid__"}
+                disabled={!editable}
+                onChange={(event) => onRawChange(patchSlideDeckMeta(raw, { theme: event.target.value as (typeof SLIDE_THEMES)[number] }))}
+              >
+                {!themeValid && <option value="__invalid__" disabled>无效值，请重新选择</option>}
+                <option value="auto">自动（跟随网站）</option>
+                <option value="light">浅色</option>
+                <option value="dark">深色</option>
+              </select>
+            </label>
+            <label className="fm-slides-meta-item">
+              <span>页面比例</span>
+              <select
+                aria-label="Slides 页面比例"
+                data-slide-aspect-ratio="1"
+                value={aspectRatioValid ? aspectRatioValue : "__invalid__"}
+                disabled={!editable}
+                onChange={(event) => onRawChange(patchSlideDeckMeta(raw, { aspectRatio: event.target.value as (typeof SLIDE_ASPECT_RATIOS)[number] }))}
+              >
+                {!aspectRatioValid && <option value="__invalid__" disabled>无效值，请重新选择</option>}
+                <option value="16:9">16:9</option>
+              </select>
+            </label>
+          </div>
+          {invalidField && (
+            <div className="fm-slides-meta-error" role="alert" data-slide-meta-error="1">
+              <AlertTriangle aria-hidden="true" />
+              <span>
+                {invalidField.key} 的当前值或结构不受支持{invalidField.kind === "scalar" ? `：${invalidField.value}` : "，请在源码模式修复"}。
+              </span>
+              {invalidField.kind !== "scalar" && (
+                <button type="button" onClick={() => extension.options.onSwitchToSource?.()}>
+                  <Code2 aria-hidden="true" />切至源码修复
+                </button>
+              )}
+            </div>
+          )}
+          {unknownFields.length > 0 && (
+            <GenericFields fields={unknownFields} raw={raw} disabled compact onRawChange={onRawChange} />
+          )}
+        </div>
       </NodeViewWrapper>
     );
   }

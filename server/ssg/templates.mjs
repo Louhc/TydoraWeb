@@ -59,6 +59,11 @@ const ICON_LAYERS = ic('<path d="M12 2L2 7l10 5 10-5z"/><path d="M2 17l10 5 10-5
 const ICON_BOOK = ic(
   '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
 );
+const ICON_SLIDES = ic(
+  '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M7 7h6M7 11h10"/>',
+);
+const ICON_PLAY = ic('<path d="m7 4 13 8-13 8z"/>');
+const ICON_CLOSE = ic('<path d="M18 6 6 18M6 6l12 12"/>');
 const ICON_TERM = ic('<path d="M4 17l6-6-6-6M12 19h8"/>');
 const ICON_PIN = ic(
   '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
@@ -73,6 +78,7 @@ function renderShell({
   includeProse = false,
   includeKatex = false,
   includePaper = false,
+  includeSlides = false,
   searchIndex = [],
   bodyHtml,
   topSlotHtml = "",
@@ -103,6 +109,7 @@ function renderShell({
     includeProse ? `<link rel="stylesheet" href="${escHtml(staticBase)}/prose.css?v=${v}">` : "",
     includePaper ? `<link rel="stylesheet" href="${escHtml(staticBase)}/paper.css?v=${v}">` : "",
     `<link rel="stylesheet" href="${escHtml(staticBase)}/blog.css?v=${v}">`,
+    includeSlides ? `<link rel="stylesheet" href="${escHtml(staticBase)}/slides.css?v=${v}">` : "",
   ]
     .filter(Boolean)
     .join("\n  ");
@@ -177,6 +184,7 @@ function renderShell({
 
   <script id="blog-index" type="application/json">${safeIndex}</script>
   <script defer src="${escHtml(staticBase)}/blog.js?v=${v}"></script>
+  ${includeSlides ? `<script defer src="${escHtml(staticBase)}/slides.js?v=${v}"></script>` : ""}
 </body>
 </html>
 `;
@@ -184,6 +192,12 @@ function renderShell({
 
 function getPostDisplayTitle(post) {
   return post.displayTitle || post.title;
+}
+
+function renderSlidesBadge(post, compact = false) {
+  if (post.docType !== "slides") return "";
+  const count = Number(post.slideCount || 0);
+  return `<span class="post-type-badge post-type-slides${compact ? " post-type-badge-sm" : ""}">${ICON_SLIDES}<span>Slides · ${count} 页</span></span>`;
 }
 
 function groupPostsByYear(posts) {
@@ -230,13 +244,14 @@ export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
           `<button type="button" class="post-tag-chip" data-filter-tag="${escHtml(t)}">#${escHtml(t)}</button>`,
       )
       .join("");
-    return `<article class="post-item${p.pinned ? " post-item-pinned" : ""}" data-tags="${escHtml(tagsAttr)}">
+    return `<article class="post-item${p.pinned ? " post-item-pinned" : ""}" data-doc-type="${escHtml(p.docType || "normal")}" data-tags="${escHtml(tagsAttr)}">
         <div class="post-item-head">
           <h2 class="post-item-title"><a class="post-item-link" href="${escHtml(href)}">${escHtml(getPostDisplayTitle(p))}</a></h2>
           <time class="post-item-date" datetime="${escHtml(p.date)}">${escHtml(p.date)}</time>
         </div>
         ${p.excerpt ? `<p class="post-item-excerpt">${escHtml(p.excerpt)}</p>` : ""}
         <div class="post-item-meta">
+          ${renderSlidesBadge(p)}
           <span class="meta-stat">${ICON_FILE}${p.words} 字</span>
           <span class="meta-stat">${ICON_CLOCK}${p.readingMinutes} min</span>
           ${tagsChips ? `<div class="post-tags">${tagsChips}</div>` : ""}
@@ -314,7 +329,10 @@ export function renderArchivePage({ posts, searchIndex, basePath, assetVersion }
           <span class="archive-dot" aria-hidden="true"></span>
           <time class="archive-date" datetime="${escHtml(p.date)}">${escHtml(p.date)}</time>
           <a class="archive-link" href="${escHtml(postHref(basePath, p.slug))}">${escHtml(getPostDisplayTitle(p))}</a>
-          ${p.pinned ? `<span class="pin-badge pin-badge-sm">置顶</span>` : ""}
+          <span class="archive-badges">
+            ${p.pinned ? `<span class="pin-badge pin-badge-sm">置顶</span>` : ""}
+            ${renderSlidesBadge(p, true)}
+          </span>
         </div>`,
         )
         .join("\n");
@@ -529,6 +547,112 @@ export function renderArticlePage({
   });
 }
 
+
+function renderSlideBackgroundStyles(slides, basePath) {
+  const rules = slides.flatMap((slide) => {
+    if (!slide.background) return [];
+    if (/^(?:\/assets\/|https?:\/\/)/i.test(slide.background)) {
+      const background = slide.background.startsWith("/assets/")
+        ? siteHref(basePath, slide.background)
+        : slide.background;
+      const url = JSON.stringify(background)
+        .replace(/</g, "\\3c ")
+        .replace(/>/g, "\\3e ")
+        .replace(/&/g, "\\26 ");
+      return [`#${slide.id} .slide{background-image:url(${url});}`];
+    }
+    return [`#${slide.id} .slide{background-color:${slide.background};}`];
+  });
+  return rules.length ? `<style class="slides-backgrounds">${rules.join("")}</style>` : "";
+}
+
+export function renderSlidesArticlePage({
+  post,
+  hasMath,
+  searchIndex,
+  basePath,
+  assetVersion,
+}) {
+  const homeUrl = siteHref(basePath, "/");
+  const editUrl = `${siteHref(basePath, "/edit/")}?file=${encodeURIComponent(post.slug)}`;
+  const title = getPostDisplayTitle(post);
+  const slides = Array.isArray(post.slides) ? post.slides : [];
+  const slideCount = slides.length;
+  const theme = post.slidesMeta?.theme || "auto";
+  const errors = Array.isArray(post.slidesErrors) ? post.slidesErrors : [];
+
+  const tagsHtml = (post.tags || [])
+    .map((tag) => `<a class="post-tag-chip" href="${escHtml(homeUrl)}?tag=${encodeURIComponent(tag)}">#${escHtml(tag)}</a>`)
+    .join("");
+
+  const diagnosticsHtml = errors.length
+    ? `<aside class="slides-diagnostics" aria-label="Slides 格式诊断">
+        <strong>Slides 格式诊断</strong>
+        <ul>${errors.map((error) => `<li>${error.line ? `第 ${error.line} 行：` : ""}${escHtml(error.message)}</li>`).join("")}</ul>
+      </aside>`
+    : "";
+
+  const slidesHtml = slides.map((slide) => {
+    const classes = [
+      "slide",
+      `slide-layout-${slide.layout}`,
+      slide.className ? `slide-class-${slide.className}` : "",
+      slide.background && /^(?:\/assets\/|https?:\/\/)/i.test(slide.background) ? "slide-has-image" : "",
+    ].filter(Boolean).join(" ");
+    return `<section id="${escHtml(slide.id)}" class="slide-frame" data-slide-index="${slide.index}" aria-roledescription="幻灯片" aria-label="第 ${slide.index + 1} 页，共 ${slideCount} 页">
+      <div class="${classes}">
+        <div class="slide-content prose">${slide.html}</div>
+      </div>
+    </section>`;
+  }).join("\n");
+
+  const mainHtml = `<main class="slides-shell" data-slides-theme="${escHtml(theme)}" data-slide-count="${slideCount}">
+    <div class="slides-toolbar">
+      <a class="slides-toolbar-link" href="${escHtml(homeUrl)}">${ICON_ARROW_L}<span>返回文章列表</span></a>
+      <header class="slides-heading">
+        <div class="slides-kicker">${ICON_SLIDES}<span>Slides</span></div>
+        <h1 id="slides-title">${escHtml(title)}</h1>
+        <div class="slides-meta">
+          <time datetime="${escHtml(post.date)}">${escHtml(post.date)}</time>
+          <span>${slideCount} 页</span>
+          ${tagsHtml ? `<div class="post-tags">${tagsHtml}</div>` : ""}
+        </div>
+      </header>
+      <div class="slides-toolbar-actions">
+        <button type="button" class="slides-play" data-slides-play aria-label="播放幻灯片" aria-haspopup="dialog" aria-expanded="false"${slideCount ? "" : " disabled"}>${ICON_PLAY}<span>播放</span></button>
+        <a class="slides-toolbar-link slides-edit-link" href="${escHtml(editUrl)}">${ICON_PEN}<span>编辑此文</span></a>
+      </div>
+    </div>
+    ${diagnosticsHtml}
+    ${renderSlideBackgroundStyles(slides, basePath)}
+    <div id="slides-scroll" class="slides-scroll" data-slides-scroll tabindex="0" role="region" aria-label="${escHtml(title)}，纵向滚动幻灯片">
+      ${slidesHtml || '<div class="slides-empty"><strong>没有可显示的 Slide</strong><span>请根据格式诊断补充有效内容。</span></div>'}
+    </div>
+    <div class="slides-status" data-slides-controls aria-label="演示进度与控制">
+      <button type="button" class="slides-control-button slides-presentation-only" data-slides-exit aria-label="退出播放" title="退出播放 (Escape)" hidden>${ICON_CLOSE}<span>退出</span></button>
+      <button type="button" class="slides-control-button slides-presentation-only" data-slides-previous aria-label="上一页" title="上一页" disabled hidden>${ICON_ARROW_L}<span>上一页</span></button>
+      <span id="slides-page-status" class="slides-page-status" aria-live="polite" aria-atomic="true">${slideCount ? 1 : 0} / ${slideCount}</span>
+      <div id="slides-progress" class="slides-progress" role="progressbar" aria-label="当前 Slide" aria-valuemin="0" aria-valuemax="${Math.max(1, slideCount)}" aria-valuenow="${slideCount ? 1 : 0}" aria-valuetext="${slideCount ? `第 1 页，共 ${slideCount} 页` : "没有 Slide"}">
+        <div id="slides-progress-bar" class="slides-progress-bar"></div>
+      </div>
+      <button type="button" class="slides-control-button slides-presentation-only" data-slides-next aria-label="下一页" title="下一页"${slideCount > 1 ? "" : " disabled"} hidden>${ICON_ARROW_R}<span>下一页</span></button>
+    </div>
+  </main>`;
+
+  return renderShell({
+    title: `${title} · Slides · LOUHC's BLOG`,
+    description: post.excerpt || title,
+    activeNav: "home",
+    basePath,
+    assetVersion,
+    includeProse: true,
+    includeKatex: hasMath,
+    includeSlides: true,
+    searchIndex,
+    bodyHtml: mainHtml,
+    runtimeLabel: "static · slides scroll mode",
+  });
+}
 
 const PAPER_PDF_PATH_RE = /^\/assets\/papers\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\/([a-f0-9]{64})\.pdf$/i;
 

@@ -810,7 +810,7 @@ function Workspace({
     [layout.setRightOpen],
   );
 
-  const handleCreateSubmit = useCallback(async (payload: { slug: string; title: string; initialMd: string; docType: "normal" | "paper"; pdfFile: File | null }) => {
+  const handleCreateSubmit = useCallback(async (payload: { slug: string; title: string; initialMd: string; docType: "normal" | "paper" | "slides"; pdfFile: File | null }) => {
     const ok = await store.createNote(payload.slug, {
       title: payload.title,
       initialMd: payload.initialMd,

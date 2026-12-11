@@ -132,6 +132,12 @@
         dateEl.textContent = post.date || "";
 
         head.appendChild(titleEl);
+        if (post.docType === "slides") {
+          var typeEl = document.createElement("span");
+          typeEl.className = "search-item-type";
+          typeEl.textContent = "Slides · " + String(post.slideCount || 0) + " 页";
+          head.appendChild(typeEl);
+        }
         head.appendChild(dateEl);
         link.appendChild(head);
 

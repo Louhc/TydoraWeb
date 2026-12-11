@@ -1,0 +1,66 @@
+.tiptap-editor hr.slide-separator {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 32px;
+  margin: 28px 0 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  opacity: 1;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.tiptap-editor hr.slide-separator::before {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 1px;
+  background: linear-gradient(to right, transparent, var(--accent) 12%, var(--accent) 88%, transparent);
+  opacity: 0.48;
+}
+
+.tiptap-editor hr.slide-separator::after {
+  content: attr(data-slide-label);
+  position: relative;
+  z-index: 1;
+  padding: 4px 12px;
+  border: 1px solid var(--metadata-border, var(--border));
+  border-radius: 999px;
+  background: var(--metadata-bg, var(--bg-secondary));
+  color: var(--accent);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.tiptap-editor hr.slide-separator.ProseMirror-selectednode::after {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-hover);
+}
+
+.tiptap-editor pre[data-slide-frontmatter] {
+  max-width: 100%;
+  margin: -10px 0 20px;
+  padding: 9px 12px;
+  overflow: auto;
+  border: 1px dashed var(--metadata-border, var(--border));
+  border-radius: 6px;
+  background: var(--metadata-bg, var(--bg-secondary));
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  user-select: text;
+}
+
+.tiptap-export-content hr[data-slide-separator],
+.tiptap-export-content pre[data-slide-frontmatter] {
+  display: none;
+}

@@ -61,6 +61,8 @@ export interface RenderOptions {
   headingLine?: number | null;
   /** 部署路径前缀（prod 为 ""，demo 为 "/demo"） */
   basePath?: string;
+  /** 标题锚点 ID 前缀；Slides 逐页渲染时用于保证整个 Deck 内唯一 */
+  headingIdPrefix?: string;
   /** `[[WikiLink]]` 目标解析函数，返回链接 URL 或 null */
   wikiLinkResolver?: (target: string) => string | null;
   /** 已按部署前缀解析且经过校验的论文 PDF URL */
@@ -924,7 +926,7 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
         const level = Number(tok.tag.slice(1));
         const inlineTok = tokens[i + 1];
         if (level >= 2 && level <= 3 && inlineTok?.type === "inline") {
-          const id = `toc-${toc.length}`;
+          const id = `${options.headingIdPrefix || ""}toc-${toc.length}`;
           const text = normalizeHeadingText(inlineTok.content);
           if (text) {
             tok.attrSet("id", id);

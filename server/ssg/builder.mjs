@@ -3,7 +3,15 @@
  */
 import path from "node:path";
 import { unlink } from "node:fs/promises";
-import { parsePaperMeta, renderTydoraMarkdown, resolveArticleTitle } from "../dist/shared.mjs";
+import {
+  estimateReadingMinutes,
+  extractTagsFromMarkdown,
+  parseFrontmatter,
+  parsePaperMeta,
+  parseSlideDeck,
+  renderTydoraMarkdown,
+  resolveArticleTitle,
+} from "../dist/shared.mjs";
 import { syncBlogStaticAssets } from "./assets.mjs";
 import {
   postHref,
@@ -13,6 +21,7 @@ import {
   renderHomePage,
   renderNotFoundPage,
   renderPaperArticlePage,
+  renderSlidesArticlePage,
   resolvePaperPdf,
 } from "./templates.mjs";
 
@@ -90,16 +99,58 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
     const wikiLinkResolver = (target) => wikiMap.get(target) ?? null;
 
     return rawEntries.map((entry) => {
-      const paperMeta = parsePaperMeta(entry.body);
+      const frontmatter = parseFrontmatter(entry.body);
+      const isSlides = frontmatter.kind === "slides";
+      const paperMeta = frontmatter.kind === "paper" ? parsePaperMeta(entry.body) : null;
       const paperPdf = paperMeta ? resolvePaperPdf(basePath, paperMeta.pdfUrl) : null;
-      const rendered = renderTydoraMarkdown(entry.body, {
-        title: entry.displayTitle,
-        titleSource: entry.titleSource,
-        headingLine: entry.headingLine,
-        basePath,
-        wikiLinkResolver,
-        paper: paperPdf ? { pdfUrl: paperPdf.url } : undefined,
-      });
+      let rendered;
+      let slides = null;
+      let slidesMeta = null;
+      let slidesErrors = [];
+
+      if (isSlides) {
+        const deck = parseSlideDeck(entry.body);
+        const renderedSlides = deck.slides.map((slide) => ({
+          slide,
+          rendered: renderTydoraMarkdown(slide.markdown, {
+            headingIdPrefix: slide.headingIdPrefix,
+            basePath,
+            wikiLinkResolver,
+          }),
+        }));
+        const words = renderedSlides.reduce((total, item) => total + item.rendered.words, 0);
+        rendered = {
+          html: renderedSlides.map((item) => item.rendered.html).join("\n"),
+          toc: renderedSlides.flatMap((item) => item.rendered.toc),
+          words,
+          readingMinutes: estimateReadingMinutes(words),
+          excerpt: renderedSlides.find((item) => item.rendered.excerpt.trim())?.rendered.excerpt || "",
+          tags: extractTagsFromMarkdown(entry.body),
+          hasMath: renderedSlides.some((item) => item.rendered.hasMath),
+          paperAnchors: renderedSlides.flatMap((item) => item.rendered.paperAnchors),
+          paperAnchorConflicts: Array.from(new Set(renderedSlides.flatMap((item) => item.rendered.paperAnchorConflicts))),
+        };
+        slides = renderedSlides.map(({ slide, rendered: slideRendered }) => ({
+          index: slide.index,
+          id: slide.id,
+          layout: slide.layout,
+          background: slide.background,
+          className: slide.className,
+          html: slideRendered.html,
+        }));
+        slidesMeta = deck.meta;
+        slidesErrors = deck.errors;
+      } else {
+        rendered = renderTydoraMarkdown(entry.body, {
+          title: entry.displayTitle,
+          titleSource: entry.titleSource,
+          headingLine: entry.headingLine,
+          basePath,
+          wikiLinkResolver,
+          paper: paperPdf ? { pdfUrl: paperPdf.url } : undefined,
+        });
+      }
+
       return {
         slug: entry.slug,
         title: entry.displayTitle,
@@ -117,9 +168,14 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
         toc: rendered.toc,
         hasMath: rendered.hasMath,
         bodyHtml: rendered.html,
+        docType: isSlides ? "slides" : paperMeta ? "paper" : "normal",
         paperMeta,
         paperAnchors: rendered.paperAnchors,
         paperAnchorConflicts: rendered.paperAnchorConflicts,
+        slides,
+        slidesMeta,
+        slidesErrors,
+        slideCount: slides?.length || 0,
       };
     });
   }
@@ -132,6 +188,8 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
       metadataTitle: p.metadataTitle,
       date: p.date,
       pinned: Boolean(p.pinned),
+      docType: p.docType,
+      slideCount: p.slideCount || 0,
       excerpt: p.excerpt,
       tags: p.tags,
       url: postHref(basePath, p.slug),
@@ -164,7 +222,11 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
     const post = entries[index];
     const prev = index > 0 ? entries[index - 1] : null;
     const next = index < entries.length - 1 ? entries[index + 1] : null;
-    const renderPage = post.paperMeta ? renderPaperArticlePage : renderArticlePage;
+    const renderPage = post.docType === "slides"
+      ? renderSlidesArticlePage
+      : post.paperMeta
+        ? renderPaperArticlePage
+        : renderArticlePage;
     const html = renderPage({
       post,
       bodyHtml: post.bodyHtml,

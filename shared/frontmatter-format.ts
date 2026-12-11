@@ -58,6 +58,11 @@ export interface ParsedPaperFrontmatter extends FrontmatterBlockInfo {
   fields: GenericFrontmatterField[];
 }
 
+export interface ParsedSlidesFrontmatter extends FrontmatterBlockInfo {
+  kind: "slides";
+  fields: GenericFrontmatterField[];
+}
+
 export interface InvalidFrontmatter {
   kind: "invalid";
   reason: string;
@@ -69,6 +74,7 @@ export interface InvalidFrontmatter {
 export type FrontmatterParseResult =
   | ParsedNormalFrontmatter
   | ParsedPaperFrontmatter
+  | ParsedSlidesFrontmatter
   | InvalidFrontmatter;
 
 export type FrontmatterPaperPatch = Partial<Omit<PaperMeta, "schema" | "readingProgress">> & {
@@ -430,9 +436,15 @@ export function parseFrontmatter(raw: string): FrontmatterParseResult {
     eol: block.eol,
     innerLines: block.innerLines,
   };
-  return parsed.paper
-    ? { kind: "paper", paper: parsed.paper, fields: parsed.fields, ...base }
-    : { kind: "normal", fields: parsed.fields, ...base };
+  const slidesType = parsed.fields.find(
+    (field) => field.key === "type" && field.kind === "scalar" && field.value === "slides",
+  );
+  if (parsed.paper && slidesType) {
+    return invalid(raw, "paper 与 type: slides 不能同时存在", slidesType.line);
+  }
+  if (parsed.paper) return { kind: "paper", paper: parsed.paper, fields: parsed.fields, ...base };
+  if (slidesType) return { kind: "slides", fields: parsed.fields, ...base };
+  return { kind: "normal", fields: parsed.fields, ...base };
 }
 
 function serializeScalar(value: FrontmatterScalar): string {

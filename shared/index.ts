@@ -6,3 +6,4 @@ export * from "./render-html";
 export * from "./vault-search";
 export * from "./paper-format";
 export * from "./frontmatter-format";
+export * from "./slides-format";

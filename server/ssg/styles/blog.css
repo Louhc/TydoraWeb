@@ -421,6 +421,43 @@ button {
   vertical-align: middle;
 }
 
+.post-type-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.post-type-badge svg {
+  width: 13px;
+  height: 13px;
+}
+
+.post-type-badge-sm {
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.post-type-badge-sm svg {
+  width: 12px;
+  height: 12px;
+}
+
+.archive-badges {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 5px 9px;
+}
+
+.archive-badges:empty {
+  display: block;
+}
+
 .post-item[hidden] {
   display: none;
 }
@@ -1115,6 +1152,7 @@ button {
 }
 
 .search-item-title {
+  flex: 1;
   min-width: 0;
   font-size: 14.5px;
   font-weight: 600;
@@ -1126,6 +1164,14 @@ button {
 .search-item.selected .search-item-title,
 .search-item:hover .search-item-title {
   color: var(--accent);
+}
+
+.search-item-type {
+  flex-shrink: 0;
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .search-item-date {
@@ -1329,7 +1375,7 @@ button {
     gap: 6px 12px;
   }
 
-  .archive-item .pin-badge {
+  .archive-item .archive-badges {
     grid-column: 2;
     justify-self: start;
   }

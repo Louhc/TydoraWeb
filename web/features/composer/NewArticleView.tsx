@@ -12,12 +12,14 @@ import {
   FolderPlus,
   Loader2,
   Plus,
+  Presentation,
   RotateCcw,
   SlidersHorizontal,
   X,
 } from "lucide-react";
 import { validateSlug } from "@shared/tydora-format";
 import { resolveArticleTitle } from "@shared/article-title";
+import { createInitialSlideDeck } from "@shared/slides-format";
 import { createInitialDocumentBody } from "@shared/paper-format";
 import type { NoteSummary } from "../../api/notesApi";
 import { renderTemplateContent, type ArticleTemplate } from "../../state/useTemplates";
@@ -37,7 +39,7 @@ interface NewArticleViewProps {
     slug: string;
     title: string;
     initialMd: string;
-    docType: "normal" | "paper";
+    docType: "normal" | "paper" | "slides";
     pdfFile: File | null;
   }) => Promise<boolean>;
 }
@@ -102,7 +104,7 @@ export default function NewArticleView({
   const [customDirs, setCustomDirs] = useState<string[]>([]);
   const [slugPart, setSlugPart] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
-  const [docType, setDocType] = useState<"normal" | "paper">("normal");
+  const [docType, setDocType] = useState<"normal" | "paper" | "slides">("normal");
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [pdfError, setPdfError] = useState("");
   const [templateId, setTemplateId] = useState("");
@@ -244,7 +246,7 @@ export default function NewArticleView({
   const resolvedTitle = title.trim() || finalSlug.split("/").pop() || finalSlug;
 
   const previewMd = useMemo(() => {
-    if (!selectedTemplate?.md) return "";
+    if (docType === "slides" || !selectedTemplate?.md) return "";
     const templateTitle = resolvedTitle || "未命名文章";
     const previewSlug = finalSlug || (dir ? `${dir}/${templateTitle}` : templateTitle);
     return renderTemplateContent(selectedTemplate.md, {
@@ -252,14 +254,16 @@ export default function NewArticleView({
       slug: previewSlug,
       dir,
     });
-  }, [selectedTemplate, resolvedTitle, finalSlug, dir]);
+  }, [docType, selectedTemplate, resolvedTitle, finalSlug, dir]);
 
   const initialMd = useMemo(
-    () => createInitialDocumentBody({
-      docType,
-      title: resolvedTitle || "未命名文章",
-      templateMd: previewMd,
-    }),
+    () => docType === "slides"
+      ? createInitialSlideDeck(resolvedTitle || "未命名演示")
+      : createInitialDocumentBody({
+        docType,
+        title: resolvedTitle || "未命名文章",
+        templateMd: previewMd,
+      }),
     [docType, resolvedTitle, previewMd],
   );
 
@@ -609,10 +613,11 @@ export default function NewArticleView({
             <legend className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
               文档类型
             </legend>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {([
                 { id: "normal", label: "普通文档", desc: "文章、日语笔记、技术笔记与随笔", icon: FileText },
                 { id: "paper", label: "论文笔记", desc: "笔记与 PDF 并排阅读、定位和引用", icon: BookOpen },
+                { id: "slides", label: "Slides", desc: "以 Markdown 分隔页编写幻灯片演示", icon: Presentation },
               ] as const).map((item) => {
                 const Icon = item.icon;
                 const active = docType === item.id;
@@ -634,10 +639,11 @@ export default function NewArticleView({
                       checked={active}
                       onChange={() => {
                         setDocType(item.id);
-                        if (item.id === "normal") {
+                        if (item.id !== "paper") {
                           setPdfFile(null);
                           setPdfError("");
                         }
+                        if (item.id === "slides") setTemplateId("");
                       }}
                       disabled={submitting}
                       className="sr-only"
@@ -709,7 +715,12 @@ export default function NewArticleView({
             )}
           </fieldset>
 
-          {/* 4. 可选自定义模板 */}
+          {/* 4. 可选自定义模板；Slides 使用无歧义的内置初始页 */}
+          {docType === "slides" ? (
+            <div data-slides-template-hint="1" className="rounded-lg bg-t-panel/50 border border-t-border/40 px-3 py-2.5 text-[11px] leading-relaxed text-[var(--text-tertiary)]">
+              将创建带有一页标题的空白演示文稿，并自动写入 Slides 类型、自动主题和 16:9 页面比例；无需 PDF。
+            </div>
+          ) : (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
@@ -831,6 +842,7 @@ export default function NewArticleView({
               </div>
             )}
           </div>
+          )}
         </div>
 
         {createError && (

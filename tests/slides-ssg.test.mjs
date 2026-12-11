@@ -1,0 +1,296 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { access, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { createPaperMeta, createInitialSlideDeck, setPaperMeta } from "../server/dist/shared.mjs";
+import { startBlogServer } from "../server/index.mjs";
+import { createSsgBuilder } from "../server/ssg/builder.mjs";
+import { renderSlidesArticlePage } from "../server/ssg/templates.mjs";
+
+function readJsonBlock(html, id) {
+  const match = html.match(new RegExp(`<script id="${id}" type="application/json">([\\s\\S]*?)</script>`));
+  assert(match, `missing JSON block: ${id}`);
+  return JSON.parse(match[1]);
+}
+
+function createTestVault(docs) {
+  return {
+    getMeta: () => Object.fromEntries(Array.from(docs.keys(), (slug) => [
+      slug,
+      { published: true, publishedAt: docs.get(slug).updated },
+    ])),
+    readDoc: async (slug) => docs.get(slug),
+    writeAtomic: async (target, content) => {
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, content, "utf8");
+    },
+  };
+}
+
+const DECK_BODY = [
+  "---",
+  "type: slides",
+  "theme: auto",
+  'aspectRatio: "16:9"',
+  "tags: [deck, demo]",
+  "---",
+  "",
+  "# Deck Cover",
+  "",
+  "首屏摘要 slide-search-needle。",
+  "",
+  "[[ordinary]]",
+  "",
+  "---",
+  "layout: center",
+  'background: "#101827"',
+  "class: compact",
+  "---",
+  "",
+  "## Repeated Heading",
+  "",
+  "行内公式 $a^2+b^2=c^2$。",
+  "",
+  "| A | B |",
+  "| --- | --- |",
+  "| 1 | 2 |",
+  "",
+  "```js",
+  "const divider = '---';",
+  "```",
+  "",
+  "---",
+  "layout: section",
+  "background: /assets/slides/cover.png",
+  "---",
+  "",
+  "## Repeated Heading",
+  "",
+  "$$",
+  "E = mc^2",
+  "$$",
+  "",
+  "第三页正文。",
+].join("\n");
+
+test("slides template has independent accessible structure, metadata and Demo edit URL", () => {
+  const html = renderSlidesArticlePage({
+    post: {
+      slug: "nested/deck",
+      displayTitle: "演示 <标题>",
+      date: "2026-12-11",
+      excerpt: "演示摘要",
+      tags: ["demo"],
+      slidesMeta: { theme: "dark", aspectRatio: "16:9" },
+      slidesErrors: [{ line: 9, message: "测试诊断" }],
+      slides: [{
+        index: 0,
+        id: "slide-1",
+        layout: "cover",
+        className: "lead",
+        background: "/assets/slides/cover.png",
+        html: '<h1>演示封面</h1><p>完整静态内容</p>',
+      }],
+      slideCount: 1,
+    },
+    hasMath: false,
+    searchIndex: [],
+    basePath: "/demo",
+    assetVersion: "test-version",
+  });
+
+  assert.match(html, /<title>演示 &lt;标题&gt; · Slides · LOUHC&#39;s BLOG<\/title>/);
+  assert.match(html, /<main class="slides-shell" data-slides-theme="dark" data-slide-count="1">/);
+  assert.match(html, /class="slides-scroll"[^>]*role="region"/);
+  assert.match(html, /class="slide slide-layout-cover slide-class-lead slide-has-image"/);
+  assert.match(html, /完整静态内容/);
+  assert.match(html, /background-image:url\("\/demo\/assets\/slides\/cover\.png"\)/);
+  assert.match(html, /href="\/demo\/edit\/\?file=nested%2Fdeck"/);
+  assert.match(html, /第 9 行：测试诊断/);
+  assert.match(html, /\/demo\/static\/slides\.css\?v=test-version/);
+  assert.match(html, /\/demo\/static\/slides\.js\?v=test-version/);
+  assert.match(html, /<main class="slides-shell"[^>]*>/);
+  assert.doesNotMatch(html, /<main class="slides-shell"[^>]*role="dialog"/);
+  assert.match(html, /data-slides-play[^>]*aria-haspopup="dialog"/);
+  assert.match(html, /data-slides-exit[^>]*hidden/);
+  assert.match(html, /data-slides-previous[^>]*disabled hidden/);
+  assert.match(html, /data-slides-next[^>]*hidden/);
+  assert.match(html, /id="slides-title"/);
+  assert.match(html, /aria-valuetext="第 1 页，共 1 页"/);
+  assert.doesNotMatch(html, /article-shell|paper-workspace|window\.open/);
+  assert.doesNotMatch(html, /<style class="slides-backgrounds">[^<]*<\/style><script>/);
+});
+
+test("SSG renders ordered slides, shared Markdown features, unique anchors and list/search identity in Prod and Demo", async () => {
+  for (const basePath of ["", "/demo"]) {
+    const tmp = await mkdtemp(path.join(os.tmpdir(), "tydora-slides-ssg-"));
+    const staticDir = path.join(tmp, "static");
+    const docs = new Map([
+      ["ordinary", { title: "Ordinary", body: "# Ordinary\n\nNormal body", updated: 100 }],
+      ["paper", {
+        title: "Paper",
+        body: setPaperMeta("# Paper\n\nPaper body", createPaperMeta("Original")),
+        updated: 200,
+      }],
+      ["nested/deck", { title: "Deck Metadata", body: DECK_BODY, updated: 300 }],
+    ]);
+    const originals = new Map(Array.from(docs, ([slug, doc]) => [slug, { ...doc }]));
+
+    try {
+      const builder = createSsgBuilder({ vault: createTestVault(docs), staticDir, basePath });
+      const result = await builder.rebuildAll();
+      assert.equal(result.rebuilt, 3);
+      assert.equal(result.skipped, 0);
+      assert.equal(typeof result.assetVersion, "string");
+
+      const deck = await readFile(path.join(staticDir, "nested", "deck.html"), "utf8");
+      const ordinary = await readFile(path.join(staticDir, "ordinary.html"), "utf8");
+      const paper = await readFile(path.join(staticDir, "paper.html"), "utf8");
+      const home = await readFile(path.join(staticDir, "index.html"), "utf8");
+      const archive = await readFile(path.join(staticDir, "archive.html"), "utf8");
+      const prefix = basePath;
+
+      assert.equal((deck.match(/class="slide-frame"/g) || []).length, 3);
+      assert.equal((deck.match(/id="slide-[123]-toc-0"/g) || []).length, 2);
+      assert.match(deck, /id="slide-2-toc-0"/);
+      assert.match(deck, /id="slide-3-toc-0"/);
+      assert.equal((deck.match(/Repeated Heading/g) || []).length >= 2, true);
+      assert.match(deck, /class="table-scroll"/);
+      assert.match(deck, /class="code-block"/);
+      assert.match(deck, /class="tydora-math-inline"/);
+      assert.match(deck, /class="tydora-math-block"/);
+      assert.match(deck, /class="katex/);
+      assert.match(deck, /href="\/demo\/static\/katex\/katex\.min\.css|href="\/static\/katex\/katex\.min\.css/);
+      assert.match(deck, new RegExp(`href="${prefix.replace("/", "\\/")}\\/ordinary\\.html"`));
+      assert.ok(deck.includes(`<style class="slides-backgrounds">#slide-2 .slide{background-color:#101827;}#slide-3 .slide{background-image:url("${prefix}/assets/slides/cover.png");}</style>`));
+      assert.ok(deck.indexOf("首屏摘要") < deck.indexOf("行内公式"));
+      assert.ok(deck.indexOf("行内公式") < deck.indexOf("第三页正文"));
+      assert.match(deck, /class="slide slide-layout-center slide-class-compact"/);
+      assert.match(deck, /class="slide slide-layout-section slide-has-image"/);
+      assert.match(deck, /<meta name="description" content="Deck Cover：\s*首屏摘要 slide-search-needle。[^"]*"/);
+
+      for (const other of [ordinary, paper]) {
+        assert.doesNotMatch(other, /slides\.css|slides\.js|class="slides-shell"/);
+      }
+      assert.match(ordinary, /class="article-shell"/);
+      assert.match(paper, /class="paper-workspace"/);
+
+      for (const listing of [home, archive]) {
+        assert.match(listing, /Slides · 3 页/);
+        assert.match(listing, /post-type-slides/);
+      }
+      assert.match(home, /data-doc-type="slides"/);
+      const searchIndex = readJsonBlock(home, "blog-index");
+      const deckIndex = searchIndex.find((post) => post.slug === "nested/deck");
+      assert.equal(deckIndex.docType, "slides");
+      assert.equal(deckIndex.slideCount, 3);
+      assert.equal(deckIndex.title, "Deck Cover");
+      assert.equal(deckIndex.metadataTitle, "Deck Metadata");
+      assert.ok(deckIndex.excerpt.includes("slide-search-needle"));
+      assert.ok(!deckIndex.excerpt.includes("第三页正文"));
+      assert.deepEqual(deckIndex.tags, ["deck", "demo"]);
+      assert.equal(deckIndex.url, `${prefix}/nested/deck.html`);
+      assert.deepEqual(searchIndex.map((post) => post.slug), ["nested/deck", "paper", "ordinary"]);
+
+      const slidesCss = await readFile(path.join(staticDir, "static", "slides.css"), "utf8");
+      const slidesJs = await readFile(path.join(staticDir, "static", "slides.js"), "utf8");
+      assert.match(slidesCss, /scroll-snap-type: y mandatory/);
+      assert.match(slidesCss, /calc\(100cqw \* 0\.5625\)/);
+      assert.match(slidesCss, /@media \(prefers-reduced-motion: reduce\)/);
+      assert.match(slidesJs, /slides-page-status/);
+      assert.deepEqual(docs, originals, "SSG must not mutate source Markdown");
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  }
+});
+
+test("SSG surfaces deck diagnostics, omits invalid presentation values and never selects Paper for a type conflict", async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "tydora-slides-invalid-ssg-"));
+  const staticDir = path.join(tmp, "static");
+  const invalidDeck = createInitialSlideDeck("Invalid Deck").replace(
+    "# Invalid Deck",
+    "# Invalid Deck\n\n---\nlayout: center\nbackground: \"red;color:red\"\nclass: arbitrary\n---\n\n## Safe Body",
+  );
+  const conflict = `---\ntype: slides\npaper: ${JSON.stringify(createPaperMeta("Conflict"))}\n---\n\n# Conflict\n\nBody`;
+  const docs = new Map([
+    ["invalid-deck", { title: "Invalid", body: invalidDeck, updated: 100 }],
+    ["conflict", { title: "Conflict", body: conflict, updated: 200 }],
+  ]);
+
+  try {
+    const builder = createSsgBuilder({ vault: createTestVault(docs), staticDir, basePath: "" });
+    await builder.rebuildAll();
+    const deck = await readFile(path.join(staticDir, "invalid-deck.html"), "utf8");
+    const conflictHtml = await readFile(path.join(staticDir, "conflict.html"), "utf8");
+    assert.match(deck, /class="slides-diagnostics"/);
+    assert.match(deck, /background 必须是受支持的颜色值或图片 URL/);
+    assert.match(deck, /class 仅支持项目预设 lead 或 compact/);
+    assert.match(deck, /## Safe Body|Safe Body/);
+    assert.doesNotMatch(deck, /background-color:red;color:red|slide-class-arbitrary/);
+    assert.match(conflictHtml, /class="article-shell"/);
+    assert.doesNotMatch(conflictHtml, /class="paper-workspace"|class="slides-shell"/);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("Slides publish, full rebuild and unpublish manage real static files through HTTP APIs", async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "tydora-slides-lifecycle-"));
+  const staticDir = path.join(tmp, "static");
+  const server = await startBlogServer({
+    rootDir: path.join(tmp, "blog"),
+    staticDir,
+    assetsDir: path.join(staticDir, "assets"),
+    port: 0,
+    noAuth: true,
+    basePath: "/demo",
+    buildId: "dev",
+  });
+
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/demo`;
+    const createdResponse = await fetch(`${base}/api/notes`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ slug: "slides/lifecycle", title: "Lifecycle", md: DECK_BODY }),
+    });
+    assert.equal(createdResponse.status, 201);
+    const cookie = createdResponse.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+
+    const publishedResponse = await fetch(`${base}/api/publish`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ slug: "slides/lifecycle" }),
+    });
+    assert.equal(publishedResponse.status, 200);
+    assert.equal((await publishedResponse.json()).url, "/demo/slides/lifecycle.html");
+    const publicResponse = await fetch(`${base}/slides/lifecycle.html`);
+    assert.equal(publicResponse.status, 200);
+    assert.match(await publicResponse.text(), /class="slides-shell"/);
+    await access(path.join(staticDir, "slides", "lifecycle.html"));
+
+    const rebuiltResponse = await fetch(`${base}/api/rebuild`, { method: "POST", headers: { cookie } });
+    assert.equal(rebuiltResponse.status, 200);
+    const rebuilt = await rebuiltResponse.json();
+    assert.equal(rebuilt.rebuilt, 1);
+    assert.equal(rebuilt.skipped, 0);
+    assert.equal(typeof rebuilt.assetVersion, "string");
+    await access(path.join(staticDir, "static", "slides.css"));
+    await access(path.join(staticDir, "static", "slides.js"));
+
+    const unpublishedResponse = await fetch(`${base}/api/unpublish/slides/lifecycle`, {
+      method: "POST",
+      headers: { cookie },
+    });
+    assert.equal(unpublishedResponse.status, 200);
+    await assert.rejects(access(path.join(staticDir, "slides", "lifecycle.html")));
+    const home = await readFile(path.join(staticDir, "index.html"), "utf8");
+    assert.doesNotMatch(home, /Lifecycle|slide-search-needle/);
+    assert.equal((await fetch(`${base}/slides/lifecycle.html`)).status, 404);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
