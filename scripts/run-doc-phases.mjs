@@ -64,9 +64,14 @@ export function collectPhasePlan(root = defaultRoot) {
 }
 
 export function buildPhasePrompt(phase, root = defaultRoot) {
+  const recovery = phase.recoveryUx014
+    ? phase.id === "P03"
+      ? "本次是 P05 发现 UX-014 后的回归修复。重新打开 P03，只处理移动端重载后页码已恢复但目标 PDF 未正确滚动和渲染的问题。保留其他已完成改造，不重做整个 Phase；修复后重跑 P03 探针并如实更新 P03 记录。\n\n"
+      : "本次是 UX-014 修复后的 P05 复验。先审计 P03 的修复与证据，再重新执行 P05 的整体验收、架构交付和浏览器回归。只有 UX-014 及整体验收实际通过后才能转为 Completed。\n\n"
+    : "";
   return `你是 TydoraWeb 的单阶段执行 Agent。工作区是 ${root}。本次只执行 ${phase.document} 中的 Phase ${phase.id}：${phase.title}。
 
-强制规则：
+${recovery}强制规则：
 1. 先完整阅读 AGENTS.md、${phase.document} 全文，尤其是本 Phase 的目标、范围、技术设计、实施步骤、验收条件，以及前置 Phase 的实际交接记录。遵守项目及子目录 AGENTS.md。
 2. 只实施 Phase ${phase.id}，不要提前实施后续 Phase，不要重做已完成 Phase，也不要执行另一份文档中的 Phase。若发现其他 Phase 的问题，只在当前文档中交接记录。若代码或文档已有本 Phase 的中断执行痕迹，先审计现有改动并继续完成，不要重复或回退已完成工作。
 3. 全自动完成调查、代码修改和真实验证，不进入 Plan mode，不调用 AskUserQuestion，不启动其他 Kimi 会话或编排器。普通可逆工作直接执行；若确实被阻塞，记录原因并结束，不要等待用户。
@@ -678,8 +683,13 @@ async function watchCurrentAndResume(pid, stateFile) {
 
 async function main() {
   const dryRun = process.argv.includes("--dry-run");
+  const recoveryUx014 = process.argv.includes("--recover-ux014");
   const entry = resolveCliEntry();
-  const plan = collectPhasePlan();
+  const plan = recoveryUx014
+    ? collectPhasePlan()
+      .filter((phase) => phase.document === "docs/tydora-ux-review.md" && ["P03", "P05"].includes(phase.id))
+      .map((phase) => ({ ...phase, skipped: false, recoveryUx014: true }))
+    : collectPhasePlan();
   const pending = plan.filter((phase) => !phase.skipped);
   const cliVersion = preflight(entry);
 

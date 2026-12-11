@@ -157,3 +157,16 @@ test("turnsAssistantResult finds the final marker after background notification 
   assert.equal(turnsAssistantResult(turns), "COMPLETED");
   assert.equal(turnsAssistantResult([turns[0]]), null);
 });
+
+test("buildPhasePrompt scopes UX-014 recovery to the regression", () => {
+  const prompt = buildPhasePrompt({
+    document: "docs/tydora-ux-review.md",
+    id: "P03",
+    title: "论文笔记阅读体验优化",
+    section: "### Phase P03",
+    recoveryUx014: true,
+  });
+  assert.match(prompt, /UX-014/);
+  assert.match(prompt, /只处理移动端重载后页码已恢复但目标 PDF 未正确滚动和渲染的问题/);
+  assert.match(prompt, /不重做整个 Phase/);
+});
