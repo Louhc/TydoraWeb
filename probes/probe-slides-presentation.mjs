@@ -226,7 +226,8 @@ try {
     };
   })()`);
   assert.deepEqual(initial, { frames: 4, dialog: null, visibleFrames: 4, playLabel: "播放幻灯片", controlsHidden: true });
-  console.log("[PASS] 初始 Scroll Mode、Play 按钮与唯一 Slide DOM");
+  assert.deepEqual(await cdp.eval(`['previous', 'next'].map((name) => document.querySelector('[data-slides-' + name + ']').textContent.trim())`), ["", ""]);
+  console.log("[PASS] 初始 Scroll Mode、Play 按钮、纯图标翻页按钮与唯一 Slide DOM");
 
   async function expectScrollPage(page, label, align = true) {
     await cdp.waitFor(`document.getElementById('slides-page-status')?.textContent === '${page} / 4' && document.getElementById('slide-${page}')?.getAttribute('aria-current') === 'true' && !document.querySelector('.slides-shell').classList.contains('is-presenting')`, label);
@@ -247,6 +248,8 @@ try {
     await expectScrollPage(page, `Scroll ${key} -> ${page}`, align);
   }
 
+  await scrollKey("ArrowRight", "ArrowRight", 39, 2);
+  await scrollKey("ArrowLeft", "ArrowLeft", 37, 1);
   await scrollKey("ArrowDown", "ArrowDown", 40, 2);
   await scrollKey("ArrowUp", "ArrowUp", 38, 1);
   await scrollKey("PageDown", "PageDown", 34, 2);
@@ -257,7 +260,7 @@ try {
   await scrollKey("p", "KeyP", 80, 1);
   await scrollKey("End", "End", 35, 4);
   await scrollKey("Home", "Home", 36, 1);
-  console.log("[PASS] Scroll ArrowUp / ArrowDown、PageUp / PageDown、Space / Shift+Space、N / P、Home / End");
+  console.log("[PASS] Scroll 四向 Arrow、PageUp / PageDown、Space / Shift+Space、N / P、Home / End");
 
   await cdp.eval(`document.getElementById('slides-scroll').focus({ preventScroll: true })`);
   await cdp.key("n", "KeyN", 78);
@@ -300,7 +303,7 @@ try {
   }
   for (const id of ["p03-scroll-code", "p03-scroll-table", "p03-scroll-button", "p03-scroll-link"]) {
     await cdp.eval(`document.getElementById('${id}').focus({ preventScroll: true })`);
-    for (const [key, code, virtualKey] of [["ArrowDown", "ArrowDown", 40], ["PageDown", "PageDown", 34], [" ", "Space", 32], ["n", "KeyN", 78], ["Home", "Home", 36], ["End", "End", 35]]) {
+    for (const [key, code, virtualKey] of [["ArrowRight", "ArrowRight", 39], ["ArrowLeft", "ArrowLeft", 37], ["ArrowDown", "ArrowDown", 40], ["PageDown", "PageDown", 34], [" ", "Space", 32], ["n", "KeyN", 78], ["Home", "Home", 36], ["End", "End", 35]]) {
       await cdp.key(key, code, virtualKey);
     }
     await expectScrollPage(1, `${id} 保留原生交互`, false);
@@ -308,9 +311,26 @@ try {
   await cdp.eval(`['p03-scroll-input', 'p03-scroll-edit', 'p03-scroll-code', 'p03-scroll-table', 'p03-scroll-button', 'p03-scroll-link'].forEach((id) => document.getElementById(id).remove())`);
   console.log("[PASS] Scroll 输入、ContentEditable、代码、表格及其他嵌入控件不被导航快捷键抢占");
 
-  await cdp.eval(`document.getElementById('slides-scroll').focus({ preventScroll: true })`);
+  await cdp.eval(`window.__p04HelpScrollRect = document.getElementById('slides-scroll').getBoundingClientRect().toJSON(); document.getElementById('slides-scroll').focus({ preventScroll: true })`);
   await cdp.key("?", "Slash", 191, 8);
   await cdp.waitFor(`!document.querySelector('[data-slides-help]').hidden && !document.querySelector('[data-slides-help-scroll]').hidden && document.querySelector('[data-slides-help-presentation]').hidden`, "Scroll ? 打开帮助");
+  const desktopHelp = await cdp.eval(`(() => {
+    const button = document.querySelector('[data-slides-help-button]');
+    const rect = button.getBoundingClientRect();
+    const panel = document.querySelector('[data-slides-help]').getBoundingClientRect();
+    const scroll = document.getElementById('slides-scroll').getBoundingClientRect();
+    const closeStyle = getComputedStyle(document.querySelector('[data-slides-help-close]'));
+    return { text: button.textContent.trim(), closeText: document.querySelector('[data-slides-help-close]').textContent.trim(), closeBorder: closeStyle.borderWidth, closeOutline: closeStyle.outlineStyle, right: getComputedStyle(button).right, rightGap: innerWidth - rect.right, bottomGap: innerHeight - rect.bottom, panelRightGap: innerWidth - panel.right, scrollRect: scroll.toJSON(), panelOverlaysScroll: panel.left < scroll.right && panel.right > scroll.left && panel.top < scroll.bottom && panel.bottom > scroll.top };
+  })()`);
+  assert.equal(desktopHelp.text, "");
+  assert.equal(desktopHelp.closeText, "");
+  assert.equal(desktopHelp.closeBorder, "0px");
+  assert.equal(desktopHelp.closeOutline, "none");
+  assert.deepEqual(desktopHelp.scrollRect, await cdp.eval(`window.__p04HelpScrollRect`));
+  assert.equal(desktopHelp.panelOverlaysScroll, true);
+  assert.equal(parseFloat(desktopHelp.right), 16);
+  assert(desktopHelp.rightGap >= 15 && desktopHelp.rightGap <= 32 && Math.abs(desktopHelp.bottomGap - 16) <= 1, JSON.stringify(desktopHelp));
+  assert(desktopHelp.panelRightGap >= 15 && desktopHelp.panelRightGap <= 32, JSON.stringify(desktopHelp));
   assert.equal(await cdp.eval(`document.activeElement === document.querySelector('[data-slides-help-close]')`), true);
   await cdp.key("ArrowDown", "ArrowDown", 40);
   await cdp.key("n", "KeyN", 78);
@@ -319,12 +339,19 @@ try {
   assert.equal(await cdp.eval(`document.querySelector('[data-slides-help]').hidden`), false);
   await cdp.key("Tab", "Tab", 9);
   assert.equal(await cdp.eval(`document.activeElement === document.querySelector('[data-slides-help-close]')`), true);
+  await cdp.click("#slides-shortcuts-title");
+  assert.equal(await cdp.eval(`document.querySelector('[data-slides-help]').hidden`), false);
+  await cdp.click("#slide-1 .slide-content");
+  await cdp.waitFor(`document.querySelector('[data-slides-help]').hidden && document.activeElement === document.getElementById('slides-scroll')`, "点击指南外正文关闭并恢复焦点");
+  await cdp.key("?", "Slash", 191, 8);
+  await cdp.waitFor(`!document.querySelector('[data-slides-help]').hidden`, "外部点击后重新打开帮助");
   await cdp.key("?", "Slash", 191, 8);
   await cdp.waitFor(`document.querySelector('[data-slides-help]').hidden && document.activeElement === document.getElementById('slides-scroll')`, "Scroll ? 关闭帮助并恢复焦点");
   await cdp.click("[data-slides-help-button]");
   await cdp.waitFor(`!document.querySelector('[data-slides-help]').hidden`, "Scroll 帮助按钮打开");
   await cdp.key(" ", "Space", 32);
   await cdp.waitFor(`document.querySelector('[data-slides-help]').hidden && document.activeElement === document.querySelector('[data-slides-help-button]')`, "Space 原生关闭帮助按钮");
+  assert.equal(await cdp.eval(`getComputedStyle(document.querySelector('[data-slides-help-button]')).outlineStyle`), "none");
   await expectScrollPage(1, "帮助开关不切页", false);
   console.log("[PASS] Scroll ? / 按钮帮助、当前模式内容、导航暂停、焦点圈定与 Space 按钮语义");
 
@@ -358,6 +385,9 @@ try {
     const shell = document.querySelector('.slides-shell');
     const rect = shell.getBoundingClientRect();
     const exitRect = document.querySelector('[data-slides-exit]').getBoundingClientRect();
+    const progressRect = document.getElementById('slides-progress').getBoundingClientRect();
+    const frameRect = document.getElementById('slide-2').getBoundingClientRect();
+    const slideRect = document.querySelector('#slide-2 .slide').getBoundingClientRect();
     return {
       sameDom: window.__p04Frames.every((frame, index) => frame === document.querySelectorAll('.slide-frame')[index]),
       frameCount: document.querySelectorAll('.slide-frame').length,
@@ -367,11 +397,14 @@ try {
       labelledby: shell.getAttribute('aria-labelledby'),
       focus: document.activeElement.id,
       coversViewport: rect.top === 0 && rect.left === 0 && Math.abs(rect.width - document.documentElement.clientWidth) <= 1 && Math.abs(rect.height - innerHeight) <= 1,
+      slideFillsViewport: [frameRect, slideRect].every((slideRect) => Math.abs(slideRect.left - rect.left) <= 1 && Math.abs(slideRect.top - rect.top) <= 1 && Math.abs(slideRect.width - rect.width) <= 1 && Math.abs(slideRect.height - rect.height) <= 1),
+      focusOutline: getComputedStyle(document.getElementById('slides-scroll')).outlineStyle,
       rect: rect.toJSON(),
       viewport: { width: innerWidth, layoutWidth: document.documentElement.clientWidth, height: innerHeight },
       bodyOverflow: getComputedStyle(document.body).overflow,
       headerInert: document.querySelector('.site-header').inert,
       exitVisible: exitRect.width > 0 && exitRect.height > 0,
+      progressAtTop: progressRect.top === 0 && progressRect.left === 0 && Math.abs(progressRect.width - innerWidth) <= 1 && progressRect.height <= 4,
       url: location.href,
     };
   })()`);
@@ -383,23 +416,55 @@ try {
   assert.equal(opened.labelledby, "slides-title");
   assert.equal(opened.focus, "slides-scroll");
   assert.equal(opened.coversViewport, true, JSON.stringify(opened));
+  assert.equal(opened.slideFillsViewport, true, JSON.stringify(opened));
+  assert.equal(opened.focusOutline, "none");
   assert.equal(opened.bodyOverflow, "hidden");
   assert.equal(opened.headerInert, true);
-  assert.equal(opened.exitVisible, true);
+  assert.equal(opened.exitVisible, false);
+  assert.equal(opened.progressAtTop, true, JSON.stringify(opened));
   assert.equal(opened.url, await cdp.eval(`window.__p04Url`));
   const pageTargetsAfter = (await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json()).filter((target) => target.type === "page").length;
   assert.equal(pageTargetsAfter, pageTargetsBefore);
-  console.log("[PASS] 当前页全屏 Dialog、DOM 复用、焦点入层、背景 inert，路由与标签页不变");
+  console.log("[PASS] 当前页画布铺满视口、无快捷键焦点描边、DOM 复用、背景 inert，路由与标签页不变");
+  const baseScale = await cdp.eval(`(() => {
+    const content = document.querySelector('#slide-2 .slide-content');
+    return { width: content.getBoundingClientRect().width, body: parseFloat(getComputedStyle(content).fontSize), title: parseFloat(getComputedStyle(content.querySelector('h2')).fontSize), padding: parseFloat(getComputedStyle(content).paddingLeft) };
+  })()`);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
+  await cdp.waitFor(`Math.abs(parseFloat(getComputedStyle(document.querySelector('#slide-2 .slide-content')).fontSize) - ${baseScale.body * 4 / 3}) < 0.2`, "画布扩大后正文等比放大");
+  const enlargedScale = await cdp.eval(`(() => {
+    const content = document.querySelector('#slide-2 .slide-content');
+    return { width: content.getBoundingClientRect().width, body: parseFloat(getComputedStyle(content).fontSize), title: parseFloat(getComputedStyle(content.querySelector('h2')).fontSize), padding: parseFloat(getComputedStyle(content).paddingLeft) };
+  })()`);
+  for (const key of ["width", "body", "title", "padding"]) {
+    assert(Math.abs(enlargedScale[key] / baseScale[key] - 4 / 3) < 0.01, JSON.stringify({ key, baseScale, enlargedScale }));
+  }
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await cdp.waitFor(`Math.abs(parseFloat(getComputedStyle(document.querySelector('#slide-2 .slide-content')).fontSize) - ${baseScale.body}) < 0.2`, "恢复视口后内容等比缩小");
+  console.log("[PASS] 1440→1920px 画布、正文、标题与内边距同比例缩放");
   await cdp.capture("p03-desktop-controls");
 
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 700, y: 400, deltaX: 0, deltaY: 500 });
-  await sleep(150);
+  await cdp.waitFor(`document.getElementById('slides-page-status').textContent === '3 / 4'`, "滚轮向下一页");
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 700, y: 400, deltaX: 0, deltaY: 500 });
+  await sleep(100);
+  assert.equal(await cdp.eval(`document.getElementById('slides-page-status').textContent`), "3 / 4");
+  await sleep(300);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 700, y: 400, deltaX: 0, deltaY: -500 });
+  await cdp.waitFor(`document.getElementById('slides-page-status').textContent === '2 / 4'`, "滚轮向上一页");
+  await cdp.click("#slide-2 .slide-content");
+  await cdp.waitFor(`document.getElementById('slides-page-status').textContent === '3 / 4'`, "单击正文下一页");
+  await cdp.click("#slide-3 .slide-content");
+  await cdp.waitFor(`document.getElementById('slides-page-status').textContent === '4 / 4'`, "连续单击下一页");
+  await cdp.key("Home", "Home", 36);
+  await cdp.key("ArrowRight", "ArrowRight", 39);
+  await cdp.waitFor(`document.getElementById('slides-page-status').textContent === '2 / 4'`, "鼠标测试后恢复第二页");
   assert.equal(await cdp.eval(`document.querySelector('.slides-scroll').scrollTop`), 0);
   assert.equal(await cdp.eval(`window.scrollY`), 0);
-  console.log("[PASS] 短页播放时背景与演示容器均不发生滚轮偏移");
+  console.log("[PASS] 播放滚轮翻页与节流、单击正文翻页、页面无滚动偏移");
 
   async function expectPage(page, label) {
-    await cdp.waitFor(`document.getElementById('slides-page-status')?.textContent === '${page} / 4' && document.getElementById('slide-${page}')?.getAttribute('aria-current') === 'true' && !document.getElementById('slide-${page}')?.hidden`, label);
+    await cdp.waitFor(`document.querySelector('.slides-shell').classList.contains('is-presenting') && document.getElementById('slides-page-status')?.textContent === '${page} / 4' && document.getElementById('slide-${page}')?.getAttribute('aria-current') === 'true' && !document.getElementById('slide-${page}')?.hidden`, label);
     assert.equal(await cdp.eval(`document.getElementById('slides-progress').getAttribute('aria-valuenow')`), String(page));
     assert.equal(await cdp.eval(`document.querySelectorAll('.slide-frame:not([hidden])').length`), 1);
   }
@@ -437,21 +502,16 @@ try {
   assert.equal(await cdp.eval(`document.getElementById('slides-progress').getAttribute('aria-valuetext')`), "第 1 页，共 4 页");
   console.log("[PASS] Presentation 四向 Arrow / Space / Shift+Space / PageUp / PageDown / N / P / Home / End、边界与页码进度");
 
-  await cdp.click("[data-slides-next]");
-  await expectPage(2, "真实点击下一页按钮");
-  assert.equal(await cdp.eval(`document.activeElement === document.querySelector('[data-slides-next]')`), true);
+  assert.equal(await cdp.eval(`Array.from(document.querySelectorAll('[data-slides-controls] button')).some((button) => button.getClientRects().length > 0)`), false);
+  await cdp.click("#slide-1 .slide-content");
+  await expectPage(2, "正文单击翻页");
   await cdp.key("ArrowRight", "ArrowRight", 39);
-  await expectPage(3, "点击下一页后 ArrowRight");
+  await expectPage(3, "点击后 ArrowRight");
   await cdp.key("ArrowLeft", "ArrowLeft", 37);
-  await expectPage(2, "点击下一页后 ArrowLeft");
-  await cdp.click("[data-slides-previous]");
-  await expectPage(1, "真实点击上一页按钮");
-  await cdp.key("ArrowDown", "ArrowDown", 40);
-  await expectPage(2, "点击上一页后 ArrowDown");
-  await cdp.eval(`document.querySelector('[data-slides-previous]').focus({ preventScroll: true })`);
-  await cdp.key(" ", "Space", 32);
-  await expectPage(1, "Space 原生激活播放上一页按钮");
-  console.log("[PASS] Presentation 真实点击后方向键连续导航，Space 激活按钮而不重复切页");
+  await expectPage(2, "点击后 ArrowLeft");
+  await cdp.key("Home", "Home", 36);
+  await expectPage(1, "鼠标测试后回首页");
+  console.log("[PASS] Presentation 底部控制按钮全部隐藏，点击后方向键连续可用");
 
   await cdp.eval(`document.getElementById('slides-scroll').focus({ preventScroll: true })`);
   await cdp.key("?", "Slash", 191, 8);
@@ -494,12 +554,12 @@ try {
   await cdp.waitFor(`document.fullscreenElement === document.querySelector('.slides-shell')`, "全屏失败后 F 重试成功");
   await cdp.key("f", "KeyF", 70);
   await cdp.waitFor(`!document.fullscreenElement && document.querySelector('.slides-shell').classList.contains('is-presenting')`, "Presentation F 退出原生全屏");
-  await cdp.click("[data-slides-fullscreen]");
-  await cdp.waitFor(`document.fullscreenElement === document.querySelector('.slides-shell')`, "全屏控制按钮进入");
-  await cdp.key(" ", "Space", 32);
-  await cdp.waitFor(`!document.fullscreenElement && document.querySelector('.slides-shell').classList.contains('is-presenting')`, "Space 原生激活全屏控制按钮");
-  await expectPage(2, "全屏按钮 Space 不翻页");
-  console.log("[PASS] Fullscreen API 失败降级、F 重试与切换、全屏按钮及 Space 原生语义");
+  await cdp.key("f", "KeyF", 70);
+  await cdp.waitFor(`document.fullscreenElement === document.querySelector('.slides-shell')`, "隐藏全屏按钮后 F 进入");
+  await cdp.key("f", "KeyF", 70);
+  await cdp.waitFor(`!document.fullscreenElement && document.querySelector('.slides-shell').classList.contains('is-presenting')`, "隐藏全屏按钮后 F 退出");
+  await expectPage(2, "隐藏控制条后 F 不翻页");
+  console.log("[PASS] Fullscreen API 失败降级与 F 重试、切换均不依赖底部按钮");
 
   await cdp.eval(`(() => {
     const host = document.querySelector('#slide-2 .slide-content');
@@ -516,6 +576,10 @@ try {
     await cdp.key("Home", "Home", 36);
     await cdp.key("End", "End", 35);
     await expectPage(2, `${id} 快捷键不抢占`);
+  }
+  for (const id of ["p04-button", "p04-code", "p04-table"]) {
+    await cdp.click(`#${id}`);
+    await expectPage(2, `${id} 点击不翻页`);
   }
   for (const id of ["p04-input", "p04-edit"]) {
     await cdp.eval(`document.getElementById('${id}').focus()`);
@@ -563,7 +627,7 @@ try {
     await cdp.eval(`document.querySelector('[data-slides-play]').click()`);
     await expectPage(2, `重复打开 ${cycle + 1}`);
     assert.equal(await cdp.eval(`document.querySelectorAll('.slides-shell[role="dialog"]').length`), 1);
-    await cdp.eval(`document.querySelector('[data-slides-exit]').click()`);
+    await cdp.key("Escape", "Escape", 27);
     await cdp.waitFor(`!document.querySelector('.slides-shell').classList.contains('is-presenting') && document.activeElement === document.querySelector('[data-slides-play]')`, `重复关闭 ${cycle + 1}`);
     assert(Math.abs(await cdp.eval(`document.querySelector('.slides-scroll').scrollTop`) - savedTop) <= 2);
   }
@@ -587,16 +651,18 @@ try {
   await cdp.key("Tab", "Tab", 9);
   assert.equal(await cdp.eval(`document.activeElement.id`), "slides-scroll");
   const outline = await cdp.eval(`getComputedStyle(document.getElementById('slides-scroll')).outlineStyle`);
-  assert.notEqual(outline, "none");
+  assert.equal(outline, "none");
   await cdp.key("Escape", "Escape", 27);
   await cdp.waitFor(`!document.querySelector('.slides-shell').classList.contains('is-presenting')`, "焦点圈定测试关闭");
-  console.log("[PASS] Dialog Tab / Shift+Tab 焦点圈定与清晰焦点样式");
+  console.log("[PASS] Dialog Tab / Shift+Tab 焦点圈定且播放容器无焦点描边");
 
   await cdp.eval(`document.querySelector('[data-slides-play]').click(); document.getElementById('slides-scroll').focus({ preventScroll: true })`);
   await cdp.key("f", "KeyF", 70);
   await cdp.waitFor(`document.fullscreenElement === document.querySelector('.slides-shell')`, "全屏中直接退出测试进入全屏");
-  await cdp.click("[data-slides-exit]");
-  await cdp.waitFor(`!document.querySelector('.slides-shell').classList.contains('is-presenting') && !document.fullscreenElement && document.activeElement === document.querySelector('[data-slides-play]')`, "全屏中直接退出 Overlay 完成清理");
+  await cdp.key("Escape", "Escape", 27);
+  await cdp.waitFor(`!document.fullscreenElement && document.querySelector('.slides-shell').classList.contains('is-presenting')`, "隐藏退出按钮后第一次 Escape 退出全屏");
+  await cdp.key("Escape", "Escape", 27);
+  await cdp.waitFor(`!document.querySelector('.slides-shell').classList.contains('is-presenting') && !document.fullscreenElement && document.activeElement === document.querySelector('[data-slides-play]')`, "第二次 Escape 退出 Overlay 完成清理");
   const fullscreenClosed = await cdp.eval(`({ body: document.body.style.overflow, root: document.documentElement.style.overflow, headerInert: document.querySelector('.site-header').inert, helpHidden: document.querySelector('[data-slides-help]').hidden, scrollTop: document.querySelector('.slides-scroll').scrollTop })`);
   assert.notEqual(fullscreenClosed.body, "hidden");
   assert.notEqual(fullscreenClosed.root, "hidden");
@@ -617,7 +683,8 @@ try {
   })()`);
   await cdp.key("f", "KeyF", 70);
   await cdp.waitFor(`document.fullscreenElement === document.querySelector('.slides-shell')`, "延迟退出测试进入全屏");
-  await cdp.click("[data-slides-exit]");
+  await cdp.key("Escape", "Escape", 27);
+  await cdp.key("Escape", "Escape", 27);
   await cdp.key("f", "KeyF", 70);
   await cdp.waitFor(`document.querySelector('.slides-shell').classList.contains('is-presenting') && document.fullscreenElement === document.querySelector('.slides-shell')`, "退出 Promise 未完成时 F 重新打开并恢复全屏");
   await expectPage(2, "快速关闭重开保持当前页");
@@ -650,23 +717,30 @@ try {
   await cdp.waitFor(`(() => {
     const controls = document.querySelector('[data-slides-controls]').getBoundingClientRect();
     const c = document.querySelector('.slides-scroll');
-    return controls.left >= 0 && controls.right <= innerWidth && controls.bottom <= innerHeight && c.scrollWidth <= c.clientWidth + 1;
-  })()`, "移动端控制栏与横向尺寸稳定");
+    const frame = document.getElementById('slide-1').getBoundingClientRect();
+    const slide = document.querySelector('#slide-1 .slide').getBoundingClientRect();
+    return document.querySelector('[data-slides-controls]').getClientRects().length === 0 && c.scrollWidth <= c.clientWidth + 1 && Math.abs(frame.width - innerWidth) <= 1 && Math.abs(frame.height - innerHeight) <= 1 && Math.abs(slide.width - innerWidth) <= 1 && Math.abs(slide.height - innerHeight) <= 1;
+  })()`, "移动端控制栏与全视口画布尺寸稳定");
   const mobile = await cdp.eval(`(() => {
     const controls = document.querySelector('[data-slides-controls]').getBoundingClientRect();
     const buttons = Array.from(document.querySelectorAll('[data-slides-controls] button:not([hidden])')).map((button) => {
       const rect = button.getBoundingClientRect();
-      return { width: rect.width, height: rect.height, visible: rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight };
+      return { width: rect.width, height: rect.height, visible: button.getClientRects().length > 0 };
     });
     const c = document.querySelector('.slides-scroll');
     const controlStyle = getComputedStyle(document.querySelector('[data-slides-controls]'));
-    return { controlsVisible: controls.left >= 0 && controls.right <= innerWidth && controls.bottom <= innerHeight, controlsRect: controls.toJSON(), controlStyle: { left: controlStyle.left, right: controlStyle.right, transform: controlStyle.transform, position: controlStyle.position, width: controlStyle.width }, viewport: { width: innerWidth, height: innerHeight }, buttons, horizontalOverflow: c.scrollWidth > c.clientWidth + 1, scrollWidth: c.scrollWidth, clientWidth: c.clientWidth, frameRect: document.getElementById('slide-1').getBoundingClientRect().toJSON(), slideRect: document.querySelector('#slide-1 .slide').getBoundingClientRect().toJSON() };
+    return { presenting: document.querySelector('.slides-shell').classList.contains('is-presenting'), shellRect: document.querySelector('.slides-shell').getBoundingClientRect().toJSON(), controlsVisible: Array.from(document.querySelectorAll('[data-slides-controls] button')).some((button) => button.getClientRects().length > 0), controlsRect: controls.toJSON(), controlStyle: { left: controlStyle.left, right: controlStyle.right, transform: controlStyle.transform, position: controlStyle.position, width: controlStyle.width }, viewport: { width: innerWidth, height: innerHeight }, buttons, horizontalOverflow: c.scrollWidth > c.clientWidth + 1, scrollWidth: c.scrollWidth, clientWidth: c.clientWidth, frameRect: document.getElementById('slide-1').getBoundingClientRect().toJSON(), slideRect: document.querySelector('#slide-1 .slide').getBoundingClientRect().toJSON() };
   })()`);
-  assert.equal(mobile.controlsVisible, true, JSON.stringify(mobile));
+  assert.equal(mobile.presenting, true, JSON.stringify(mobile));
+  assert.equal(mobile.controlsVisible, false, JSON.stringify(mobile));
   assert.equal(mobile.horizontalOverflow, false, JSON.stringify(mobile));
-  assert(mobile.buttons.every((button) => button.width >= 44 && button.height >= 44 && button.visible), JSON.stringify(mobile));
-  console.log("[PASS] 390×844 控制栏、44px 触摸热区与无横向溢出");
+  for (const rect of [mobile.frameRect, mobile.slideRect]) {
+    assert(Math.abs(rect.left) <= 1 && Math.abs(rect.top) <= 1 && Math.abs(rect.width - mobile.viewport.width) <= 1 && Math.abs(rect.height - mobile.viewport.height) <= 1, JSON.stringify(mobile));
+  }
+  assert(mobile.buttons.every((button) => !button.visible), JSON.stringify(mobile));
+  console.log("[PASS] 390×844 画布铺满视口、底部控制条隐藏与无横向溢出");
   await cdp.capture("p03-mobile-390-controls");
+  await cdp.eval(`window.__p04MobileHelpScrollRect = document.querySelector('.slides-scroll').getBoundingClientRect().toJSON()`);
   await cdp.click("[data-slides-help-button]");
   await cdp.waitFor(`!document.querySelector('[data-slides-help]').hidden`, "390px 打开帮助");
   const mobileHelp = await cdp.eval(`(() => {
@@ -677,11 +751,12 @@ try {
   })()`);
   assert(mobileHelp.panel.left >= 0 && mobileHelp.panel.right <= 390 && mobileHelp.panel.top >= 0 && mobileHelp.panel.bottom <= 844, JSON.stringify(mobileHelp));
   assert(mobileHelp.close.width >= 44 && mobileHelp.close.height >= 44, JSON.stringify(mobileHelp));
-  assert(mobileHelp.panel.top >= mobileHelp.slideViewport.bottom - 2, JSON.stringify(mobileHelp));
+  assert.deepEqual(mobileHelp.slideViewport, await cdp.eval(`window.__p04MobileHelpScrollRect`));
+  assert(mobileHelp.panel.top < mobileHelp.slideViewport.bottom && mobileHelp.panel.bottom > mobileHelp.slideViewport.top, JSON.stringify(mobileHelp));
   await cdp.capture("p03-mobile-390-help");
   await cdp.click("[data-slides-help-close]");
   await cdp.waitFor(`document.querySelector('[data-slides-help]').hidden`, "390px 关闭帮助");
-  console.log("[PASS] 390px 帮助面板完整可达、44px 关闭热区且不覆盖当前 Slide");
+  console.log("[PASS] 390px 帮助面板悬浮、正文尺寸不变、44px 关闭热区");
 
   const touchOrigin = await cdp.eval(`(() => {
     const host = document.querySelector('#slide-1 .slide-content');
@@ -697,7 +772,8 @@ try {
   await expectPage(1, "右滑上一页");
   await cdp.swipe(secondCenter.x, secondCenter.y, 2, 100);
   await expectPage(1, "纵向手势不切页");
-  await cdp.eval(`document.querySelector('[data-slides-exit]').click(); document.getElementById('p04-touch-link').remove()`);
+  await cdp.key("Escape", "Escape", 27);
+  await cdp.eval(`document.getElementById('p04-touch-link').remove()`);
   await cdp.waitFor(`!document.querySelector('.slides-shell').classList.contains('is-presenting')`, "移动端退出");
   console.log("[PASS] 左滑下一页、右滑上一页、纵向手势不切页且链接不误触");
 
@@ -709,15 +785,16 @@ try {
     const controls = document.querySelector('[data-slides-controls]').getBoundingClientRect();
     const buttons = Array.from(document.querySelectorAll('[data-slides-controls] button:not([hidden])')).map((button) => {
       const rect = button.getBoundingClientRect();
-      return { width: rect.width, height: rect.height, left: rect.left, right: rect.right };
+      return { width: rect.width, height: rect.height, left: rect.left, right: rect.right, visible: button.getClientRects().length > 0 };
     });
     const c = document.querySelector('.slides-scroll');
-    return { controls: controls.toJSON(), buttons, overflow: c.scrollWidth > c.clientWidth + 1 };
+    return { controls: controls.toJSON(), controlsPresent: document.querySelector('[data-slides-controls]').getClientRects().length > 0, buttons, overflow: c.scrollWidth > c.clientWidth + 1 };
   })()`);
-  assert(narrow.controls.left >= 0 && narrow.controls.right <= 320 && narrow.controls.bottom <= 700, JSON.stringify(narrow));
+  assert.equal(narrow.controlsPresent, false, JSON.stringify(narrow));
   assert.equal(narrow.overflow, false, JSON.stringify(narrow));
-  assert(narrow.buttons.every((button) => button.width >= 44 && button.height >= 44 && button.left >= 0 && button.right <= 320), JSON.stringify(narrow));
+  assert(narrow.buttons.every((button) => !button.visible), JSON.stringify(narrow));
   await cdp.capture("p03-mobile-320-controls");
+  await cdp.eval(`window.__p04NarrowHelpScrollRect = document.querySelector('.slides-scroll').getBoundingClientRect().toJSON()`);
   await cdp.click("[data-slides-help-button]");
   await cdp.waitFor(`!document.querySelector('[data-slides-help]').hidden`, "320px 打开帮助");
   const narrowHelp = await cdp.eval(`(() => {
@@ -727,11 +804,12 @@ try {
   })()`);
   assert(narrowHelp.panel.left >= 0 && narrowHelp.panel.right <= 320 && narrowHelp.panel.top >= 0 && narrowHelp.panel.bottom <= 700, JSON.stringify(narrowHelp));
   assert.equal(narrowHelp.overflow, false, JSON.stringify(narrowHelp));
-  assert(narrowHelp.panel.top >= narrowHelp.slideViewport.bottom - 2, JSON.stringify(narrowHelp));
+  assert.deepEqual(narrowHelp.slideViewport, await cdp.eval(`window.__p04NarrowHelpScrollRect`));
+  assert(narrowHelp.panel.top < narrowHelp.slideViewport.bottom && narrowHelp.panel.bottom > narrowHelp.slideViewport.top, JSON.stringify(narrowHelp));
   await cdp.capture("p03-mobile-320-help");
   await cdp.key("Escape", "Escape", 27);
   await cdp.waitFor(`document.querySelector('[data-slides-help]').hidden && document.querySelector('.slides-shell').classList.contains('is-presenting')`, "320px Escape 仅关闭帮助");
-  await cdp.click("[data-slides-exit]");
+  await cdp.key("Escape", "Escape", 27);
   await cdp.waitFor(`!document.querySelector('.slides-shell').classList.contains('is-presenting')`, "320px 退出播放");
   console.log("[PASS] 320×700 控制栏、帮助抽屉、44px 热区与无横向溢出");
 

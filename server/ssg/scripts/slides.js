@@ -34,6 +34,7 @@
     var suppressClick = false;
     var suppressClickTimer = 0;
     var scrollTarget = null;
+    var wheelLockedUntil = 0;
     var helpOpen = false;
     var helpReturnFocus = null;
     var fullscreenPending = null;
@@ -175,8 +176,8 @@
     }
 
     function updateControlLabels() {
-      if (previous) previous.title = presenting ? "上一页 (ArrowLeft / ArrowUp / PageUp / Shift+Space / P)" : "上一页 (ArrowUp / PageUp / Shift+Space / P)";
-      if (next) next.title = presenting ? "下一页 (ArrowRight / ArrowDown / PageDown / Space / N)" : "下一页 (ArrowDown / PageDown / Space / N)";
+      if (previous) previous.title = "上一页 (ArrowLeft / ArrowUp / PageUp / Shift+Space / P)";
+      if (next) next.title = "下一页 (ArrowRight / ArrowDown / PageDown / Space / N)";
       updateHelpMode();
     }
 
@@ -208,6 +209,18 @@
     function toggleHelp() {
       if (helpOpen) closeHelp(true);
       else openHelp();
+    }
+
+    function handleHelpPointerDown(event) {
+      if (!helpOpen) return;
+      var element = getTargetElement(event.target);
+      if (helpPanel.contains(element) || (helpButton && helpButton.contains(element))) return;
+      if (presenting) {
+        suppressClick = true;
+        window.clearTimeout(suppressClickTimer);
+        suppressClickTimer = window.setTimeout(function () { suppressClick = false; }, 400);
+      }
+      closeHelp(true);
     }
 
     function isNativeFullscreen() {
@@ -328,7 +341,7 @@
       shell.setAttribute("role", "dialog");
       shell.setAttribute("aria-modal", "true");
       shell.setAttribute("aria-labelledby", "slides-title");
-      container.setAttribute("aria-label", "当前演示幻灯片，方向键或 N / P 切换，F 全屏，? 快捷键帮助，Escape 退出");
+      container.setAttribute("aria-label", "当前演示幻灯片，方向键、滚轮或单击切换，F 全屏，? 快捷键帮助，Escape 退出");
       presentationOnly.forEach(function (node) { node.hidden = false; });
       if (play) play.setAttribute("aria-expanded", "true");
       updateControlLabels();
@@ -428,6 +441,27 @@
         scrollTarget = null;
         scheduleUpdate();
       }
+    }
+
+    function handleWheel(event) {
+      if (!presenting) {
+        cancelScrollTarget();
+        return;
+      }
+      if (isInternalScrollTarget(event.target)) return;
+      if (event.cancelable) event.preventDefault();
+      var now = Date.now();
+      if (helpOpen || !event.deltaY || now < wheelLockedUntil) return;
+      wheelLockedUntil = now + 350;
+      if (event.deltaY > 0) nextSlide();
+      else previousSlide();
+    }
+
+    function handlePresentationClick(event) {
+      if (!presenting || helpOpen || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isInteractiveTarget(event.target)) return;
+      var selection = window.getSelection();
+      if (selection && !selection.isCollapsed) return;
+      nextSlide();
     }
 
     function getTargetElement(target) {
@@ -551,9 +585,9 @@
       if (isSpaceKey(event) && isButtonTarget(event.target)) return;
       if (isInteractiveTarget(event.target)) return;
       var space = isSpaceKey(event);
-      if ((presenting && key === "ArrowRight") || key === "ArrowDown" || key === "PageDown" || (space && !event.shiftKey) || letter === "n") {
+      if (key === "ArrowRight" || key === "ArrowDown" || key === "PageDown" || (space && !event.shiftKey) || letter === "n") {
         navigateWithKey(event, nextSlide);
-      } else if ((presenting && key === "ArrowLeft") || key === "ArrowUp" || key === "PageUp" || (space && event.shiftKey) || letter === "p") {
+      } else if (key === "ArrowLeft" || key === "ArrowUp" || key === "PageUp" || (space && event.shiftKey) || letter === "p") {
         navigateWithKey(event, previousSlide);
       } else if (key === "Home") {
         navigateWithKey(event, goToFirstSlide);
@@ -606,7 +640,7 @@
     }
 
     container.addEventListener("scroll", scheduleUpdate, { passive: true });
-    container.addEventListener("wheel", cancelScrollTarget, { passive: true });
+    container.addEventListener("wheel", handleWheel, { passive: false });
     container.addEventListener("pointerdown", cancelScrollTarget, { passive: true });
     container.addEventListener("touchstart", handleTouchStart, { passive: true });
     container.addEventListener("touchmove", handleTouchMove, { passive: false });
@@ -619,7 +653,9 @@
       suppressClick = false;
       window.clearTimeout(suppressClickTimer);
     }, true);
+    container.addEventListener("click", handlePresentationClick);
     document.addEventListener("keydown", handleKeydown, true);
+    document.addEventListener("pointerdown", handleHelpPointerDown, true);
     document.addEventListener("fullscreenchange", updateFullscreenState);
     window.addEventListener("resize", handleResize);
     window.addEventListener("load", handleResize, { once: true });

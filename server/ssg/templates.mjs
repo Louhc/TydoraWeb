@@ -654,25 +654,25 @@ export function renderSlidesArticlePage({
     </div>
     <div class="slides-status" data-slides-controls role="group" aria-label="演示进度与控制">
       <button type="button" class="slides-control-button slides-presentation-only" data-slides-exit aria-label="退出播放" title="退出播放 (Escape)" hidden>${ICON_CLOSE}<span>退出</span></button>
-      <button type="button" class="slides-control-button" data-slides-previous aria-label="上一页" title="上一页 (ArrowUp / PageUp / Shift+Space / P)" disabled>${ICON_ARROW_L}<span>上一页</span></button>
+      <button type="button" class="slides-control-button" data-slides-previous aria-label="上一页" title="上一页 (ArrowLeft / ArrowUp / PageUp / Shift+Space / P)" disabled>${ICON_ARROW_L}</button>
       <span id="slides-page-status" class="slides-page-status" aria-live="polite" aria-atomic="true">${slideCount ? 1 : 0} / ${slideCount}</span>
       <div id="slides-progress" class="slides-progress" role="progressbar" aria-label="当前 Slide" aria-valuemin="0" aria-valuemax="${Math.max(1, slideCount)}" aria-valuenow="${slideCount ? 1 : 0}" aria-valuetext="${slideCount ? `第 1 页，共 ${slideCount} 页` : "没有 Slide"}">
         <div id="slides-progress-bar" class="slides-progress-bar"></div>
       </div>
-      <button type="button" class="slides-control-button" data-slides-next aria-label="下一页" title="下一页 (ArrowDown / PageDown / Space / N)"${slideCount > 1 ? "" : " disabled"}>${ICON_ARROW_R}<span>下一页</span></button>
+      <button type="button" class="slides-control-button" data-slides-next aria-label="下一页" title="下一页 (ArrowRight / ArrowDown / PageDown / Space / N)"${slideCount > 1 ? "" : " disabled"}>${ICON_ARROW_R}</button>
       <button type="button" class="slides-control-button slides-presentation-only" data-slides-fullscreen aria-label="进入原生全屏" aria-pressed="false" title="进入原生全屏 (F)" hidden>${ICON_FULLSCREEN}<span>全屏</span></button>
-      <button type="button" class="slides-control-button" data-slides-help-button aria-label="键盘快捷键帮助" aria-controls="slides-shortcuts" aria-expanded="false" title="键盘快捷键 (?)">${ICON_HELP}<span>快捷键</span></button>
     </div>
+    <button type="button" class="slides-control-button slides-help-button" data-slides-help-button aria-label="键盘快捷键帮助" aria-controls="slides-shortcuts" aria-expanded="false" title="键盘快捷键 (?)">${ICON_HELP}</button>
     <section id="slides-shortcuts" class="slides-shortcuts" data-slides-help role="dialog" aria-modal="false" aria-labelledby="slides-shortcuts-title" tabindex="-1" hidden>
       <header class="slides-shortcuts-header">
         <strong id="slides-shortcuts-title">键盘快捷键</strong>
-        <button type="button" class="slides-shortcuts-close" data-slides-help-close aria-label="关闭快捷键帮助">${ICON_CLOSE}<span>关闭</span></button>
+        <button type="button" class="slides-shortcuts-close" data-slides-help-close aria-label="关闭快捷键帮助" title="关闭快捷键帮助 (Escape)">${ICON_CLOSE}</button>
       </header>
       <div data-slides-help-scroll>
         <p class="slides-shortcuts-mode">Scroll Mode · 滚动阅读</p>
         <dl class="slides-shortcuts-list">
-          <div><dt>下一页</dt><dd><kbd>↓</kbd> <kbd>PageDown</kbd> <kbd>Space</kbd> <kbd>N</kbd></dd></div>
-          <div><dt>上一页</dt><dd><kbd>↑</kbd> <kbd>PageUp</kbd> <kbd>Shift</kbd> + <kbd>Space</kbd> <kbd>P</kbd></dd></div>
+          <div><dt>下一页</dt><dd><kbd>→</kbd> <kbd>↓</kbd> <kbd>PageDown</kbd> <kbd>Space</kbd> <kbd>N</kbd></dd></div>
+          <div><dt>上一页</dt><dd><kbd>←</kbd> <kbd>↑</kbd> <kbd>PageUp</kbd> <kbd>Shift</kbd> + <kbd>Space</kbd> <kbd>P</kbd></dd></div>
           <div><dt>第一页 / 最后一页</dt><dd><kbd>Home</kbd> / <kbd>End</kbd></dd></div>
           <div><dt>播放并进入原生全屏</dt><dd><kbd>F</kbd></dd></div>
           <div><dt>打开 / 关闭帮助</dt><dd><kbd>?</kbd> / <kbd>Escape</kbd></dd></div>
@@ -684,6 +684,7 @@ export function renderSlidesArticlePage({
           <div><dt>下一页</dt><dd><kbd>→</kbd> <kbd>↓</kbd> <kbd>PageDown</kbd> <kbd>Space</kbd> <kbd>N</kbd></dd></div>
           <div><dt>上一页</dt><dd><kbd>←</kbd> <kbd>↑</kbd> <kbd>PageUp</kbd> <kbd>Shift</kbd> + <kbd>Space</kbd> <kbd>P</kbd></dd></div>
           <div><dt>第一页 / 最后一页</dt><dd><kbd>Home</kbd> / <kbd>End</kbd></dd></div>
+          <div><dt>鼠标翻页</dt><dd><kbd>滚轮</kbd> / <kbd>单击</kbd></dd></div>
           <div><dt>切换原生全屏</dt><dd><kbd>F</kbd></dd></div>
           <div><dt>退出全屏 / 退出播放</dt><dd><kbd>Escape</kbd><span class="slides-shortcuts-note">先退出原生全屏，再退出播放</span></dd></div>
           <div><dt>打开 / 关闭帮助</dt><dd><kbd>?</kbd> / <kbd>Escape</kbd></dd></div>

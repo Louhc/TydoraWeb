@@ -271,8 +271,8 @@ try {
   await cdp.switchMode("source");
   await cdp.replaceSource(customSource);
   await cdp.switchMode("wysiwym");
-  await cdp.waitFor(`document.querySelectorAll('hr[data-slide-separator]').length === 2 && !!document.querySelector('[data-dashboard-kind="slide-page"]')`, "Slides 自定义内容解析");
-  await cdp.eval(`document.querySelector('[data-dashboard-kind="slide-page"] [data-open-slide-inspector="2"]').click()`);
+  await cdp.waitFor(`document.querySelectorAll('hr[data-slide-separator]').length === 2 && document.querySelectorAll('.ProseMirror .slide-frontmatter-node').length === 1 && getComputedStyle(document.querySelector('.ProseMirror .slide-frontmatter-node')).display === 'none' && !document.querySelector('[data-dashboard-kind="slide-page"]')`, "Slides 自定义内容解析");
+  await cdp.eval(`document.querySelector('.slide-separator-settings[data-open-slide-inspector="2"]').click()`);
   await cdp.waitFor(`document.querySelector('[data-current-slide-inspector]')?.textContent.includes('Slide 02') && !!document.querySelector('[data-current-slide-inspector] [data-slide-page-layout]')`, "打开第 2 页检查器");
   const rendered = await cdp.eval(`(() => {
     const editor = document.querySelector('.ProseMirror').editor;
@@ -284,7 +284,8 @@ try {
       md: editor.storage.markdown.getMarkdown(),
       labels: Array.from(document.querySelectorAll('hr[data-slide-separator]')).map((node) => ({ label: node.dataset.slideLabel, from: node.dataset.slideFrom, to: node.dataset.slideTo, text: node.parentElement.querySelector('.slide-separator-label')?.textContent })),
       pageRaw,
-      pageTitle: document.querySelector('[data-dashboard-kind="slide-page"] .fm-heading-title')?.textContent,
+      pageCards: document.querySelectorAll('[data-dashboard-kind="slide-page"]').length,
+      hiddenFrontmatter: Array.from(document.querySelectorAll('.ProseMirror .slide-frontmatter-node')).filter((node) => getComputedStyle(node).display === 'none').length,
       pageLayout: document.querySelector('[data-slide-page-layout]')?.value,
       pageBackground: document.querySelector('[data-slide-page-background]')?.value,
       pageClass: document.querySelector('[data-slide-page-class]')?.value,
@@ -296,7 +297,8 @@ try {
   assert.deepEqual(rendered.labels.map((item) => [item.from, item.to]), [["1", "2"], ["2", "3"]]);
   assert(rendered.labels.every((item) => item.label.startsWith("SLIDE") && item.text === item.label));
   assert.equal(rendered.pageRaw, 'layout: center # keep page layout comment\nbackground: "#101827"\nclass: compact\ncustom: keep-page\nnestedPage:\n  keep: true\n# keep trailing page comment\n---');
-  assert.equal(rendered.pageTitle, "第 2 页");
+  assert.equal(rendered.pageCards, 0);
+  assert.equal(rendered.hiddenFrontmatter, 1);
   assert.equal(rendered.pageLayout, "center");
   assert.equal(rendered.pageBackground, "#101827");
   assert.equal(rendered.pageClass, "compact");
@@ -311,7 +313,7 @@ try {
   assert.equal(await cdp.eval(`Array.from(document.querySelectorAll('[data-dashboard-kind="slides"] .fm-generic-fields .fm-inline-value')).every((button) => button.disabled)`), true);
   assert.equal(await cdp.eval(`!!document.querySelector('[data-dashboard-kind="slides"] .fm-remove-property')`), false);
   assert.equal(await cdp.eval(`!!document.querySelector('[data-current-slide-inspector] [data-slide-theme], [data-current-slide-inspector] [data-slide-aspect-ratio]')`), false);
-  console.log("[PASS] 紧凑单页摘要、右侧检查器、动态页码与普通水平分割线");
+  console.log("[PASS] 隐藏重复单页卡片、保留 Frontmatter、右侧检查器与普通水平分割线");
   assert.equal(await cdp.eval(`getComputedStyle(document.querySelector('.fm-slide-background-kind')).color`), await cdp.eval(`getComputedStyle(document.querySelector('.fm-slide-page-background > span')).color`));
   await cdp.capture("background-control");
 
@@ -388,7 +390,8 @@ try {
     [secondPageBeforeFirst.layout, secondPageBeforeFirst.background, secondPageBeforeFirst.className, secondPageBeforeFirst.markdown],
   );
   assert.equal(await cdp.eval(`document.querySelectorAll('hr[data-slide-separator]').length`), 2);
-  assert.equal(await cdp.eval(`document.querySelectorAll('[data-dashboard-kind="slide-page"]').length`), 2);
+  assert.equal(await cdp.eval(`document.querySelectorAll('[data-dashboard-kind="slide-page"]').length`), 0);
+  assert.equal(await cdp.eval(`Array.from(document.querySelectorAll('.ProseMirror .slide-frontmatter-node')).filter((node) => getComputedStyle(node).display === 'none').length`), 2);
   console.log("[PASS] 光标跨页同步、首页显式配置与单页事务隔离");
 
   await cdp.eval(`document.querySelector('.slide-separator-settings[data-open-slide-inspector="2"]').click()`);
@@ -622,7 +625,7 @@ try {
   await cdp.key("Enter", "Enter", 13, 2);
   const normalAfterModEnter = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
   assert.equal((normalAfterModEnter.match(/\n---\n/g) || []).length, (beforeGlobalShortcuts.match(/\n---\n/g) || []).length);
-  assert.equal(await cdp.eval(`document.querySelectorAll('hr[data-slide-separator], [data-dashboard-kind="slide-page"]').length`), 0);
+  assert.equal(await cdp.eval(`document.querySelectorAll('hr[data-slide-separator], [data-slide-frontmatter]').length`), 0);
   assert.equal(await cdp.eval(`Array.from(document.querySelectorAll('button')).some((button) => button.getAttribute('aria-label')?.startsWith('插入下一页 ('))`), false);
   console.log("[PASS] 普通文档 Mod+Enter 不转为 Slides 分页，HR 与工具栏保持普通模式");
 

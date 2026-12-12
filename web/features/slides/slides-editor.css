@@ -94,39 +94,8 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
-.tiptap-editor .fm-dashboard-wrapper.is-slide-page.is-compact {
-  margin: -8px 0 20px;
-  border-style: dashed;
-  border-color: var(--metadata-border, var(--border));
-  background: color-mix(in srgb, var(--metadata-bg, var(--bg-secondary)) 58%, transparent);
-}
-
-.tiptap-editor .fm-dashboard-wrapper.is-slide-page.is-compact .fm-dashboard-heading {
-  min-height: 34px;
-}
-
-.slide-page-inspector-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  gap: 4px;
-  min-height: 26px;
-  padding: 3px 7px;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--accent);
-  font-size: 10px;
-  cursor: pointer;
-}
-
-.slide-page-inspector-button:hover {
-  background: var(--bg-hover);
-}
-
-.slide-page-inspector-button svg {
-  width: 13px;
-  height: 13px;
+.tiptap-editor .slide-frontmatter-node {
+  display: none;
 }
 
 .slide-current-inspector .fm-slide-page-grid {
