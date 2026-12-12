@@ -187,6 +187,12 @@ html[data-theme="white"] .slides-shell[data-slides-theme="auto"] {
   color: var(--accent);
 }
 
+.slides-control-button[data-slides-previous],
+.slides-control-button[data-slides-next] {
+  border: 0;
+  background: transparent;
+}
+
 .slides-play:disabled,
 .slides-control-button:disabled {
   cursor: default;

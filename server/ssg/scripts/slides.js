@@ -461,7 +461,9 @@
       if (!presenting || helpOpen || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isInteractiveTarget(event.target)) return;
       var selection = window.getSelection();
       if (selection && !selection.isCollapsed) return;
-      nextSlide();
+      var rect = container.getBoundingClientRect();
+      if (event.clientX < rect.left + rect.width / 2) previousSlide();
+      else nextSlide();
     }
 
     function getTargetElement(target) {

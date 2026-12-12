@@ -227,7 +227,8 @@ try {
   })()`);
   assert.deepEqual(initial, { frames: 4, dialog: null, visibleFrames: 4, playLabel: "播放幻灯片", controlsHidden: true });
   assert.deepEqual(await cdp.eval(`['previous', 'next'].map((name) => document.querySelector('[data-slides-' + name + ']').textContent.trim())`), ["", ""]);
-  console.log("[PASS] 初始 Scroll Mode、Play 按钮、纯图标翻页按钮与唯一 Slide DOM");
+  assert.deepEqual(await cdp.eval(`['previous', 'next'].map((name) => getComputedStyle(document.querySelector('[data-slides-' + name + ']')).borderTopWidth)`), ["0px", "0px"]);
+  console.log("[PASS] 初始 Scroll Mode、Play 按钮、纯图标无边框翻页按钮与唯一 Slide DOM");
 
   async function expectScrollPage(page, label, align = true) {
     await cdp.waitFor(`document.getElementById('slides-page-status')?.textContent === '${page} / 4' && document.getElementById('slide-${page}')?.getAttribute('aria-current') === 'true' && !document.querySelector('.slides-shell').classList.contains('is-presenting')`, label);
@@ -454,7 +455,13 @@ try {
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 700, y: 400, deltaX: 0, deltaY: -500 });
   await cdp.waitFor(`document.getElementById('slides-page-status').textContent === '2 / 4'`, "滚轮向上一页");
   await cdp.click("#slide-2 .slide-content");
-  await cdp.waitFor(`document.getElementById('slides-page-status').textContent === '3 / 4'`, "单击正文下一页");
+  await cdp.waitFor(`document.getElementById('slides-page-status').textContent === '3 / 4'`, "单击右半区下一页");
+  const leftPoint = await cdp.eval(`(() => { const rect = document.getElementById('slide-3').getBoundingClientRect(); return { x: rect.left + 40, y: rect.top + 40 }; })()`);
+  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...leftPoint, button: "left", clickCount: 1 });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...leftPoint, button: "left", clickCount: 1 });
+  await cdp.waitFor(`document.getElementById('slides-page-status').textContent === '2 / 4'`, "单击左半区上一页");
+  await cdp.click("#slide-2 .slide-content");
+  await cdp.waitFor(`document.getElementById('slides-page-status').textContent === '3 / 4'`, "再次单击右半区下一页");
   await cdp.click("#slide-3 .slide-content");
   await cdp.waitFor(`document.getElementById('slides-page-status').textContent === '4 / 4'`, "连续单击下一页");
   await cdp.key("Home", "Home", 36);

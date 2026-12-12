@@ -684,7 +684,7 @@ export function renderSlidesArticlePage({
           <div><dt>下一页</dt><dd><kbd>→</kbd> <kbd>↓</kbd> <kbd>PageDown</kbd> <kbd>Space</kbd> <kbd>N</kbd></dd></div>
           <div><dt>上一页</dt><dd><kbd>←</kbd> <kbd>↑</kbd> <kbd>PageUp</kbd> <kbd>Shift</kbd> + <kbd>Space</kbd> <kbd>P</kbd></dd></div>
           <div><dt>第一页 / 最后一页</dt><dd><kbd>Home</kbd> / <kbd>End</kbd></dd></div>
-          <div><dt>鼠标翻页</dt><dd><kbd>滚轮</kbd> / <kbd>单击</kbd></dd></div>
+          <div><dt>鼠标翻页</dt><dd><kbd>滚轮</kbd><span class="slides-shortcuts-note">或点击左半区上一页、右半区下一页</span></dd></div>
           <div><dt>切换原生全屏</dt><dd><kbd>F</kbd></dd></div>
           <div><dt>退出全屏 / 退出播放</dt><dd><kbd>Escape</kbd><span class="slides-shortcuts-note">先退出原生全屏，再退出播放</span></dd></div>
           <div><dt>打开 / 关闭帮助</dt><dd><kbd>?</kbd> / <kbd>Escape</kbd></dd></div>
