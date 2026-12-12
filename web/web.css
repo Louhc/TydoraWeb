@@ -1,5 +1,11 @@
 /* 网页版专属样式挂点（标准 16px rem 基准，严守显示层不碰内容层约定） */
 
+:focus,
+:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 :root {
   --menu-item-padding-y: 5px;
   --menu-item-padding-x: 10px;

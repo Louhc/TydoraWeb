@@ -227,6 +227,13 @@ try {
   };
 
   await createDocument("probe-slides", "slides", `!!document.querySelector('.fm-dashboard-wrapper[data-dashboard-kind="slides"]')`);
+  const dashboardFocus = await cdp.eval(`(() => {
+    const button = document.querySelector('.format-tool-button');
+    button.focus();
+    const style = getComputedStyle(button);
+    return { outline: style.outlineStyle, shadow: style.boxShadow };
+  })()`);
+  assert.deepEqual(dashboardFocus, { outline: "none", shadow: "none" });
   const initial = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
   assert.equal(initial, createInitialSlideDeck("probe-slides"));
   assert.deepEqual(parseSlideDeck(initial).errors, []);

@@ -53,6 +53,7 @@ export async function startBlogServer(overrides = {}) {
   const SITE_ORIGIN = String(overrides.siteOrigin ?? process.env.BLOG_SITE_ORIGIN ?? "https://louhc.cn").replace(/\/+$/, "");
   const ADMIN_TOKEN_FILE = String(overrides.adminTokenFile ?? process.env.BLOG_ADMIN_TOKEN_FILE ?? "").trim();
   const buildId = overrides.buildId ?? (await loadServerBuildId());
+  const staticCacheControl = buildId === "dev" ? "no-cache, no-store, must-revalidate" : "";
 
   const vault = await createVaultStore({
     rootDir: ROOT,
@@ -229,19 +230,19 @@ export async function startBlogServer(overrides = {}) {
           return res.end();
         }
         if (pathname === "/edit/") {
-          if (await tryServeStaticFile(res, WEB_DIST_DIR, "index.html", { csp: EDITOR_HTML_CSP })) return;
+          if (await tryServeStaticFile(res, WEB_DIST_DIR, "index.html", { csp: EDITOR_HTML_CSP, cacheControl: staticCacheControl })) return;
         } else if (pathname.startsWith("/edit/")) {
           const rel = pathname.slice("/edit/".length);
-          if (await tryServeStaticFile(res, WEB_DIST_DIR, rel, { csp: EDITOR_HTML_CSP })) return;
-          if (await tryServeStaticFile(res, WEB_DIST_DIR, "index.html", { csp: EDITOR_HTML_CSP })) return;
+          if (await tryServeStaticFile(res, WEB_DIST_DIR, rel, { csp: EDITOR_HTML_CSP, cacheControl: staticCacheControl })) return;
+          if (await tryServeStaticFile(res, WEB_DIST_DIR, "index.html", { csp: EDITOR_HTML_CSP, cacheControl: staticCacheControl })) return;
         }
 
         const rel = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-        if (await tryServeStaticFile(res, STATIC, rel, { csp: BLOG_HTML_CSP })) return;
-        if (!rel.endsWith(".html") && (await tryServeStaticFile(res, STATIC, rel + ".html", { csp: BLOG_HTML_CSP }))) {
+        if (await tryServeStaticFile(res, STATIC, rel, { csp: BLOG_HTML_CSP, cacheControl: staticCacheControl })) return;
+        if (!rel.endsWith(".html") && (await tryServeStaticFile(res, STATIC, rel + ".html", { csp: BLOG_HTML_CSP, cacheControl: staticCacheControl }))) {
           return;
         }
-        if (await tryServeStaticFile(res, STATIC, "404.html", { csp: BLOG_HTML_CSP, status: 404 })) return;
+        if (await tryServeStaticFile(res, STATIC, "404.html", { csp: BLOG_HTML_CSP, status: 404, cacheControl: staticCacheControl })) return;
       }
 
       return sendJson(res, 404, { error: "not found" }, { buildId });

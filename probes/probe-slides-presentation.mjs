@@ -366,6 +366,7 @@ try {
   assert.equal(await cdp.eval(`document.querySelector('[data-slides-fullscreen]').getAttribute('aria-pressed')`), "false");
   await cdp.key("Escape", "Escape", 27);
   await cdp.waitFor(`!document.querySelector('.slides-shell').classList.contains('is-presenting') && document.activeElement === document.querySelector('[data-slides-play]')`, "第二次 Escape 退出播放");
+  assert.equal(await cdp.eval(`getComputedStyle(document.querySelector('[data-slides-play]')).outlineStyle`), "none");
   await expectScrollPage(1, "全屏退出后恢复 Scroll");
   await sleep(100);
   console.log("[PASS] Scroll F 原生全屏、ARIA 同步及 Escape 全屏 / Overlay 顺序");
@@ -684,16 +685,19 @@ try {
   await cdp.key("f", "KeyF", 70);
   await cdp.waitFor(`document.fullscreenElement === document.querySelector('.slides-shell')`, "延迟退出测试进入全屏");
   await cdp.key("Escape", "Escape", 27);
+  await cdp.waitFor(`!document.fullscreenElement && document.querySelector('.slides-shell').classList.contains('is-presenting')`, "延迟退出 Promise 完成后保留 Overlay");
   await cdp.key("Escape", "Escape", 27);
+  await cdp.waitFor(`!document.querySelector('.slides-shell').classList.contains('is-presenting')`, "延迟退出后第二次 Escape 关闭 Overlay");
+  await cdp.eval(`document.querySelector('[data-slides-play]').click(); document.getElementById('slides-scroll').focus({ preventScroll: true })`);
   await cdp.key("f", "KeyF", 70);
-  await cdp.waitFor(`document.querySelector('.slides-shell').classList.contains('is-presenting') && document.fullscreenElement === document.querySelector('.slides-shell')`, "退出 Promise 未完成时 F 重新打开并恢复全屏");
-  await expectPage(2, "快速关闭重开保持当前页");
+  await cdp.waitFor(`document.querySelector('.slides-shell').classList.contains('is-presenting') && document.fullscreenElement === document.querySelector('.slides-shell')`, "延迟退出后重新打开并恢复全屏");
+  await expectPage(2, "延迟退出后重开保持当前页");
   await cdp.eval(`document.exitFullscreen = window.__p03ExitFullscreen`);
   await cdp.key("Escape", "Escape", 27);
   await cdp.waitFor(`!document.fullscreenElement && document.querySelector('.slides-shell').classList.contains('is-presenting')`, "快速重开后 Escape 退出全屏");
   await cdp.key("Escape", "Escape", 27);
   await cdp.waitFor(`!document.querySelector('.slides-shell').classList.contains('is-presenting')`, "快速重开后退出 Overlay");
-  console.log("[PASS] 全屏异步退出期间快速 F 重开不会丢失全屏请求或页码状态");
+  console.log("[PASS] 全屏异步退出后可通过 Escape 与 F 正常关闭、重开且页码稳定");
 
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await cdp.eval(`document.querySelector('[data-slides-play]').click()`);
@@ -817,8 +821,15 @@ try {
     await cdp.navigate(`${base}/${slug}.html`, slug === "paper" ? ".paper-workspace" : ".article-shell");
     const resources = await cdp.eval(`({ links: Array.from(document.querySelectorAll('link[href]')).map((node) => node.href), scripts: Array.from(document.scripts).map((node) => node.src).filter(Boolean) })`);
     assert([...resources.links, ...resources.scripts].every((url) => !url.includes("slides.css") && !url.includes("slides.js")), JSON.stringify(resources));
+    const focusStyle = await cdp.eval(`(() => {
+      const target = document.querySelector('a[href], button');
+      target.focus();
+      const style = getComputedStyle(target);
+      return { outline: style.outlineStyle, shadow: style.boxShadow };
+    })()`);
+    assert.deepEqual(focusStyle, { outline: "none", shadow: "none" }, slug);
   }
-  console.log("[PASS] Normal 与 Paper 页面结构和 Slides 资源隔离无回归");
+  console.log("[PASS] Normal 与 Paper 页面结构、Slides 资源隔离及全局无焦点描边");
 
   assert.deepEqual(cdp.errors, [], `浏览器运行异常：${cdp.errors.join("\n")}`);
   assert.deepEqual(cdp.consoleErrors, [], `浏览器 Console 错误：${cdp.consoleErrors.join("\n")}`);

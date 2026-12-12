@@ -193,16 +193,10 @@ html[data-theme="white"] .slides-shell[data-slides-theme="auto"] {
   opacity: 0.38;
 }
 
-.slides-toolbar-link:focus-visible,
-.slides-play:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-
-.slides-control-button:focus-visible,
-.slides-shortcuts-close:focus-visible,
-.slides-scroll:focus-visible {
-  outline: none;
+.slides-shell :focus,
+.slides-shell :focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 .slides-presentation-only[hidden] {

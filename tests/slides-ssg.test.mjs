@@ -368,6 +368,7 @@ test("Slides publish, full rebuild and unpublish manage real static files throug
     assert.equal((await publishedResponse.json()).url, "/demo/slides/lifecycle.html");
     const publicResponse = await fetch(`${base}/slides/lifecycle.html`);
     assert.equal(publicResponse.status, 200);
+    assert.equal(publicResponse.headers.get("cache-control"), "no-cache, no-store, must-revalidate");
     assert.match(await publicResponse.text(), /class="slides-shell"/);
     await access(path.join(staticDir, "slides", "lifecycle.html"));
 
@@ -379,6 +380,9 @@ test("Slides publish, full rebuild and unpublish manage real static files throug
     assert.equal(typeof rebuilt.assetVersion, "string");
     await access(path.join(staticDir, "static", "slides.css"));
     await access(path.join(staticDir, "static", "slides.js"));
+    const cssResponse = await fetch(`${base}/static/slides.css?v=dev`);
+    assert.equal(cssResponse.status, 200);
+    assert.equal(cssResponse.headers.get("cache-control"), "no-cache, no-store, must-revalidate");
 
     const unpublishedResponse = await fetch(`${base}/api/unpublish/slides/lifecycle`, {
       method: "POST",
