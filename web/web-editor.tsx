@@ -49,6 +49,12 @@ import { WikiLink } from "@/Editor/extensions/wiki-link";
 import { PaperRef } from "@/Editor/extensions/paper-ref";
 import { Frontmatter } from "@/Editor/extensions/frontmatter";
 import { SlideAwareHorizontalRule, SlideFrontmatter } from "@/Editor/extensions/slide-separator";
+import {
+  readSlideSelection,
+  scrollToSlide as scrollEditorToSlide,
+  updateSlidePageMeta as updateSlidePageMetaTransaction,
+  type SlideSelectionSnapshot,
+} from "@/Editor/extensions/slide-editor-model";
 import { TemplateError } from "@/Editor/extensions/template-error";
 import { TemplateLive } from "@/Editor/extensions/template-live";
 import { Callout } from "@/Editor/extensions/callout";
@@ -68,6 +74,7 @@ import type { ModeSyncAnchor } from "./editor/commands";
 import { isSafeNavigableHref } from "./features/overlays/LinkDialog";
 import { DARK_CODE_VARS } from "./state/useTheme";
 import { extractRawFrontmatterBlock } from "@shared/frontmatter-format";
+import type { SlidePageMetaPatch } from "@shared/slides-format";
 import YamlDashboardView from "./features/frontmatter/YamlDashboardView";
 import SlideFrontmatterDashboardView from "./features/slides/SlideFrontmatterDashboardView";
 
@@ -139,6 +146,7 @@ export function buildWebExtensions(opts?: {
   onRubyClick?: (info: { base: string; rt: string; pos: number }) => void;
   onLinkClick?: (info: { text: string; href: string; from: number; to: number }) => void;
   onSwitchToSource?: () => void;
+  onOpenSlideInspector?: (pageIndex: number) => void;
 }) {
   return [
     StarterKit.configure({
@@ -170,7 +178,9 @@ export function buildWebExtensions(opts?: {
     }).configure({
       onSwitchToSource: opts?.onSwitchToSource,
     }),
-    SlideAwareHorizontalRule,
+    SlideAwareHorizontalRule.configure({
+      onOpenSlideInspector: opts?.onOpenSlideInspector,
+    }),
     SlideFrontmatter.extend({
       addNodeView() {
         return ReactNodeViewRenderer(SlideFrontmatterDashboardView, {
@@ -181,6 +191,7 @@ export function buildWebExtensions(opts?: {
       },
     }).configure({
       onSwitchToSource: opts?.onSwitchToSource,
+      onOpenSlideInspector: opts?.onOpenSlideInspector,
     }),
     Paragraph.extend({
       addStorage() {
@@ -361,7 +372,9 @@ export interface WebEditorHandle {
   scrollIntoView: () => void;
   getScrollTop: () => number;
   setScrollTop: (top: number) => void;
-  scrollToHeading: (text: string, occurrenceIndex?: number) => void;
+  scrollToHeading: (text: string, occurrenceIndex?: number, select?: boolean) => void;
+  scrollToSlide: (pageIndex: number) => boolean;
+  updateSlidePageMeta: (pageIndex: number, patch: SlidePageMetaPatch) => boolean;
   setSearchHighlight: (query: string, fold?: boolean) => void;
   clearSearchHighlight: () => void;
   setSearchHighlightCurrent: (mdFrom: number, mdTo: number) => void;
@@ -385,6 +398,8 @@ interface WebEditorProps {
   onLinkClick?: (info: { text: string; href: string; from: number; to: number }) => void;
   onEditorReady?: (editor: Editor | null) => void;
   onSwitchToSource?: () => void;
+  onOpenSlideInspector?: (pageIndex: number) => void;
+  onSlideSelectionChange?: (selection: SlideSelectionSnapshot | null) => void;
 }
 
 function buildWikiTargetSet(
@@ -418,6 +433,8 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     onLinkClick,
     onEditorReady,
     onSwitchToSource,
+    onOpenSlideInspector,
+    onSlideSelectionChange,
   },
   ref,
 ) {
@@ -435,6 +452,8 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
   onLinkClickRef.current = onLinkClick;
   const onSwitchToSourceRef = useRef(onSwitchToSource);
   onSwitchToSourceRef.current = onSwitchToSource;
+  const onOpenSlideInspectorRef = useRef(onOpenSlideInspector);
+  onOpenSlideInspectorRef.current = onOpenSlideInspector;
   const existingNotesRef = useRef(existingNotes);
   existingNotesRef.current = existingNotes;
 
@@ -461,6 +480,7 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
         onLinkClickRef.current?.(info);
       },
       onSwitchToSource: () => onSwitchToSourceRef.current?.(),
+      onOpenSlideInspector: (pageIndex) => onOpenSlideInspectorRef.current?.(pageIndex),
     }),
     content: value,
     editorProps: {
@@ -715,6 +735,24 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     };
   }, [editor, onEditorReady]);
 
+  useEffect(() => {
+    if (!onSlideSelectionChange) return;
+    if (!editor || editor.isDestroyed) {
+      onSlideSelectionChange(null);
+      return;
+    }
+    const sync = () => {
+      if (!editor.isDestroyed) onSlideSelectionChange(readSlideSelection(editor.state.doc, editor.state.selection.head, editor.isEditable));
+    };
+    sync();
+    editor.on("selectionUpdate", sync);
+    editor.on("transaction", sync);
+    return () => {
+      editor.off("selectionUpdate", sync);
+      editor.off("transaction", sync);
+    };
+  }, [editor, onSlideSelectionChange]);
+
   // 若模式切换恢复请求在 TipTap 初始化前到达，待 editor 就绪后立即还原
   useEffect(() => {
     if (!editor || editor.isDestroyed || !pendingAnchorRef.current) return;
@@ -765,7 +803,22 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
       setScrollTop: (top: number) => {
         if (scrollerRef.current) scrollerRef.current.scrollTop = top;
       },
-      scrollToHeading: (text: string, occurrenceIndex = 0) => {
+      scrollToHeading: (text: string, occurrenceIndex = 0, select = false) => {
+        if (select && editor && !editor.isDestroyed) {
+          let target = -1;
+          let seen = 0;
+          editor.state.doc.descendants((node, pos) => {
+            if (target >= 0 || node.type.name !== "heading" || node.textContent.trim() !== text) return;
+            if (seen === occurrenceIndex) target = pos;
+            seen++;
+          });
+          if (target >= 0) {
+            const selection = TextSelection.near(editor.state.doc.resolve(target + 1));
+            editor.commands.focus();
+            editor.view.dispatch(editor.state.tr.setSelection(selection).scrollIntoView());
+            return;
+          }
+        }
         const root = editor && !editor.isDestroyed ? editor.view.dom : null;
         if (!root) return;
         const headings = Array.from(root.querySelectorAll("h1, h2, h3, h4, h5, h6"));
@@ -781,6 +834,14 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
         }
         const fallback = headings.find((h) => (h.textContent ?? "").trim() === text);
         fallback?.scrollIntoView({ behavior: "smooth", block: "center" });
+      },
+      scrollToSlide: (pageIndex: number) => {
+        if (!editor || editor.isDestroyed) return false;
+        return scrollEditorToSlide(editor, pageIndex);
+      },
+      updateSlidePageMeta: (pageIndex: number, patch: SlidePageMetaPatch) => {
+        if (!editor || editor.isDestroyed) return false;
+        return updateSlidePageMetaTransaction(editor, pageIndex, patch);
       },
       setSearchHighlight: (query: string, fold = false) => {
         if (editor && !editor.isDestroyed) {

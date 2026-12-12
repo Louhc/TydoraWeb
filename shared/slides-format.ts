@@ -8,6 +8,7 @@ import {
   type FrontmatterParseResult,
   type GenericFrontmatterField,
 } from "./frontmatter-format";
+import { extractTocFromMarkdown, type TocHeading } from "./tydora-format";
 
 export const SLIDE_THEMES = ["auto", "light", "dark"] as const;
 export const SLIDE_ASPECT_RATIOS = ["16:9"] as const;
@@ -32,6 +33,15 @@ export interface ParsedSlide {
   background?: string;
   className?: SlideClassName;
   markdown: string;
+  startLine: number;
+}
+
+export interface SlideTocEntry {
+  index: number;
+  title: string;
+  line: number;
+  layout: SlideLayout;
+  headings: TocHeading[];
 }
 
 export interface SlideDeckError {
@@ -156,8 +166,8 @@ function defaultMeta(): SlideDeckMeta {
   return { theme: "auto", aspectRatio: "16:9" };
 }
 
-function defaultConfig(): SlideConfig {
-  return { layout: "default" };
+function defaultConfig(layout: SlideLayout = "default"): SlideConfig {
+  return { layout };
 }
 
 function fieldError(
@@ -250,8 +260,9 @@ function readSlideConfig(
   block: SlideFrontmatterBlock,
   separatorLine: number,
   errors: SlideDeckError[],
+  defaultLayout: SlideLayout,
 ): SlideConfig {
-  const config = defaultConfig();
+  const config = defaultConfig(defaultLayout);
   const seen = new Set<string>();
   if (block.paperLine) {
     errors.push({ line: block.paperLine, message: "单页 Frontmatter 不支持 paper 字段" });
@@ -402,7 +413,8 @@ export function parseSlideDeck(md: string): ParsedSlideDeck {
   let fenceLength = 0;
   let slideStart = 0;
   let slideBoundaryLine = bodyStartLine;
-  let slideConfig = defaultConfig();
+  let slideConfig = defaultConfig("cover");
+  let separatorCount = 0;
 
   const finishSlide = (end: number, emptyLine = slideBoundaryLine): void => {
     const markdown = markdownSlice(body, lines, slideStart, end);
@@ -417,6 +429,7 @@ export function parseSlideDeck(md: string): ParsedSlideDeck {
       headingIdPrefix: `${id}-`,
       ...slideConfig,
       markdown,
+      startLine: bodyStartLine + slideStart,
     });
   };
 
@@ -435,10 +448,12 @@ export function parseSlideDeck(md: string): ParsedSlideDeck {
 
     if (isSeparator(line)) {
       const separatorLine = bodyStartLine + index;
-      finishSlide(index, separatorLine);
       const block = readSlideFrontmatter(body, lines, index, bodyStartLine, errors);
+      const firstPageConfig = Boolean(block) && separatorCount === 0 && deck.slides.length === 0 && !markdownSlice(body, lines, slideStart, index).trim();
+      separatorCount++;
+      if (!firstPageConfig) finishSlide(index, separatorLine);
       if (block) {
-        slideConfig = readSlideConfig(block, separatorLine, errors);
+        slideConfig = readSlideConfig(block, separatorLine, errors, deck.slides.length === 0 ? "cover" : "default");
         slideStart = block.closeIndex + 1;
         slideBoundaryLine = separatorLine;
         index = block.closeIndex + 1;
@@ -460,4 +475,32 @@ export function parseSlideDeck(md: string): ParsedSlideDeck {
   }
   finishSlide(lines.length);
   return deck;
+}
+
+export function extractSlideTocFromMarkdown(md: string): SlideTocEntry[] {
+  const deck = parseSlideDeck(md);
+  const occurrences = new Map<string, number>();
+  let headingCount = 0;
+
+  return deck.slides.map((slide) => {
+    const headings = extractTocFromMarkdown(slide.markdown).map((heading) => {
+      const occurrence = occurrences.get(heading.text) ?? 0;
+      occurrences.set(heading.text, occurrence + 1);
+      return {
+        ...heading,
+        id: `toc-${headingCount++}`,
+        line: slide.startLine + heading.line - 1,
+        occurrence,
+      };
+    });
+    const lines = slide.markdown.split(/\r?\n/);
+    const firstContent = lines.findIndex((line) => line.trim().length > 0);
+    return {
+      index: slide.index,
+      title: headings[0]?.text || "无标题页",
+      line: slide.startLine + Math.max(0, firstContent),
+      layout: slide.layout,
+      headings,
+    };
+  });
 }

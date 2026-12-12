@@ -1,10 +1,10 @@
 # Tydora Slides 用户体验与界面重构计划
 
-> **Status:** Planning
+> **Status:** Completed
 >
 > **Created:** 2026-12-11
 >
-> **Last Updated:** 2026-12-11
+> **Last Updated:** 2026-12-12
 
 ---
 
@@ -193,29 +193,29 @@ TydoraWeb 已经实现 Slides 文档类型及其基本工作流。当前 `main` 
 
 ### 2.5 Acceptance Criteria
 
-- [ ] 第一张 Slide 在没有显式布局配置时使用 Cover 布局。
-- [ ] 显式设置 `layout: default` 后仍按普通内容页显示。
-- [ ] Slides 不再继承普通博客 H1/H2 的文章式边框和间距。
-- [ ] 封面、普通内容页、居中页和章节页具有清晰且一致的排版规则。
-- [ ] 单页背景颜色、布局和样式配置能正确解析、编辑和渲染。
-- [ ] Scroll Mode 具有可见的上一页 / 下一页按钮和进度反馈。
-- [ ] Scroll Mode 支持约定的逐页键盘导航。
-- [ ] 长内容页仍可完整阅读，Scroll Snap 不会阻止用户访问内容。
-- [ ] Presentation Mode 的控制栏视觉层级清晰，按钮具有足够大的点击区域。
-- [ ] Presentation Mode 支持约定的快捷键及帮助提示。
-- [ ] 点击播放控制按钮后，键盘导航不会因焦点停留在按钮上而失效。
-- [ ] `F` 能在支持的浏览器中切换原生全屏；失败时覆盖模式仍可用。
-- [ ] `Escape` 的全屏退出和演示退出行为符合约定。
-- [ ] 退出播放后恢复原始滚动位置和合理的焦点位置。
-- [ ] 单页设置不再以大型表单卡片打断正文。
-- [ ] 右侧面板能够编辑当前 Slide 的页面属性。
-- [ ] Slide Separator 能显示页码并支持快速打开当前页检查器。
-- [ ] `Ctrl+Enter` / `⌘+Enter` 能在编辑器中插入 Slide 分隔符。
-- [ ] 源码模式与 WYSIWYG 模式往返后内容和页面配置不丢失。
-- [ ] Slides 工具栏若展示文档标题或标签，只消费共享数据层提供的解析结果；不得在本计划中重复实现标题解析、标签提取或索引。
-- [ ] 本计划不修改公共 YAML `title` / `tags` 编辑 UI、标题优先级或标签管理链路。
-- [ ] 桌面端、平板和移动端均通过浏览器验收。
-- [ ] 普通博客、论文笔记和现有编辑器快捷键通过回归测试。
+- [x] 第一张 Slide 在没有显式布局配置时使用 Cover 布局。
+- [x] 显式设置 `layout: default` 后仍按普通内容页显示。
+- [x] Slides 不再继承普通博客 H1/H2 的文章式边框和间距。
+- [x] 封面、普通内容页、居中页和章节页具有清晰且一致的排版规则。
+- [x] 单页背景颜色、布局和样式配置能正确解析、编辑和渲染。
+- [x] Scroll Mode 具有可见的上一页 / 下一页按钮和进度反馈。
+- [x] Scroll Mode 支持约定的逐页键盘导航。
+- [x] 长内容页仍可完整阅读，Scroll Snap 不会阻止用户访问内容。
+- [x] Presentation Mode 的控制栏视觉层级清晰，按钮具有足够大的点击区域。
+- [x] Presentation Mode 支持约定的快捷键及帮助提示。
+- [x] 点击播放控制按钮后，键盘导航不会因焦点停留在按钮上而失效。
+- [x] `F` 能在支持的浏览器中切换原生全屏；失败时覆盖模式仍可用。
+- [x] `Escape` 的全屏退出和演示退出行为符合约定。
+- [x] 退出播放后恢复原始滚动位置和合理的焦点位置。
+- [x] 单页设置不再以大型表单卡片打断正文。
+- [x] 右侧面板能够编辑当前 Slide 的页面属性。
+- [x] Slide Separator 能显示页码并支持快速打开当前页检查器。
+- [x] `Ctrl+Enter` / `⌘+Enter` 能在编辑器中插入 Slide 分隔符。
+- [x] 源码模式与 WYSIWYG 模式往返后内容和页面配置不丢失。
+- [x] Slides 工具栏若展示文档标题或标签，只消费共享数据层提供的解析结果；不得在本计划中重复实现标题解析、标签提取或索引。
+- [x] 本计划不修改公共 YAML `title` / `tags` 编辑 UI、标题优先级或标签管理链路。
+- [x] 桌面端、平板和移动端均通过浏览器验收。
+- [x] 普通博客、论文笔记和现有编辑器快捷键通过回归测试。
 
 ### 2.6 Overall Technical Approach
 
@@ -294,11 +294,11 @@ TydoraWeb 已经实现 Slides 文档类型及其基本工作流。当前 `main` 
 
 | Phase | 名称 | 核心目标 | 依赖 | 状态 |
 |---|---|---|---|---|
-| P01 | Slides 视觉基础修复 | 封面默认布局、专用排版和单页背景配置控件 | 无 | Not Started |
-| P02 | 前台 Scroll Mode 视觉重构 | 重做页面画布、头部、进度和滚动导航 | P01 | Not Started |
-| P03 | Presentation Mode 与快捷键重构 | 统一键盘导航、控制栏、快捷键帮助和原生全屏 | P02 | Not Started |
-| P04 | 单页检查器与编辑器体验重构 | 将单页配置移入当前 Slide 检查器，改善分页提示、大纲和编辑快捷键 | P01；yaml-metadata-plan 的 P02 完成后集成 | Not Started |
-| P05 | 跨端验收与回归 | 完成视觉、交互、无障碍和三类文档回归验证 | P02、P03、P04 | Not Started |
+| P01 | Slides 视觉基础修复 | 封面默认布局、专用排版和单页背景配置控件 | 无 | Completed |
+| P02 | 前台 Scroll Mode 视觉重构 | 重做页面画布、头部、进度和滚动导航 | P01 | Completed |
+| P03 | Presentation Mode 与快捷键重构 | 统一键盘导航、控制栏、快捷键帮助和原生全屏 | P02 | Completed |
+| P04 | 单页检查器与编辑器体验重构 | 将单页配置移入当前 Slide 检查器，改善分页提示、大纲和编辑快捷键 | P01；yaml-metadata-plan 的 P02 完成后集成 | Completed |
+| P05 | 跨端验收与回归 | 完成视觉、交互、无障碍和三类文档回归验证 | P02、P03、P04 | Completed |
 
 **状态说明：**
 
@@ -325,7 +325,7 @@ Phase 可以根据实际情况增加、拆分、合并或调整。调整时同�
 
 ### 4.1 Phase P01：Slides 视觉基础修复
 
-> **Status:** Planning
+> **Status:** Completed
 >
 > **Dependencies:** None
 
@@ -527,84 +527,115 @@ Slides 视觉上成为演示文稿，而不是普通博客正文的缩放版本�
 
 #### 4.1.5 Execution Report
 
-> **Execution Status:** Not Started。当前仅完成 Slides 页面布局、样式继承和单页背景控件调查，尚未修改代码。
+> **Execution Status:** Completed。2026-12-12 完成现有中断改动审计、缺失修复、自动化测试与真实浏览器验收。
 
 ##### Step 1：调整第一张 Slide 默认布局
 
 **Actual Changes**
 
-Not yet executed.
+- 审计并保留工作区中尚未记录的 P01 实现：`defaultConfig()` 支持按页面位置提供默认布局，首个有效 Slide 未显式设置 `layout` 时使用 `cover`，后续页面使用 `default`。
+- 显式 `layout: default`、`center`、`cover` 和 `section` 继续覆盖默认值；未向 Markdown 或解析结果增加辅助状态字段。
+- 新建 Slides 的初始 Markdown 保持不变，不写入额外 Cover Frontmatter，也不需要迁移历史文档。
+- 补充首屏、后续页、显式布局、初始文档和原输入不变测试；浏览器新建文档探针同步验证 Cover。
 
 **Modified Files**
 
-None.
+- `shared/slides-format.ts`
+- `tests/slides-format.test.mjs`
+- `probes/probe-slides-editor.mjs`
 
 **Result**
 
-Not Run.
+Passed。解析与编辑器测试确认首屏默认 Cover、后续默认 Default、显式布局优先，原始 Frontmatter 序列化行为不变。
 
 ##### Step 2：建立 Slides 专用排版样式
 
 **Actual Changes**
 
-Not yet executed.
+- 审计并保留 `slide-content slides-prose` 独立作用域，Slides 页面不再加载 `prose.css`，普通博客排版链路未改动。
+- 独立排版覆盖标题、正文、列表、引用、行内与块级代码、语法高亮、表格、数学公式、图片、Callout、双链及 Tydora 行内扩展。
+- H1/H2 明确移除文章式边框；Cover 主标题、相邻副标题和普通内容页分别设置层次，使用 CSS 变量与 `clamp()` 适配字号。
+- 保留现有画布、长页面滚动和主题变量，未提前实施 P02 的 Scroll Mode 导航重构。
+- SSG 测试验证独立 DOM 和资源；Scroll 浏览器探针验证深色、浅色、移动端、长内容以及各内容类型的计算样式与加载状态，并人工检查截图。
 
 **Modified Files**
 
-None.
+- `server/ssg/templates.mjs`
+- `server/ssg/styles/slides.css`
+- `tests/slides-ssg.test.mjs`
+- `probes/probe-slides-scroll.mjs`
 
 **Result**
 
-Not Run.
+Passed。真实浏览器中 Cover 居中、普通页 H1/H2 无下边框，代码高亮、表格横向滚动、KaTeX、图片、引用、Callout 和双链均正常；深浅色与长页面无回归。
 
 ##### Step 3：改进单页背景配置控件
 
 **Actual Changes**
 
-Not yet executed.
+- 审计并保留现有背景控件改造：继续使用单一 `background` 字段，增加颜色 / 图片 / 默认 / 无效状态预览、原生颜色选择器和恢复默认按钮。
+- 文本输入保留原始草稿并在失焦时校验；HEX、RGB、HSL 和命名颜色可转换为原生选择器值，图片 URL 不会进入颜色转换。
+- 无效值只显示错误，不调用 Frontmatter 更新；清空和恢复默认通过 `patchSlidePageMeta(..., { background: null })` 删除背景字段，只读状态禁用全部控件。
+- 修复截图审查发现的旧选择器问题：`.fm-slide-page-background > small` 曾把合法状态说明也显示为错误红，现仅 `small[role="alert"]` 使用危险色。
+- 扩展浏览器探针覆盖双向同步、图片预览、无效值保护、未知字段与注释保留、恢复默认和动态只读。
 
 **Modified Files**
 
-None.
+- `web/features/slides/SlideFrontmatterDashboardView.tsx`
+- `web/features/slides/slides-editor.css`
+- `web/features/frontmatter/frontmatter-dashboard.css`
+- `tests/slides-format.test.mjs`
+- `probes/probe-slides-editor.mjs`
 
 **Result**
 
-Not Run.
+Passed。真实编辑器中颜色选择器与文本 / Markdown 同步，图片 URL 保持原文，无效输入不破坏 Frontmatter，恢复默认与只读行为正确，未知字段和注释保留。
 
 **Additional Findings and Deviations**
 
-None.
+- 执行开始时发现目标代码、测试和探针已有约一千行未记录改动，与此前“未发现 P01 中断执行痕迹”的占位记录不符。本次先逐项审计并运行测试，再继续完成，没有重复或回退有效实现。
+- 截图验收额外发现并修复了合法背景状态被旧 CSS 误标为错误色的问题，新增计算样式断言防止回归。
+- 默认行为变化仅影响未显式设置 `layout` 的第一张 Slide；需要旧布局的文档可显式设置 `layout: default`。未修改任何现有用户 Markdown。
 
 **Unresolved Issues**
 
-None identified during planning. Implementation-time findings must be recorded here.
+P01 范围内无未解决问题。P02 的工具栏 / 滚动导航、P03 的快捷键 / 全屏和 P04 的检查器迁移仍按各自 Phase 执行，不属于本阶段遗留缺陷。
 
 #### 4.1.6 Testing and Verification
 
 | Test | Result | Notes |
 |---|---|---|
-| 第一张 Slide 默认 Cover | Not Run | 未显式指定 layout |
-| 后续 Slide 默认 Default | Not Run | 未显式指定 layout |
-| 显式 `layout: default` | Not Run | 覆盖默认 Cover |
-| Slides 标题排版 | Not Run | H1/H2 无博客式边框 |
-| 代码 / 表格 / 公式 / 图片 | Not Run | 样式完整 |
-| 背景颜色选择器 | Not Run | HEX 双向同步 |
-| 背景图片 URL | Not Run | 预览和校验 |
-| 无效背景值 | Not Run | 原始内容保留 |
-| 单页 Frontmatter 未知字段 | Not Run | 更新时不丢失 |
+| 第一张 Slide 默认 Cover | Passed | 解析测试、新建文档测试与真实浏览器验证 |
+| 后续 Slide 默认 Default | Passed | 未显式指定 layout；显式配置优先 |
+| 显式 `layout: default` | Passed | 首张和后续显式布局均覆盖位置默认值 |
+| Slides 标题排版 | Passed | 浏览器计算样式确认 H1/H2 `border-bottom-style: none` |
+| 代码 / 表格 / 公式 / 图片 | Passed | 高亮、横向滚动、KaTeX、图片比例与加载均通过 |
+| 背景颜色选择器 | Passed | HEX / RGB / HSL / 命名颜色双向同步 |
+| 背景图片 URL | Passed | 可访问预览状态、原文保留、颜色选择器禁用 |
+| 无效背景值 | Passed | 草稿与错误提示保留，原始 Frontmatter 不变 |
+| 单页 Frontmatter 未知字段 | Passed | 更新与清除背景均保留未知字段、嵌套内容和注释 |
+| 恢复默认与只读 | Passed | 仅移除 background；只读禁用文本、颜色与重置控件 |
+| 浅色 / 深色 / 移动端 | Passed | 截图人工复核；390px 无页面级横向溢出 |
+| 长内容页 | Passed | 自然增高、proximity 降级、末尾完整可读 |
+| TypeScript | Passed | `npm run typecheck` |
+| 构建 | Passed | `npm run build` |
+| 完整自动化测试 | Passed | `npm test`：202 tests，202 passed，0 failed |
+| Scroll 浏览器探针 | Passed | `node probes/probe-slides-scroll.mjs` |
+| Editor 浏览器探针 | Passed | `node probes/probe-slides-editor.mjs`；临时 Vault 自动清理 |
+| Presentation 回归探针 | Passed | `node probes/probe-slides-presentation.mjs`；未实施 P03 新行为 |
 
 #### 4.1.7 Phase Conclusion
 
-- **Final Status:** Planning
-- **Completed:** 已完成默认布局、样式继承和单页背景控件的问题调查；尚未实施代码修改。
-- **Remaining:** Cover 默认布局、Slides 专用排版和单页背景控件。
-- **Handoff:** P02、P03 和 P04 必须使用本阶段确定的页面布局与背景语义，不得另行定义重复的数据字段。
+- **Final Status:** Completed
+- **Completed:** 首个有效 Slide 默认 Cover、显式布局优先、Slides 独立排版作用域、完整内容类型样式、单页背景颜色 / 图片可视化控件及无效值和只读保护均已实现并通过验收。
+- **Remaining:** P01 范围内无。后续画布和导航重构仍属于 P02 / P03 / P04。
+- **Handoff:** P02、P03 和 P04 必须复用 `parseSlideDeck()` 的页面布局结果、`.slides-prose` 排版作用域和单一 `background` 字段；不得另建默认布局状态、并行背景字段或重新引入普通博客 `.prose`。P04 应复用本阶段背景控件及 `patchSlidePageMeta()`，继续保留未知字段和注释。
 
 ---
 
 ### 4.2 Phase P02：前台 Scroll Mode 视觉重构
 
-> **Status:** Planning
+> **Status:** Completed
 >
 > **Dependencies:** P01
 
@@ -834,104 +865,140 @@ Scroll Mode 在桌面、平板和移动端都有稳定的阅读体验。
 
 #### 4.2.5 Execution Report
 
-> **Execution Status:** Not Started。当前仅完成界面调查和设计方案，尚未修改代码。
+> **Execution Status:** Completed。2026-12-12 完成现状审计、四步实现、自动化测试、真实浏览器多视口验收与截图复核；未修改后续 Phase 功能。
 
 ##### Step 1：重构 Slides 顶部工具栏
 
 **Actual Changes**
 
-Not yet executed.
+- 移除独立的 Slides Kicker 行，将上游 `displayTitle`、页数和 Slides 图标组合为紧凑标题行；日期和已有 `post.tags` 仅在非空时渲染元信息行，没有新增标题解析、标签提取或索引逻辑。
+- 长标题使用单行省略和原生 `title` 提示，标题区域可收缩，播放与编辑操作保持固定可见；播放按钮使用主题强调色建立主要操作优先级。
+- 桌面工具栏改为更紧凑的三列布局，窄屏使用返回、标题、操作三个区域；移动端播放和编辑均为 44×44px，返回为 40×44px，各方向触摸尺寸均不小于 40px。
 
 **Modified Files**
 
-None.
+- `server/ssg/templates.mjs`
+- `server/ssg/styles/slides.css`
+- `tests/slides-ssg.test.mjs`
+- `probes/probe-slides-scroll.mjs`
 
 **Result**
 
-Not Run.
+Passed。真实浏览器中桌面工具栏由基线约 105px 降至约 68px，390px 移动端由约 84px 降至 61px；长标题不挤压操作，空日期 / 空标签不会留下 `.slides-meta` 或 `.post-tags` 容器。
 
 ##### Step 2：重构 Slide 画布和内容排版
 
 **Actual Changes**
 
-Not yet executed.
+- 桌面画布居中并限制为 1120px 最大宽度，同时受可用高度约束以保持 16:9；减轻边框和阴影，新增舞台 / 画布颜色变量并适配浅色、深色和显式 Slides 主题。
+- Default 保持顶部标题和自然正文顺序，使用短强调标记而非文章式下边框；Cover 水平 / 垂直居中，Center 居中短内容，Section 使用更大的章节标题、左侧过渡布局和轻度主题底色。
+- 保留 P01 的 `.slides-prose` 独立作用域和全部富媒体样式；长内容继续自然增高，不设置裁切容器，也不为填满画布放大短正文。
+- 移动端取消机械 16:9 和固定桌面高度，普通短页按内容增高，Cover / Center / Section 仅保留适度展示高度。
 
 **Modified Files**
 
-None.
+- `server/ssg/styles/slides.css`
+- `probes/probe-slides-scroll.mjs`
 
 **Result**
 
-Not Run.
+Passed。1440px 与 1024px 的短 Cover 比例误差小于 0.03；四种布局计算样式和截图层次明确，H1/H2 无文章式边框，代码、表格、公式、图片、引用、Callout 和双链均无回归。
 
 ##### Step 3：重构 Scroll Mode 导航与进度
 
 **Actual Changes**
 
-Not yet executed.
+- Scroll Mode 始终渲染上一页 / 下一页按钮，退出按钮仍只属于 Presentation Mode；控制栏增加 `role="group"`，页码字号和进度条宽度提升，首尾页分别禁用对应按钮。
+- 扩展现有 `goTo()`：Scroll Mode 调用新增 `scrollToSlide()`，Presentation Mode 继续切换同一套 Slide DOM；按钮、滚动状态和 `aria-current` 继续共用唯一 `currentIndex`。
+- `scrollToSlide()` 使用目标 Frame 与滚动容器的实际几何位置定位，普通模式平滑滚动，reduced-motion 使用即时定位；平滑期间保持状态稳定，滚轮、指针接管和 resize 会取消旧目标并重新计算。
+- 控制栏保持浮动胶囊外观，但 Shell 预留 `72px + safe-area-inset-bottom` 的底部区域，使滚动视口在控制栏上方结束，长正文不会从控制栏下方穿过；Presentation Overlay 不保留该底部留白。
 
 **Modified Files**
 
-None.
+- `server/ssg/templates.mjs`
+- `server/ssg/styles/slides.css`
+- `server/ssg/scripts/slides.js`
+- `tests/slides-ssg.test.mjs`
+- `probes/probe-slides-scroll.mjs`
+- `probes/probe-slides-presentation.mjs`
 
 **Result**
 
-Not Run.
+Passed。真实点击完成第一页到短页、Center、Section、长页和末页的双向导航，页码、ARIA 进度、`aria-current` 与目标位置同步；末页禁用按钮不会越界，平滑和 reduced-motion 路径均验证通过。
 
 ##### Step 4：桌面端和移动端适配
 
 **Actual Changes**
 
-Not yet executed.
+- 扩展 Scroll 探针为 7 页临时 Deck，覆盖 Cover、短 Default、Center、Section、富媒体、长内容和末页；所有数据均写入临时 Vault，未接触真实用户文档。
+- 验证 1440×900、1024×768、390×844 和 320×700；检查工具栏重叠、页面级横向溢出、画布比例、控制栏边界、44px 操作和深浅主题截图。
+- 移动端正文 16px、代码 13px、表格 12.5px；长代码和五列宽表格只在各自容器横向滚动，图片保持比例，长页末尾完整可见且不与控制栏重叠。
+- 增加 Scroll Snap 边界：Frame 与视口刚好等高时保持 `mandatory`，超出 4px 时降级；长页内部 25% 和 55% 滚动位置均保持第 6 页状态。
+- Presentation 探针补充检查播放控制栏全部可见按钮，而非只检查 `.slides-presentation-only` 退出按钮。
 
 **Modified Files**
 
-None.
+- `server/ssg/styles/slides.css`
+- `server/ssg/scripts/slides.js`
+- `probes/probe-slides-scroll.mjs`
+- `probes/probe-slides-presentation.mjs`
 
 **Result**
 
-Not Run.
+Passed。四种视口、深浅主题、内部富媒体滚动、安全区域、reduced-motion 和 Presentation 回归均通过；浏览器 Runtime 异常为 0，临时服务器、浏览器、Vault 与验收截图已清理。
 
 **Additional Findings and Deviations**
 
-None.
+- 执行开始未发现 P02 中断实现；工作区已有改动与 P01 交接一致。先运行基线 SSG 测试和 Scroll 探针并保留有效改动，没有回退或重复 P01。
+- 技术设计允许底部浮动布局。实现额外采用 Shell 底部预留区域，以避免长页中间内容被浮动控制栏遮住；视觉仍为浮动导航，不改变独立滚动容器模型。
+- Chromium 对 `scroll-snap-type: proximity` 的计算值可能序列化为 `y`，因此探针同时接受 `y` / `y proximity`，并单独断言 `is-long` 与 `is-near-long` 状态，未把序列化差异误判为实现失败。
+- 为真实覆盖长标题，临时浏览器 Deck 在 YAML 中显式提供长 `title`；实现仍只消费上游显示标题，没有修改标题解析链路。
+- 构建只有 Vite 大 Chunk 提示，没有构建错误；本阶段未调整分包。未实施 P03 的 Scroll 键盘快捷键、帮助面板或 Fullscreen API。
 
 **Unresolved Issues**
 
-None identified during planning. Implementation-time findings must be recorded here.
+P02 验收范围内无未解决问题。P03 的完整键盘 / 焦点 / 全屏重构和 P05 的跨文档最终验收仍按后续 Phase 执行，不属于本阶段遗留缺陷。
 
 #### 4.2.6 Testing and Verification
 
 | Test | Result | Notes |
 |---|---|---|
-| 顶部工具栏桌面布局 | Not Run | 标题 / 播放 / 编辑 |
-| 顶部工具栏移动布局 | Not Run | 无按钮挤压 |
-| Cover 画布 | Not Run | 居中和比例 |
-| Default 内容页 | Not Run | 排版和空间 |
-| Center / Section 布局 | Not Run | 布局差异 |
-| Scroll Mode 上一页 / 下一页 | Not Run | 按钮导航 |
-| 页码和进度同步 | Not Run | 滚动与按钮 |
-| 第一页 / 最后一页 | Not Run | 禁用状态 |
-| 长页面 Scroll Snap | Not Run | mandatory / proximity |
-| 长代码块 / 表格 | Not Run | 内容可访问 |
-| 1440px 桌面 | Not Run | 完整截图 |
-| 1024px 平板 | Not Run | 完整截图 |
-| 390px 移动端 | Not Run | 完整截图 |
-| 320px 窄屏 | Not Run | 无溢出 |
-| 浅色 / 深色主题 | Not Run | 主题一致 |
+| 顶部工具栏桌面布局 | Passed | 1440 / 1024；约 68px，长标题、播放、编辑无重叠 |
+| 顶部工具栏移动布局 | Passed | 390 / 320；61px，标题省略，主要操作可见 |
+| Cover 画布 | Passed | 桌面 16:9、1120px 最大宽度、水平与垂直居中 |
+| Default 内容页 | Passed | 顶部标题、短强调标记、自然正文密度，无文章式边框 |
+| Center / Section 布局 | Passed | Center 居中短内容；Section 大标题与章节过渡 |
+| Scroll Mode 上一页 / 下一页 | Passed | 真实按钮点击、双向定位与长页到末页 |
+| 页码和进度同步 | Passed | `aria-current`、`aria-valuenow`、文本和滚动位置一致 |
+| 第一页 / 最后一页 | Passed | 禁用状态正确，末页重复点击不越界 |
+| 长页面 Scroll Snap | Passed | 等高 mandatory、超出 4px 降级；内部 25% / 55% 页码稳定 |
+| 长代码块 / 表格 | Passed | 390 / 320 内部横向滚动，页面级无横向溢出 |
+| 1440px 桌面 | Passed | 多种布局、富媒体、长页、末页完整视口截图人工复核 |
+| 1024px 平板 | Passed | 完整视口截图；画布比例与控制栏独立区域正常 |
+| 390px 移动端 | Passed | Cover / 富媒体 / 长页截图；44px 操作和末尾可读 |
+| 320px 窄屏 | Passed | Cover / 富媒体截图；无重叠或页面级横向溢出 |
+| 浅色 / 深色主题 | Passed | `theme: auto` 与舞台 / 画布颜色联动，截图人工复核 |
+| Reduced Motion | Passed | 进度转场为 0s，翻页使用 `behavior: auto` |
+| Slides SSG Tests | Passed | `node --test tests/slides-ssg.test.mjs`：5 / 5 |
+| TypeScript | Passed | `npm run typecheck` |
+| 完整自动化测试 | Passed | `npm test`：203 tests，203 passed，0 failed |
+| 构建 | Passed | `npm run build`；最终改动后再次执行通过 |
+| Scroll 浏览器探针 | Passed | `node probes/probe-slides-scroll.mjs`；Runtime 异常 0 |
+| Presentation 回归探针 | Passed | `node probes/probe-slides-presentation.mjs`；未提前实施 P03 |
+| 临时环境清理 | Passed | 临时 Vault / 服务器 / 浏览器由探针清理，截图目录已删除 |
 
 #### 4.2.7 Phase Conclusion
 
-- **Final Status:** Planning
-- **Completed:** 已完成当前 SSG 页面结构、Scroll Mode CSS 和状态同步逻辑调查；尚未实施界面修改。
-- **Remaining:** 工具栏、画布、滚动导航和响应式布局。
-- **Handoff:** P03 必须复用本阶段的页码状态和统一页面定位接口，不得另外维护一套独立的 currentIndex。
+- **Final Status:** Completed
+- **Completed:** 紧凑工具栏、空元信息省略、长标题保护、16:9 / 自然高度画布、四种页面布局、可见双向翻页、页码与进度同步、底部安全区域、长页 Scroll Snap 边界和四种目标视口均已实现并通过真实验收。
+- **Remaining:** P02 范围内无。未提前实现 P03 的 Scroll Mode 键盘快捷键、帮助面板、焦点冲突修复或原生全屏。
+- **Handoff:** P03 必须继续复用唯一 `currentIndex`、`setCurrent()`、`goTo()` 和 `scrollToSlide()`，以及现有上一页 / 下一页按钮；不得另建页码状态或重复渲染控制按钮。扩展键盘和快速连续导航时，应保留平滑目标取消、reduced-motion、长页降级和滚动恢复行为。
 
 ---
 
 ### 4.3 Phase P03：Presentation Mode 与快捷键重构
 
-> **Status:** Planning
+> **Status:** Completed
 >
 > **Dependencies:** P02
 
@@ -1202,105 +1269,152 @@ goToLastSlide()
 
 #### 4.3.5 Execution Report
 
-> **Execution Status:** Not Started。当前仅完成快捷键和播放控制代码调查，尚未实施修改。
+> **Execution Status:** Completed。2026-12-12 完成四步实现、SSG 断言、完整自动化、真实浏览器混合输入与截图验收。
 
 ##### Step 1：统一 Slide 导航逻辑
 
 **Actual Changes**
 
-Not yet executed.
+- 保留 P02 的唯一 `currentIndex`、`setCurrent()` 和 `scrollToSlide()`，新增统一 `goToSlide()`、`nextSlide()`、`previousSlide()`、`goToFirstSlide()`、`goToLastSlide()`；Scroll 使用滚动定位，Presentation 只切换同一套 Slide DOM。
+- 播放按钮、翻页按钮、键盘和触摸均调用统一操作，不再由输入方式分别计算页码；进入播放时优先采用同步后的 `currentIndex`。
+- 保留平滑定位、目标取消、长页面 Scroll Snap 降级、reduced-motion 和首尾禁用状态。快速连续 N / P、Home / End 与反复打开关闭均验证页码、进度和 `aria-current` 一致。
+- 全屏退出 Promise 完成后只重新调度状态，不再回写旧滚动位置；增加异步退出期间快速 F 重开的串联处理，避免丢失最新的全屏请求。
 
 **Modified Files**
 
-None.
+- `server/ssg/scripts/slides.js`
+- `probes/probe-slides-presentation.mjs`
 
 **Result**
 
-Not Run.
+Passed。Scroll 快速连续到末页再返回、Presentation 快速首尾跳转、八次重复开关、异步全屏关闭后 F 重开均通过，未出现重复监听、跳页或页码回退。
 
 ##### Step 2：补齐快捷键和焦点处理
 
 **Actual Changes**
 
-Not yet executed.
+- Scroll Mode 支持 ArrowUp / ArrowDown、PageUp / PageDown、Space / Shift+Space、N / P、Home / End、F 和 `?`；Presentation Mode 在此基础上支持四向方向键及 Escape 顺序。
+- 将交互目标拆分为文本输入、内部滚动区域、翻页按钮及其他嵌入控件：翻页按钮焦点不再阻断方向键；Input、Textarea、Select、ContentEditable、代码块、表格、链接和普通按钮保留原生行为。
+- 空格单独处理：焦点位于翻页、帮助或全屏按钮时，Space 只执行原生按钮激活，不额外触发全局翻页。
+- Ctrl / Command / Alt 组合键不进入 Slides 字母快捷键；前台 Slides 资源仍与编辑器隔离，未修改 `web/dashboard.tsx`。
+- Editor 探针新增真实 `Ctrl+/`、`Ctrl+Shift+F`、`Ctrl+,`、`Ctrl+K`、`Ctrl+S` 回归，并断言普通文档 Markdown 逐字不变。
 
 **Modified Files**
 
-None.
+- `server/ssg/scripts/slides.js`
+- `server/ssg/templates.mjs`
+- `probes/probe-slides-presentation.mjs`
+- `probes/probe-slides-editor.mjs`
 
 **Result**
 
-Not Run.
+Passed。两种模式的约定快捷键、真实鼠标点击后方向键、Space 原生按钮语义、文本与内部滚动区域保护、编辑器及全局快捷键均通过。
 
 ##### Step 3：增加快捷键帮助面板
 
 **Actual Changes**
 
-Not yet executed.
+- 控制栏新增始终可见的 `?` 帮助入口；播放控制栏还包含独立退出、上一页、加宽加粗进度、下一页、原生全屏和帮助按钮，桌面 Tooltip 列出对应快捷键。
+- 帮助面板根据 Scroll / Presentation 显示当前模式的实际快捷键，包含双向翻页、首尾、全屏、退出及帮助开关；打开时暂停导航快捷键。
+- 支持按钮和 `?` 打开、`?` / Escape / 关闭按钮关闭，记录并恢复触发前焦点；帮助打开时无论当前模式都圈定 Tab / Shift+Tab。
+- 采用占独立布局空间的底部抽屉而非覆盖浮层，打开时压缩 `.slides-scroll` 可见视口，不遮住当前 Slide；窄屏内部可滚动，关闭按钮保持 44px 热区。
+- 退出按钮使用危险色与翻页按钮区分，页码提高字号与字重，桌面进度条加宽至 130–220px、8px 高；移动端保留独立进度轨道和全部主要操作。
 
 **Modified Files**
 
-None.
+- `server/ssg/templates.mjs`
+- `server/ssg/styles/slides.css`
+- `server/ssg/scripts/slides.js`
+- `tests/slides-ssg.test.mjs`
+- `probes/probe-slides-presentation.mjs`
 
 **Result**
 
-Not Run.
+Passed。按钮 / `?` 两种入口、模式列表、导航暂停、Escape、焦点圈定与恢复、Space 激活均通过；1440px、390px 和 320px 截图人工复核无控制栏溢出，帮助抽屉不覆盖滚动视口。
 
 ##### Step 4：接入原生全屏
 
 **Actual Changes**
 
-Not yet executed.
+- 使用 `shell.requestFullscreen()` 和 `document.exitFullscreen()`；Scroll 中 F 打开 Overlay 并请求全屏，Presentation 中 F 或控制按钮切换全屏。
+- 监听 `fullscreenchange`，同步 `is-native-fullscreen`、按钮 `aria-pressed`、可访问名称和 Tooltip；不支持 API 时禁用全屏按钮但保留 Overlay 和键盘导航。
+- API 同步抛错或 Promise 拒绝均被捕获，通过 live region 提示且不影响当前播放；恢复后 F 可以重试。退出全屏与退出播放的异步操作会串联，快速重复操作不留下过期状态。
+- Escape 在原生全屏时只退出全屏，下一次 Escape 才退出 Overlay；帮助打开时 Escape 优先只关闭帮助。退出 Overlay 会同时请求退出全屏并恢复 inert、滚动锁、滚动位置和 Play 焦点。
 
 **Modified Files**
 
-None.
+- `server/ssg/scripts/slides.js`
+- `server/ssg/templates.mjs`
+- `server/ssg/styles/slides.css`
+- `tests/slides-ssg.test.mjs`
+- `probes/probe-slides-presentation.mjs`
 
 **Result**
 
-Not Run.
+Passed。真实 Chromium Fullscreen API 成功进入和退出，`document.fullscreenElement` 与 ARIA 断言一致；真实拒绝、人工注入 Promise 拒绝、完全不支持 API、全屏中直接退出及异步退出后 F 重开均通过。
 
 **Additional Findings and Deviations**
 
-None.
+- 开始执行时没有发现 P03 中断实现；工作区已有修改与 P01 / P02 交接一致。先运行基线 SSG 5 项和 Presentation 探针并保留全部有效前置改动，没有重做或回退前序 Phase。
+- 初次浏览器验收发现 Scroll Mode 帮助的 Tab 圈定被 Presentation 条件限制，已修复为帮助打开时两种模式均圈定，并加入回归断言。
+- 初始全屏探针在 `document.fullscreenEnabled=true`、用户激活和页面焦点均有效时仍返回 `TypeError: not granted`。定位为自动化目标未前置后，在 CDP 初始化加入 `Page.bringToFront`；最终默认 headless Edge 与 headed Chrome 均完成真实全屏验收，没有把 API 拒绝误记为成功。
+- 全屏异步关闭后的旧滚动回写已移除；探针改为等待既有的下一帧恢复完成后，再使用实际几何位置继续滚动。新增延迟 `exitFullscreen()` 场景验证快速关闭重开。
+- 全局快捷键探针最初在 Paper 上发现右侧栏宽度会正常更新 PDF `readingProgress.scale`，因此将快捷键与 Markdown 不变断言移到普通文档；Paper 的既有上传和阅读器回归仍单独通过。
+- 未新增依赖，未修改 Markdown 格式、文档级元数据、Dashboard 实现、P04 / P05 功能、orchestrator 脚本或其测试；所有浏览器数据均位于临时 Vault。
 
 **Unresolved Issues**
 
-None identified during planning. Implementation-time findings must be recorded here.
+P03 验收范围内无未解决问题。P04 的编辑器重构和 P05 的全局最终验收仍按各自 Phase 执行，不属于本阶段遗留缺陷。
 
 #### 4.3.6 Testing and Verification
 
 | Test | Result | Notes |
 |---|---|---|
-| Scroll Mode ArrowUp / ArrowDown | Not Run | 逐页导航 |
-| Scroll Mode Space / Shift+Space | Not Run | 逐页导航 |
-| Scroll Mode N / P | Not Run | 字母快捷键 |
-| Presentation Arrow / PageUp / PageDown | Not Run | 双向导航 |
-| Presentation N / P | Not Run | 字母快捷键 |
-| Home / End | Not Run | 首尾跳转 |
-| 点击按钮后继续键盘导航 | Not Run | 焦点冲突回归 |
-| Space 激活按钮 | Not Run | 原生按钮语义 |
-| 输入框快捷键冲突 | Not Run | 不抢占输入 |
-| `?` 快捷键帮助 | Not Run | 打开 / 关闭 |
-| 帮助面板焦点管理 | Not Run | 键盘访问 |
-| F 原生全屏 | Not Run | 支持的浏览器 |
-| Fullscreen API 失败降级 | Not Run | Overlay 仍可用 |
-| Escape 全屏退出顺序 | Not Run | 全屏 / Overlay |
-| 触摸滑动 | Not Run | 移动端 |
-| 退出后的滚动和焦点恢复 | Not Run | 状态一致 |
+| Scroll Mode ArrowUp / ArrowDown | Passed | 真实键事件双向逐页定位 |
+| Scroll Mode PageUp / PageDown | Passed | 与方向键共用当前页和滚动状态 |
+| Scroll Mode Space / Shift+Space | Passed | 下一页 / 上一页；按钮上保留原生激活 |
+| Scroll Mode N / P | Passed | 字母快捷键及快速连续操作 |
+| Presentation Arrow / PageUp / PageDown | Passed | 四向方向键与 PageUp / PageDown 双向导航 |
+| Presentation Space / Shift+Space | Passed | 下一页 / 上一页及首尾边界 |
+| Presentation N / P | Passed | 字母快捷键 |
+| Home / End | Passed | 两种模式首尾跳转、进度和禁用状态一致 |
+| 快速连续导航与重复开关 | Passed | 连续 N / P、首尾跳转、八次开关无跳页或重复监听 |
+| 点击按钮后继续键盘导航 | Passed | Scroll 与 Presentation 均使用真实鼠标点击后按方向键 |
+| Space 激活按钮 | Passed | 翻页、帮助和全屏按钮不重复触发 Slide 导航 |
+| 输入框快捷键冲突 | Passed | Input、ContentEditable、代码、表格、链接及普通按钮保留原生行为 |
+| `?` 快捷键帮助 | Passed | 两种模式按钮 / 键盘打开，`?` / Escape / 关闭按钮关闭 |
+| 帮助面板焦点管理 | Passed | 两种模式 Tab 圈定、导航暂停和触发焦点恢复 |
+| 控制栏视觉与触摸热区 | Passed | 1440 / 390 / 320 截图复核；按钮 44×44px，无横向溢出 |
+| F 原生全屏 | Passed | 默认 headless Edge 与 headed Chrome；`fullscreenElement` 和 ARIA 同步 |
+| Fullscreen API 失败降级 | Passed | Promise 拒绝可重试；不支持 API 时 Overlay 仍打开、导航和退出正常 |
+| Escape 全屏退出顺序 | Passed | 帮助优先；其后依次退出原生全屏、Overlay |
+| 全屏异步关闭与快速重开 | Passed | 延迟 `exitFullscreen()` 180ms 后立即 F，最新请求与页码不丢失 |
+| 触摸滑动 | Passed | 390px 左滑下一页、右滑上一页，纵向手势不切页且链接不误触 |
+| 退出后的滚动和焦点恢复 | Passed | 恢复第二页滚动位置与 Play 焦点；无全屏、inert 或滚动锁残留 |
+| Reduced Motion | Passed | 进度无转场，既有即时滚动定位回归通过 |
+| 编辑器与全局快捷键 | Passed | Ctrl+/、Ctrl+Shift+F、Ctrl+,、Ctrl+K、Ctrl+S；普通文档 Markdown 不变 |
+| Normal / Paper 资源与功能回归 | Passed | 前台资源隔离；Paper 创建、真实 PDF 上传和阅读器通过 |
+| Slides SSG Tests | Passed | `node --test tests/slides-ssg.test.mjs`：5 / 5 |
+| TypeScript | Passed | `npm run typecheck` |
+| 完整自动化测试 | Passed | `npm test`：203 tests，203 passed，0 failed |
+| 构建 | Passed | `npm run build`；最终改动后再次执行通过，仅有既有大 Chunk 提示 |
+| Scroll 浏览器探针 | Passed | `node probes/probe-slides-scroll.mjs`；Runtime 异常 0 |
+| Presentation 浏览器探针 | Passed | `node probes/probe-slides-presentation.mjs`；Runtime 异常 0 |
+| Editor 浏览器探针 | Passed | `node probes/probe-slides-editor.mjs`；临时 Vault 自动清理 |
+| 临时环境清理 | Passed | 临时 Vault / 服务器 / 浏览器由探针清理，P03 截图复核后已删除 |
 
 #### 4.3.7 Phase Conclusion
 
-- **Final Status:** Planning
-- **Completed:** 已完成当前快捷键、控制栏和焦点过滤逻辑调查；尚未实施交互修改。
-- **Remaining:** 统一导航、完整快捷键、帮助面板和原生全屏。
-- **Handoff:** P05 必须覆盖鼠标、键盘、触摸混合操作，不能只验证单一输入方式。
+- **Final Status:** Completed
+- **Completed:** 统一导航状态、两种模式完整快捷键、翻页按钮焦点冲突修复、原生按钮 Space 语义、模式化帮助抽屉、清晰控制栏、原生全屏与失败降级、Escape 顺序、快速异步操作及退出状态恢复均已实现并通过真实浏览器验收。
+- **Remaining:** P03 范围内无。未提前实施 P04 编辑器重构或 P05 全局最终验收。
+- **Handoff:** P05 必须继续覆盖鼠标、键盘、触摸混合操作，并复用本阶段真实 Fullscreen API、API 拒绝 / 不支持、快速连续导航、帮助焦点和 390 / 320px 控制栏场景；不得只验证单一输入方式或仅凭 Overlay 成功就认定原生全屏通过。
 
 ---
 
 ### 4.4 Phase P04：单页检查器与编辑器体验重构
 
-> **Status:** Planning
+> **Status:** Completed
 >
 > **Dependencies:** P01
 >
@@ -1589,92 +1703,141 @@ Agent 应检查 `web/dashboard.tsx`、`WebEditorHandle` 和当前 Editor 实例�
 
 #### 4.4.5 Execution Report
 
-> **Execution Status:** Not Started。当前仅完成单页编辑器结构调查和设计方案，尚未实施代码修改。
+> **Execution Status:** Completed。2026-12-12 完成当前 Slide 检查器、正文紧凑摘要、分页入口、Slides 大纲与插页命令，并通过类型检查、构建、完整自动化和真实浏览器验收；未提交、推送、部署或操作生产 Vault。
 
 ##### Step 1：实现当前 Slide 检查器
 
 **Actual Changes**
 
-Not yet executed.
+- 新增 `slide-editor-model.ts`，统一计算 ProseMirror 顶层页面边界、当前选区页码、当前标题、页数、原始单页 Frontmatter 和动态可编辑状态；`WebEditor` 在选区及事务变化时向 Dashboard 发布同一快照。
+- `WebEditorHandle` 新增 `updateSlidePageMeta()` 与 `scrollToSlide()`。RightDrawer 只提交 `layout`、`background`、`class` 补丁，编辑器通过 transaction 更新目标 `slideFrontmatter`，实际写回继续调用 `patchSlidePageMeta()`，没有第二份 Markdown 状态或直接 DOM 写入。
+- 将 P01 背景颜色选择器、颜色值、图片预览、错误保护和布局 / 样式控件抽为 `SlidePageControls`，RightDrawer 文档面板新增独立“当前页面 · Slide NN”区域；源码模式保留直接 YAML 编辑，不创建另一套配置状态。
+- 单页 NodeView 改为紧凑布局 / 样式 / 背景摘要和“页面设置”入口；损坏 YAML 仍显示原文与源码修复入口。正文节点和标准序列化均保留。
+- 复用既有首页显式配置语法，修正其被误报为空白首页的问题；页面没有配置节点时，事务会按既有语法创建配置，首页默认 Cover 与后续默认 Default 不被隐式改写。
+- 未知单页字段继续产生既有解析诊断，但不再阻止修改已知字段；未知字段、嵌套内容和注释原样保留。文档级 `YamlDashboardView`、公共 `title` / `tags`、`theme`、`aspectRatio` 及其编辑入口未改动。
 
 **Modified Files**
 
-None.
+- `src/Editor/extensions/slide-editor-model.ts`
+- `src/Editor/extensions/slide-separator.ts`
+- `shared/slides-format.ts`
+- `web/web-editor.tsx`
+- `web/dashboard.tsx`
+- `web/features/inspector/RightDrawer.tsx`
+- `web/features/slides/SlidePageControls.tsx`
+- `web/features/slides/SlideFrontmatterDashboardView.tsx`
+- `web/features/slides/slides-editor.css`
+- `tests/slides-format.test.mjs`
+- `tests/slides-editor.test.mjs`
+- `probes/probe-slides-editor.mjs`
 
 **Result**
 
-Not Run.
+Passed。真实光标跨页、首页与后续页属性修改、页面隔离、未知字段和注释保留、无效背景保护、动态只读、紧凑摘要和三次源码 / WYSIWYG 逐字往返均通过；正文不再出现三列单页表单。
 
 ##### Step 2：改进 Slide Separator
 
 **Actual Changes**
 
-Not yet executed.
+- 顶层 Slides `---` 使用轻量边界 NodeView，显示 `SLIDE NN · 第 N 页` 和独立“页面设置”按钮；按钮与紧凑摘要共用同一检查器打开回调并定位到下一页。
+- 增加选中描边、稳定编辑间距、显式隐藏状态及 390px 下 40×40px 设置热区；只读时仍可打开检查器查看，属性控件由同一 `editable` 快照禁用。
+- 首页配置的起始围栏不再误算为分页边界；普通文档及 Slides 中 `***` / `___` 继续走原有水平线 NodeView。
+- Markdown 序列化器未改写，分页仍输出标准 `---`，普通水平线语义保持不变。
 
 **Modified Files**
 
-None.
+- `src/Editor/extensions/slide-editor-model.ts`
+- `src/Editor/extensions/slide-separator.ts`
+- `web/web-editor.tsx`
+- `web/features/slides/slides-editor.css`
+- `tests/slides-editor.test.mjs`
+- `probes/probe-slides-editor.mjs`
 
 **Result**
 
-Not Run.
+Passed。浏览器确认页码顺序、设置入口页码、选中样式、移动触摸尺寸、首页配置不计分页、普通 HR 不变以及插入 / 删除后的标准 Markdown。
 
 ##### Step 3：Slides 大纲和插入快捷键
 
 **Actual Changes**
 
-Not yet executed.
+- 新增 `extractSlideTocFromMarkdown()`：基于 `parseSlideDeck()` 生成 Slide 一级项和页内标题子项，补充真实源码行号、首标题 / 无标题页名称及跨页重复标题的全局 occurrence。
+- RightDrawer 的 Slides 大纲支持无标题页、页面跳转、子标题精确跳转、唯一当前页和当前标题，以及两种不同激活样式；普通文档仍使用原 `extractTocFromMarkdown()` 路径。
+- 格式工具栏新增 Presentation 图标“插入下一页”，Tooltip 按平台显示 `Ctrl+Enter` / `⌘+Enter`；按钮与 TipTap `Mod+Enter` 均在当前位置分页，光标进入新页正文段落。
+- `SlideAwareHorizontalRule` 提高快捷键优先级以先于 HardBreak 处理 Slides `Mod+Enter`；普通文档、代码块及源码模式继续走原有键盘行为。
 
 **Modified Files**
 
-None.
+- `shared/slides-format.ts`
+- `src/Editor/extensions/slide-separator.ts`
+- `web/features/inspector/RightDrawer.tsx`
+- `web/features/toolbar/FormatToolbar.tsx`
+- `web/dashboard.tsx`
+- `web/web-editor.tsx`
+- `tests/slides-format.test.mjs`
+- `tests/slides-editor.test.mjs`
+- `probes/probe-slides-editor.mjs`
 
 **Result**
 
-Not Run.
+Passed。大纲页码、无标题页、子标题、重复标题 occurrence、唯一激活态和跳转均通过；真实 Ctrl+Enter 与工具栏点击均插入新页并定位正文，普通文档 Mod+Enter 不转为 Slides 分页。
 
 **Additional Findings and Deviations**
 
-None.
+- 执行曾因账户限额中断；恢复后重新审计工作区、文档和会话记录，保留全部有效改动，从剩余验证继续，没有重做或回退已完成实现。
+- 首页显式 Frontmatter 采用既有标准 `---` 围栏，没有新增字段或私有 Markdown 标记。`ParsedSlide.startLine` 仅用于大纲源码定位，不写入用户文档。
+- 真实浏览器首次发现 HardBreak 抢先消费 `Mod+Enter`，已通过扩展优先级修复并保留普通文档回退；节点测试覆盖快捷键处理器，CDP 探针覆盖真实 Ctrl 键事件。当前环境为 Windows，macOS Command 由 TipTap `Mod` 映射及平台 Tooltip 逻辑保证，未声称进行实体 macOS 测试。
+- 首轮全量测试有一项未改动的 `folder-crash-recovery` 用例出现一次 `fetch failed`；该文件独立复跑 24 / 24 通过，随后完整复跑 206 / 206 通过，未修改无关代码。
+- Paper 探针会覆盖仓库既有跟踪截图，本次已在确认运行前文件干净后仅恢复这些覆盖；P04 验收截图复核后已删除，临时 Vault、服务器和浏览器均由探针清理。
+- 构建仅有既有 Vite 大 Chunk 提示，没有新增依赖或分包改动，也未修改 orchestrator 脚本及其测试。
 
 **Unresolved Issues**
 
-None identified during planning. Implementation-time findings must be recorded here.
+P04 验收范围内无未解决问题。P05 的全视口最终视觉验收、完整无障碍、Demo / Production 联合验证仍按后续 Phase 执行，不属于本阶段遗留缺陷。
 
 #### 4.4.6 Testing and Verification
 
 | Test | Result | Notes |
 |---|---|---|
-| 当前 Slide 自动识别 | Not Run | 光标跨页 |
-| 单页布局修改 | Not Run | 只修改当前页 |
-| 单页背景修改 | Not Run | 颜色 / 图片 |
-| 单页样式修改 | Not Run | lead / compact |
-| 单页设置未知字段和注释保留 | Not Run | 不丢失数据 |
-| 正文不再显示完整单页设置卡片 | Not Run | 编辑器视觉 |
-| 文档级 YAML Dashboard 不回归 | Not Run | 不修改公共元数据 UI |
-| 文档级 Slides 属性不重复实现 | Not Run | theme / aspectRatio 仍归 YAML plan |
-| Slide Separator 页码 | Not Run | 顺序正确 |
-| Separator 设置入口 | Not Run | 当前页定位 |
-| Slides 大纲分组 | Not Run | Slide + 标题 |
-| 无标题 Slide 大纲 | Not Run | 页码仍显示 |
-| 点击大纲跳转 | Not Run | Slide / 标题 |
-| Mod+Enter 插入新页 | Not Run | Ctrl / Command |
-| 源码 / WYSIWYG 往返 | Not Run | 不丢失单页 Frontmatter |
-| 普通文档编辑回归 | Not Run | HR / Frontmatter |
-| Paper Notes 编辑回归 | Not Run | PDF 和锚点 |
+| 当前 Slide 自动识别 | Passed | 节点测试与真实光标跨页；页码、raw、标题和 editable 同步 |
+| 单页布局修改 | Passed | 首页与后续页均验证；只修改当前页，其他页不变 |
+| 单页背景修改 | Passed | HEX / RGB / HSL / 命名颜色、图片 URL、无效值保护与恢复默认 |
+| 单页样式修改 | Passed | lead / compact / 默认样式；共享解析结果一致 |
+| 单页设置未知字段和注释保留 | Passed | 自定义字段、嵌套内容和行内 / 尾部注释在真实编辑后保留 |
+| 正文不再显示完整单页设置卡片 | Passed | `.ProseMirror` 内无三列表单；紧凑摘要与截图人工复核 |
+| 文档级 YAML Dashboard 不回归 | Passed | 既有主题写回、非法值修复、损坏 YAML 源码入口和公共字段均通过 |
+| 文档级 Slides 属性不重复实现 | Passed | 检查器无 title / tags / theme / aspectRatio 控件或解析 |
+| Slide Separator 页码 | Passed | 顺序正确；首页配置围栏不计为分页 |
+| Separator 选中状态 | Passed | 真实 NodeSelection；标签 box-shadow 计算样式与截图复核 |
+| Separator 设置入口 | Passed | 点击后打开 RightDrawer 并定位正确下一页 |
+| Slides 大纲分组 | Passed | Slide 一级项 + 页内标题子项；重复标题 occurrence 正确 |
+| 无标题 Slide 大纲 | Passed | 显示页码与“无标题页”，可定位正文 |
+| 点击大纲跳转 | Passed | Slide / 子标题均跳转；唯一当前页、当前标题及不同样式 |
+| Mod+Enter 插入新页 | Passed | Windows 真实 Ctrl+Enter 与工具栏均通过；Command 使用 TipTap Mod 映射 |
+| 源码 / WYSIWYG 往返 | Passed | 三次逐字比较；单页 Frontmatter、分页和普通 HR 不丢失 |
+| 动态只读与移动端 | Passed | `setEditable(false)` 禁用全部单页控件；390px 触摸热区 ≥ 40px，无横向溢出 |
+| 普通文档编辑回归 | Passed | HR / Frontmatter、普通 Mod+Enter、既有全局快捷键和无 Slides 工具按钮 |
+| Paper Notes 编辑回归 | Passed | 创建、真实 PDF 上传、阅读器及 `probe-p03-paper-ux.mjs` 页码 / 区域 / 异常锚点 |
+| TypeScript | Passed | `npm run typecheck` |
+| 完整自动化测试 | Passed | `npm test`：206 tests，206 passed，0 failed |
+| 构建 | Passed | 最终 `npm run build` 通过；仅有既有大 Chunk 提示 |
+| Editor 浏览器探针 | Passed | `node probes/probe-slides-editor.mjs`；临时 Vault 自动保存，Runtime 异常 0 |
+| Scroll 浏览器探针 | Passed | `node probes/probe-slides-scroll.mjs`；既有前台滚动回归通过 |
+| Presentation 浏览器探针 | Passed | `node probes/probe-slides-presentation.mjs`；快捷键、焦点与全屏回归通过 |
+| 临时环境清理 | Passed | 临时 Vault / 服务器 / 浏览器自清；P04 截图删除，Paper 跟踪截图恢复 |
 
 #### 4.4.7 Phase Conclusion
 
-- **Final Status:** Planning
-- **Completed:** 已确认当前单页设置卡片来自 TipTap NodeView，且现有 RightDrawer 可以承载当前 Slide 检查器；尚未实施界面调整。
-- **Remaining:** 当前 Slide 检查器、分页提示、大纲和插页快捷键。
-- **Handoff:** P05 需要验证 RightDrawer、TipTap 选区、源码模式和自动保存之间的同步行为；文档级 YAML Dashboard 由 `yaml-metadata-plan.md` 独立验收。
+- **Final Status:** Completed
+- **Completed:** 当前 Slide 检查器、单页事务更新、首页显式配置、紧凑正文摘要、带页码和设置入口的 Separator、Slides 分层大纲、无标题页与精确跳转、平台化插页按钮及 `Mod+Enter` 均已实现；文档级 Dashboard 未复制或改写。类型检查、最终构建、206 项完整测试、编辑器 / Scroll / Presentation / Paper 浏览器探针和截图复核全部通过。
+- **Remaining:** P04 范围内无。全局跨视口最终验收项仍留给 P05；macOS Command 未做实体系统测试，已明确记录为标准 `Mod` 映射验证。
+- **Handoff:** P05 必须复用 `slide-editor-model.ts` 的页面 / 选区模型与 `WebEditorHandle` 事务通路，重点复验 RightDrawer、TipTap、源码模式和自动保存同步，并补齐 1920 / 1024 / 320px 编辑器视觉、完整无障碍及 Demo / Production 验收。保留 Slides `Mod+Enter` 优先级和普通文档 / 代码块回退，不得另建 Markdown 状态、移动文档级 YAML 编辑器，或把未知单页字段的既有诊断误当作数据丢失。
 
 ---
 
 ### 4.5 Phase P05：跨端验收与回归
 
-> **Status:** Planning
+> **Status:** Completed
 >
 > **Dependencies:** P02、P03、P04
 
@@ -1843,84 +2006,109 @@ Slides UX 重构完成，且不影响其他文档类型。
 
 #### 4.5.5 Execution Report
 
-> **Execution Status:** Not Started。当前仅制定验收方案，尚未执行测试。
+> **Execution Status:** Completed。2026-12-12 完成补充自动化、五视口真实浏览器与截图验收、背景对比度修复、三类文档回归及本地 CI 等价检查；未提交、推送、部署或操作生产 Vault。
 
 ##### Step 1：扩展自动化测试
 
 **Actual Changes**
 
-Not yet executed.
+- 复核并保留 P01–P04 已完成的 Cover、排版、导航、快捷键、当前页检查器与源码往返测试；基线三项 Slides 测试共 24 项全部通过。
+- 扩展 SSG 断言，明确滚动区域与 Slide 的可访问名称、进度条完整 ARIA 数值、控制组名称、编辑链接，以及图片 / 深色背景对比度实现和静态资源。
+- 扩展现有三条 CDP 探针，把 `console.error` 与 Runtime 异常同时纳入失败条件；Scroll 探针新增独立十页验收 Deck，Editor 探针补齐多视口及普通博客完整发布链路，Presentation 探针复用并复验全部键盘、焦点、全屏和触摸场景。
 
 **Modified Files**
 
-None.
+- `tests/slides-ssg.test.mjs`
+- `probes/probe-slides-scroll.mjs`
+- `probes/probe-slides-presentation.mjs`
+- `probes/probe-slides-editor.mjs`
 
 **Result**
 
-Not Run.
+Passed。最终 SSG 5 / 5 通过；完整 `npm test` 为 206 tests、206 passed、0 failed，普通博客、Paper Notes 与既有 Slides 测试均无回归。
 
 ##### Step 2：执行浏览器视觉与交互验收
 
 **Actual Changes**
 
-Not yet executed.
+- 在临时 Vault 建立十页验收 Deck，分别覆盖封面、标题段落、列表、代码、数学公式、表格、图片背景、长内容、无标题页和最后一页；不修改真实用户文档。
+- 在 1440×900、1920×1080、1024×768、390×844、320×700 逐页检查页面状态、最大宽度、控制栏、横向溢出、裁切和富媒体；生成并人工复核 38 张专用验收截图及编辑器 / Presentation 截图。
+- 使用 Chromium Accessibility Tree 验证按钮和链接均有非空 accessible name；验证唯一 `aria-current`、进度条 min / max / now / text、Dialog 语义、背景 inert、焦点圈定与退出恢复。
+- 真实执行鼠标滚轮、双向按钮、Scroll / Presentation 键盘、帮助、原生 Fullscreen、API 拒绝与不支持降级、触摸滑动、鼠标键盘混合、快速切页及八次退出重进；reduced-motion 下无转场或非必要动画。
+- 截图发现图片背景和显式深色纯色背景仍沿用深色文字。为图片背景增加局部深色渐变遮罩与高对比前景；新增 `updateSlideContrast()` 根据计算背景色相对亮度切换 `slide-has-dark-background`，浅色纯色保持原前景，并监听网站主题变化。
+- 补充浅色 `#f8fafc`、深色 `#101827` 和图片背景的逐视口计算样式及截图断言。最终三种背景均清晰可读，无 Markdown 或存储格式改动。
 
 **Modified Files**
 
-None.
+- `server/ssg/styles/slides.css`
+- `server/ssg/scripts/slides.js`
+- `tests/slides-ssg.test.mjs`
+- `probes/probe-slides-scroll.mjs`
+- `probes/probe-slides-presentation.mjs`
+- `probes/probe-slides-editor.mjs`
 
 **Result**
 
-Not Run.
+Passed。五种视口、十类内容和全部约定交互均通过；最终三条 Slides 探针 Runtime 异常与 Console 错误均为 0，临时截图复核后已删除。
 
 ##### Step 3：完整回归与最终交付
 
 **Actual Changes**
 
-Not yet executed.
+- 执行 `npm run typecheck`、`npm run build`、`npm test`，与仓库 CI 的本地检查顺序一致；构建仅有既有 Vite 大 Chunk 提示。
+- Editor 探针通过工作台完成普通博客创建、编辑、保存、发布、自动跳转及 Production 根路径阅读，并复验普通 HR、全局快捷键和 Markdown 不变。
+- 执行 `probe-p02-blog-ux.mjs`：四篇临时普通文章发布，首页 9 种宽度、文章 5 种宽度、归档、搜索、目录、富媒体和文章导航全部通过，浏览器异常 0。
+- 执行 `probe-p03-paper-ux.mjs`：真实 PDF 发布、阅读器、页码、文本 / 区域锚点、异常锚点、搜索、缩放、全屏、移动面板和进度持久化全部通过，浏览器异常 0。
+- SSG 在 `basePath: ""` 与 `/demo` 分别生成并断言三类文档、静态资源、缓存版本、首页、归档和搜索数据；Slides 发布 / 重建 / 取消发布的真实 HTTP 生命周期通过。
+- 已更新第五章全局验证与第六章最终交付报告。未触发远端 GitHub CI，因为本 Phase 按要求不推送；本地已执行 CI 中全部对应命令。
 
 **Modified Files**
 
-None.
+- `docs/slides-ux-plan.md`
 
 **Result**
 
-Not Run.
+Passed。类型检查、构建、206 项自动化、三条 Slides 探针、普通博客 UX 探针和 Paper/PDF 探针全部真实执行并通过；Demo 与 Production 路径均已验证。
 
 **Additional Findings and Deviations**
 
-None.
+- 初次扩展 Scroll 探针时，新增验收 Deck 改变了首页首篇文章，旧断言误取另一篇 Slides；已改为按 `slides/browser` URL 锚定，属于探针修正，不是产品回归。
+- 普通博客发布按既有产品设计自动跳转前台，初版探针仍等待工作台状态导致超时；已改为等待真实前台 URL 和 `.article-shell`，随后完整通过。
+- 实际截图验收新增修复了图片 / 深色纯色背景的对比度问题；这是本 Phase 唯一产品行为修复，没有新增大型功能或依赖。
+- macOS Command 未进行实体系统测试；Windows 真实 Ctrl+Enter 和 TipTap 标准 `Mod` 映射、平台 Tooltip 已验证。远端 CI 与线上部署未执行，均如实保留给后续统一流程。
 
 **Unresolved Issues**
 
-None identified during planning. Implementation-time findings must be recorded here.
+P05 验收范围内无未解决问题。上述 macOS 实体设备与远端 CI / 部署限制不影响本地验收结论，未将其伪记为已执行。
 
 #### 4.5.6 Testing and Verification
 
 | Test | Result | Notes |
 |---|---|---|
-| Slides Format Tests | Not Run | 单页 Frontmatter / Cover / 背景 |
-| Slides Editor Tests | Not Run | 当前页检查器 / Separator |
-| Slides SSG Tests | Not Run | 页面 / 布局 / 资源 |
-| Scroll Browser Probe | Not Run | 桌面 / 移动 / 长页面 |
-| Presentation Browser Probe | Not Run | 快捷键 / 焦点 / 全屏 |
-| 1440px 截图验收 | Not Run | Desktop |
-| 1920px 截图验收 | Not Run | Wide Desktop |
-| 1024px 截图验收 | Not Run | Tablet |
-| 390px 截图验收 | Not Run | Mobile |
-| 320px 截图验收 | Not Run | Narrow Mobile |
-| 普通博客回归 | Not Run | 创建 / 编辑 / 发布 |
-| Paper Notes 回归 | Not Run | PDF / 锚点 / 阅读器 |
-| Demo 路径 | Not Run | `/demo` |
-| Production 路径 | Not Run | 根路径 |
-| 构建和 CI | Not Run | 以仓库配置为准 |
+| Slides Format Tests | Passed | 单页 Frontmatter / Cover / 背景；完整测试包含全部格式用例 |
+| Slides Editor Tests | Passed | 当前页检查器 / Separator / Mod+Enter / 序列化 |
+| Slides SSG Tests | Passed | `node --test tests/slides-ssg.test.mjs`：5 / 5；布局、ARIA、资源与背景对比度 |
+| Scroll Browser Probe | Passed | 五视口、十类内容、真实滚轮 / 按钮、长页面；Runtime / Console 错误 0 |
+| Presentation Browser Probe | Passed | 快捷键、帮助、焦点、全屏、降级、触摸和重复进入；Runtime / Console 错误 0 |
+| Editor Browser Probe | Passed | 检查器、往返、全局快捷键、普通发布、Paper 创建上传；Runtime / Console 错误 0 |
+| 1440px 截图验收 | Passed | Desktop；十页全部截图并人工复核 |
+| 1920px 截图验收 | Passed | Wide Desktop；1120px 最大画布和两侧留白正常 |
+| 1024px 截图验收 | Passed | Tablet；画布、控制栏和编辑器检查器正常 |
+| 390px 截图验收 | Passed | Mobile；正文、44px 操作、安全区域和触摸滑动正常 |
+| 320px 截图验收 | Passed | Narrow Mobile；无页面级横向溢出，帮助与检查器可达 |
+| 普通博客回归 | Passed | 工作台创建 / 编辑 / 保存 / 发布 / 阅读；`probe-p02-blog-ux.mjs` 通过 |
+| Paper Notes 回归 | Passed | 真实 PDF / 锚点 / 阅读器 / 移动与持久化；`probe-p03-paper-ux.mjs` 通过 |
+| Demo 路径 | Passed | `/demo` 浏览器页面、编辑 URL、静态资源和缓存版本 |
+| Production 路径 | Passed | 根路径 SSG、普通文章和三类文档资源隔离 |
+| 构建和 CI | Passed | `npm run typecheck`、`npm run build`、`npm test`；206 / 206；远端 CI 未触发 |
+| 临时环境清理 | Passed | 临时 Vault / 服务器 / 浏览器自清；本次截图删除，历史探针截图恢复 |
 
 #### 4.5.7 Phase Conclusion
 
-- **Final Status:** Planning
-- **Completed:** 已制定跨端和回归验收范围；尚未执行测试。
-- **Remaining:** 自动化测试、浏览器截图、交互验收和最终回归。
-- **Handoff:** 所有 Phase 完成后更新第五章和第六章，确保文档状态与真实执行结果一致。
+- **Final Status:** Completed
+- **Completed:** 自动化补充、五视口与十类内容截图、完整交互与无障碍、背景对比度修复、三类文档和 Demo / Production 回归、本地 CI 等价检查及最终报告均已完成。
+- **Remaining:** 本 Phase 无代码或验收遗留。远端 GitHub CI、提交、推送和部署按任务约束未执行，由编排器后续统一处理。
+- **Handoff:** 保留背景对比度回归和三条探针的 Console 错误门禁；后续修改 Slides 时应继续覆盖浅色 / 深色 / 图片背景、五视口及三类文档共存。第五章和第六章已与真实执行结果同步。
 
 <!-- AGENT-FILL:END | PHASE-DETAILS -->
 
@@ -1934,14 +2122,14 @@ None identified during planning. Implementation-time findings must be recorded h
 
 | Integration | Result | Notes |
 |---|---|---|
-| Slide Page Frontmatter → Parser → SSG | Not Run | 页面布局和背景一致 |
-| Scroll Mode → Presentation Mode | Not Run | 当前页同步 |
-| Presentation Mode → Fullscreen API | Not Run | 全屏状态同步 |
-| Fullscreen → Overlay Exit | Not Run | Escape 顺序 |
-| RightDrawer → TipTap 当前页属性 | Not Run | 单页事务更新 |
-| WYSIWYG → Source → WYSIWYG | Not Run | 单页配置和分页不丢失 |
-| Slides 发布 → 前台页面 | Not Run | 页面内容、导航和资源正确 |
-| Demo / Production 静态资源 | Not Run | basePath 与缓存版本 |
+| Slide Page Frontmatter → Parser → SSG | Passed | 页面布局、浅色 / 深色 / 图片背景和校验一致 |
+| Scroll Mode → Presentation Mode | Passed | 当前页、唯一 DOM、页码和进度同步 |
+| Presentation Mode → Fullscreen API | Passed | 真实全屏、ARIA 状态、API 拒绝 / 不支持降级和重试 |
+| Fullscreen → Overlay Exit | Passed | 帮助优先，其后 Escape 依次退出全屏与 Overlay；无状态残留 |
+| RightDrawer → TipTap 当前页属性 | Passed | 单页事务更新、页面隔离、未知字段与注释保留 |
+| WYSIWYG → Source → WYSIWYG | Passed | 三次逐字往返，单页配置和分页不丢失 |
+| Slides 发布 → 前台页面 | Passed | HTTP 创建 / 发布 / 重建 / 取消发布及页面内容、导航、资源正确 |
+| Demo / Production 静态资源 | Passed | 两种 basePath、缓存版本和三类文档资源隔离 |
 
 ### 5.2 Regression Testing
 
@@ -1959,42 +2147,49 @@ None identified during planning. Implementation-time findings must be recorded h
 
 具体测试命令以仓库当前 `package.json` 和 CI 配置为准，不得猜测或记录未执行的命令为通过。
 
+**实际回归结果：** 上述项目全部通过。普通博客工作台发布与公开 UX 探针覆盖创建、编辑、保存、发布、阅读、首页、归档、搜索和文章导航；Paper/PDF 探针覆盖上传、阅读器、有效与异常锚点及进度保存。Slides 编辑器探针确认普通 HR、共享 Markdown 富媒体、文档级 Dashboard 共存、`Ctrl+/`、`Ctrl+Shift+F`、`Ctrl+,`、`Ctrl+S`、`Ctrl+K` 与格式工具栏 Tooltip 无回归。完整 206 项测试、构建及 Demo / Production SSG 均通过。
+
 ### 5.3 Overall Acceptance
 
 | Acceptance Criteria | Result | Notes |
 |---|---|---|
-| 单页背景配置正确渲染 | Unverified | 颜色 / 图片 / 校验 |
-| 第一张 Slide 默认 Cover | Unverified | 显式布局优先 |
-| Slides 独立排版 | Unverified | 不继承博客标题样式 |
-| 背景颜色可视化配置 | Unverified | 颜色选择器 |
-| Scroll Mode 视觉重构 | Unverified | 画布和工具栏 |
-| Scroll Mode 按钮导航 | Unverified | 上一页 / 下一页 |
-| Scroll Mode 键盘导航 | Unverified | 方向键和快捷键 |
-| Presentation 控制栏 | Unverified | 进度和操作 |
-| Presentation 快捷键 | Unverified | N/P/F/? 等 |
-| 焦点冲突修复 | Unverified | 点击按钮后仍可导航 |
-| 原生全屏 | Unverified | API 失败降级 |
-| RightDrawer 当前 Slide 检查器 | Unverified | 仅单页属性 |
-| Slide Separator 编辑体验 | Unverified | 页码和设置入口 |
-| Slides 大纲分组 | Unverified | Slide + 标题 |
-| Mod+Enter 插入新页 | Unverified | Ctrl / Command |
-| 桌面 / 平板 / 移动端 | Unverified | 1440 / 1024 / 390 / 320 |
-| 普通博客和论文笔记无回归 | Unverified | 三类文档 |
+| 单页背景配置正确渲染 | Passed | 浅色 / 深色 / 图片、对比度和校验均通过 |
+| 第一张 Slide 默认 Cover | Passed | 显式 `layout: default` 优先 |
+| Slides 独立排版 | Passed | 不加载普通博客 `prose.css`，标题无文章式边框 |
+| 背景颜色可视化配置 | Passed | 颜色选择器、文本、图片预览、无效值与只读保护 |
+| Scroll Mode 视觉重构 | Passed | 五视口画布、工具栏、留白和无裁切 |
+| Scroll Mode 按钮导航 | Passed | 上一页 / 下一页、首尾禁用、真实滚轮同步 |
+| Scroll Mode 键盘导航 | Passed | 方向键、PageUp / Down、Space、N / P、Home / End |
+| Presentation 控制栏 | Passed | 进度、操作、44px 触摸热区与移动帮助 |
+| Presentation 快捷键 | Passed | 四向方向键、N / P / F / ? 等全部通过 |
+| 焦点冲突修复 | Passed | 真实点击按钮后仍可键盘导航，Space 保留按钮语义 |
+| 原生全屏 | Passed | 真实 API、状态同步、失败 / 不支持降级 |
+| RightDrawer 当前 Slide 检查器 | Passed | 仅单页属性；1920 / 1024 / 390 / 320 可见 |
+| Slide Separator 编辑体验 | Passed | 页码、选中、设置入口和普通 HR 隔离 |
+| Slides 大纲分组 | Passed | Slide + 标题、无标题页、重复标题和精确跳转 |
+| Mod+Enter 插入新页 | Passed | Windows 真实 Ctrl；Command 由标准 Mod 映射，未做实体 macOS 测试 |
+| 桌面 / 平板 / 移动端 | Passed | 1440 / 1920 / 1024 / 390 / 320 浏览器与截图验收 |
+| 普通博客和论文笔记无回归 | Passed | 三类文档自动化、工作台发布、普通 UX 和 PDF 探针通过 |
 
 ### 5.4 Verification Conclusion
 
-**Current Status:** Not Run.
+**Current Status:** Passed（本地验收）；远端 GitHub CI 与线上部署未执行。
 
-目前完成了截图审查、GitHub 仓库代码调查和 UX 重构方案设计，尚未执行代码修改或测试。
+实际执行并通过：
 
-Agent 应在全部 Phase 完成后更新本节，明确记录：
+- `npm run typecheck`。
+- `npm run build`；仅有既有大 Chunk 提示。
+- `npm test`：206 tests、206 passed、0 failed。
+- `node --test tests/slides-ssg.test.mjs`：5 / 5；三项 Slides 基线测试合计 24 / 24。
+- `node probes/probe-slides-scroll.mjs`、`node probes/probe-slides-presentation.mjs`、`node probes/probe-slides-editor.mjs`：全部通过，Runtime 异常和 Console 错误均为 0。
+- `node probes/probe-p02-blog-ux.mjs`：21 张截图、9 种首页宽度和 5 种文章宽度检查通过，浏览器异常 0。
+- `node probes/probe-p03-paper-ux.mjs`：14 张截图、18 组测量和 20 组交互通过，浏览器异常 0。
 
-- 实际执行的测试命令。
-- 通过、失败、未执行和未验证的项目。
-- 桌面端、平板和移动端的实际验证情况。
-- 浏览器快捷键和焦点管理的验证结果。
-- 仍然存在的限制。
-- 是否达到任务概览中的全部验收标准。
+桌面 1440 / 1920、平板 1024、移动 390 / 320 均完成真实浏览器检查和截图人工复核。十类内容无页面级横向溢出或裁切，长页完整可读。鼠标、键盘、触摸、帮助、原生全屏及降级、快速连续切页、重复进入、Dialog 焦点、背景 inert 和退出滚动恢复均通过；reduced-motion 无不必要动画。
+
+普通博客创建工作台发布链路、公开 UX、Paper Notes 创建 / PDF 上传 / 阅读器 / 锚点 / 进度持久化均通过。Demo 与 Production 的 SSG 和资源路径已验证。截图验收中发现的图片及深色纯色背景对比度问题已修复并回归。
+
+限制：macOS Command 仅验证 TipTap 标准 `Mod` 映射和平台 Tooltip，未做实体 macOS 测试；按任务约束未推送，因此未触发远端 GitHub CI，也未部署。上述项目不记为已执行。除这些环境 / 流程限制外，任务概览中的全部验收标准均已满足。
 
 <!-- AGENT-FILL:END | GLOBAL-VERIFICATION -->
 
@@ -2006,11 +2201,11 @@ Agent 应在全部 Phase 完成后更新本节，明确记录：
 
 ### 6.1 Delivery Summary
 
-**Status:** Not Started.
+**Status:** Completed（本地实现与验收完成，未提交、推送或部署）。
 
-本次任务计划在不改变现有 Slides Markdown 和文档存储格式的前提下，完成前台阅读、播放交互和单页编辑器的用户体验重构。文档级 YAML 元数据和标签体系由 `yaml-metadata-plan.md` 独立交付。
+本次任务已在不改变现有 Slides Markdown 和文档存储格式的前提下，完成前台阅读、播放交互和单页编辑器的用户体验重构。文档级 YAML 元数据和标签体系继续由 `yaml-metadata-plan.md` 独立交付，本计划未复制或改写其公共字段链路。
 
-实际交付内容需在开发完成后填写。
+P01–P05 全部完成。最终通过 206 项自动化测试、类型检查、构建、三条 Slides 浏览器探针、普通博客 UX 探针及 Paper/PDF 探针；1440 / 1920 / 1024 / 390 / 320 五种视口和十类内容均已验收。
 
 ### 6.2 Technical Changes
 
@@ -2026,48 +2221,58 @@ Agent 应在全部 Phase 完成后更新本节，明确记录：
 - `Mod+Enter` 插入新页。
 - 自动化测试和浏览器 Probe 更新。
 
-**Actual Changes:** Not yet recorded.
+**Actual Changes:**
+
+- 首个有效 Slide 默认 Cover，显式布局优先；`.slides-prose` 独立排版覆盖标题、列表、代码、表格、公式、图片、引用、Callout 和双链。
+- 单页背景使用颜色选择器、文本、图片预览、错误保护与恢复默认；图片背景具有可读遮罩，纯色背景按计算亮度动态选择高对比前景。
+- Scroll Mode 使用紧凑工具栏、16:9 / 自然高度画布、1120px 最大宽度、可见双向导航、同步页码与进度、长页 Snap 降级及移动安全区域。
+- Presentation Mode 复用唯一 DOM 和导航状态，提供完整键盘、帮助抽屉、焦点圈定、背景 inert、原生全屏 / 降级、触摸及退出恢复。
+- RightDrawer 提供当前 Slide 检查器，通过 TipTap transaction 和 `patchSlidePageMeta()` 更新；正文保留紧凑摘要，Separator 显示页码和设置入口，Slides 大纲支持页面 / 标题层级及无标题页。
+- 工具栏与 `Mod+Enter` 支持插入下一页；源码 / WYSIWYG 逐字往返，普通 HR、普通文档和文档级 Dashboard 不受影响。
+- 扩展格式、编辑器、SSG 和三条 CDP 探针；新增五视口十类内容、AX 名称、Console 错误门禁、普通博客发布与背景对比度回归。
+- 未新增依赖，未改变 `.tydora` 格式、Markdown 分页语法或文档级 YAML 元数据职责边界。
 
 ### 6.3 Known Issues
 
-当前调查确认的问题：
+计划调查确认的六项原始问题均已解决并验收：首屏 Cover、独立排版、Scroll 导航、按钮焦点冲突、正文单页表单和背景颜色选择器。
 
-1. 第一张 Slide 当前默认使用 `default`，没有采用更适合标题页的 Cover。
-2. Slides 正文复用 `.prose`，普通博客标题边框和排版规则会影响幻灯片。
-3. Scroll Mode 缺少可见的上一页 / 下一页按钮和明确的逐页键盘导航。
-4. Presentation Mode 的交互式目标过滤可能导致点击翻页按钮后键盘导航失效。
-5. 单页设置以 NodeView 表单卡片插入正文，打断编辑流。
-6. 背景配置没有可视化颜色选择器。
+实际开发中追加发现并解决：
 
-文档级标题、标签和 Frontmatter 相关问题由 `yaml-metadata-plan.md` 跟踪，不属于本计划的待解决问题。
+- P03 初次验收发现 Scroll 帮助焦点圈定条件不完整，以及全屏异步关闭后的旧滚动回写，均已修复并通过专项探针。
+- P04 发现 HardBreak 抢先消费 `Mod+Enter`、首页显式配置误算空白页，均已修复并保留普通文档 / 代码块回退。
+- P05 截图发现图片背景和显式深色纯色背景的文字对比度不足，已分别通过遮罩和亮度感知前景修复；浅色纯色及五种视口均已回归。
 
-实际开发中发现的其他问题应追加在此处。
+文档级标题、标签和 Frontmatter 相关问题继续由 `yaml-metadata-plan.md` 跟踪，不属于本计划遗留问题。
+
+**当前无已知阻塞或本计划范围内的未解决缺陷。** macOS Command 未做实体系统测试；远端 GitHub CI 和线上部署因本任务不推送、不部署而未执行，未伪记为通过。
 
 ### 6.4 Deployment Notes
 
-- 不计划改变 `.tydora` 存储格式。
-- 不计划迁移现有 Slides Markdown。
-- 不计划引入新的完整演示框架运行时。
-- 继续使用现有 SSG 和静态资源同步流程。
-- 上线前必须验证 Production 与 Demo 的资源路径和缓存版本。
-- 首屏默认 Cover 会影响没有显式设置 `layout` 的现有 Slides。Agent 必须在实现报告中明确记录该默认行为变化，并确保显式 `layout: default` 可以保留原有布局。
-- 如果实施过程中确实需要新增依赖，必须记录依赖名称、用途、体积影响和替代方案。
+- 未改变 `.tydora` 存储格式，未迁移或批量修改现有 Slides Markdown，未操作生产 Vault。
+- 未引入新的完整演示框架运行时或任何新依赖，继续使用现有 SSG 和静态资源同步流程。
+- Production 与 Demo 的资源路径和缓存版本已在本地 SSG 与临时服务器验证；线上部署和远端 CI 未执行。
+- 首屏默认 Cover 会影响没有显式设置 `layout` 的现有 Slides；需要旧布局时可显式设置 `layout: default`，该优先级已由解析、SSG 和浏览器测试确认。
+- 背景对比度调整只改变前台显示层：图片增加可读遮罩，深色纯色使用高对比前景，浅色纯色保持原前景，不回写用户 Markdown。
+- 构建只有既有 Vite 大 Chunk 提示，没有新增依赖或分包变化。
+- 按任务约束，本 Phase 未 commit、push 或部署；由编排器在文档全部 Phase 完成后统一处理。
 
 ### 6.5 Final Status
 
-**Overall Status:** Planning
+**Overall Status:** Completed（本地实现与验收完成）
 
 **Completion Summary:**
 
-已完成三张截图的视觉审查、TydoraWeb 当前 Slides 实现调查，以及前台、播放模式和单页编辑器的分阶段 UX 重构设计。文档级 YAML 元数据和标签体系已明确交由 `yaml-metadata-plan.md` 负责。
+P01–P05 已全部完成。保留了成熟的页面数据格式、Markdown 解析、SSG 和单 DOM 播放基础设施，完成幻灯片排版、导航、快捷键、单页检查器、演示交互和背景可读性重构。文档级 YAML 元数据及标签语义仍严格遵循 `yaml-metadata-plan.md`，未在本计划中重复实现。
+
+最终验证包括 206 / 206 自动化测试、TypeScript、生产构建、五视口十类内容截图、完整 Slides 交互与无障碍、普通博客发布 / 公开 UX、Paper/PDF 阅读器与锚点、Demo / Production 路径。所有本地必要检查均通过，临时环境和截图已清理。
 
 **Remaining Work:**
 
-P01 至 P05 全部实施、浏览器验收、回归测试和最终交付。
+本计划无代码或本地验收遗留。远端 GitHub CI、提交、推送和部署按任务边界由编排器后续统一执行；macOS 实体设备验证未执行，标准 `Mod` 映射已覆盖。
 
 **Final Conclusion:**
 
-本次重构不应推翻现有 Slides 功能。优先保留成熟的页面数据格式、Markdown 解析、SSG 和播放层基础设施，将工作重点放在真正影响用户体验的部分：幻灯片排版、导航、快捷键、单页配置位置和演示交互。文档级 YAML 元数据及标签语义严格遵循 `yaml-metadata-plan.md`，不在本计划中重复实现。
+Slides UX 重构已达到任务概览中的本地验收标准，且普通博客、Paper Notes 与 Slides 三类文档共存正常。未推翻既有数据模型，未新增演示运行时或依赖，未修改公共 YAML 元数据链路。
 
 <!-- AGENT-FILL:END | FINAL-DELIVERY -->
 

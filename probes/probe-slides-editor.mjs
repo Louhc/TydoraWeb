@@ -6,9 +6,10 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { startBlogServer } from "../server/index.mjs";
-import { parsePaperMeta, parseSlideDeck, parseTydoraDocument } from "../server/dist/shared.mjs";
+import { createInitialSlideDeck, parsePaperMeta, parseSlideDeck, parseTydoraDocument } from "../server/dist/shared.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SHOT_DIR = process.env.TYDORA_SLIDES_SHOT_DIR || "";
 const BROWSER_PATHS = [
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -47,6 +48,7 @@ class CDP {
     this.id = 0;
     this.pending = new Map();
     this.errors = [];
+    this.consoleErrors = [];
     this.ready = new Promise((resolve, reject) => {
       this.ws.addEventListener("open", resolve);
       this.ws.addEventListener("error", reject);
@@ -60,6 +62,8 @@ class CDP {
         else resolve(message.result);
       } else if (message.method === "Runtime.exceptionThrown") {
         this.errors.push(message.params?.exceptionDetails?.exception?.description || message.params?.exceptionDetails?.text || "unknown exception");
+      } else if (message.method === "Runtime.consoleAPICalled" && message.params?.type === "error") {
+        this.consoleErrors.push(message.params.args?.map((arg) => arg.value ?? arg.description ?? arg.type).join(" ") || "unknown console error");
       }
     });
   }
@@ -117,6 +121,13 @@ class CDP {
   async key(key, code, virtualKey, modifiers = 0) {
     await this.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, windowsVirtualKeyCode: virtualKey, modifiers });
     await this.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: virtualKey, modifiers });
+  }
+
+  async capture(name) {
+    if (!SHOT_DIR) return;
+    fs.mkdirSync(SHOT_DIR, { recursive: true });
+    const { data } = await this.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+    fs.writeFileSync(path.join(SHOT_DIR, `${name}.png`), Buffer.from(data, "base64"));
   }
 
   async switchMode(mode) {
@@ -217,9 +228,10 @@ try {
 
   await createDocument("probe-slides", "slides", `!!document.querySelector('.fm-dashboard-wrapper[data-dashboard-kind="slides"]')`);
   const initial = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
-  assert.equal(initial, '---\ntype: slides\ntheme: auto\naspectRatio: "16:9"\n---\n\n# probe-slides\n\n\n\n');
+  assert.equal(initial, createInitialSlideDeck("probe-slides"));
   assert.deepEqual(parseSlideDeck(initial).errors, []);
   assert.equal(parseSlideDeck(initial).slides.length, 1);
+  assert.equal(parseSlideDeck(initial).slides[0].layout, "cover");
   console.log("[PASS] 新建 Slides、合法初始 Markdown、无 PDF 与模板歧义");
 
   const customSource = [
@@ -236,9 +248,13 @@ try {
     "# One",
     "",
     "---",
-    "layout: center",
+    "layout: center # keep page layout comment",
     'background: "#101827"',
     "class: compact",
+    "custom: keep-page",
+    "nestedPage:",
+    "  keep: true",
+    "# keep trailing page comment",
     "---",
     "",
     "# Two",
@@ -249,13 +265,15 @@ try {
     "",
     "---",
     "",
-    "# Three",
+    "Three",
     "",
   ].join("\n");
   await cdp.switchMode("source");
   await cdp.replaceSource(customSource);
   await cdp.switchMode("wysiwym");
   await cdp.waitFor(`document.querySelectorAll('hr[data-slide-separator]').length === 2 && !!document.querySelector('[data-dashboard-kind="slide-page"]')`, "Slides 自定义内容解析");
+  await cdp.eval(`document.querySelector('[data-dashboard-kind="slide-page"] [data-open-slide-inspector="2"]').click()`);
+  await cdp.waitFor(`document.querySelector('[data-current-slide-inspector]')?.textContent.includes('Slide 02') && !!document.querySelector('[data-current-slide-inspector] [data-slide-page-layout]')`, "打开第 2 页检查器");
   const rendered = await cdp.eval(`(() => {
     const editor = document.querySelector('.ProseMirror').editor;
     let pageRaw = '';
@@ -264,31 +282,38 @@ try {
     });
     return {
       md: editor.storage.markdown.getMarkdown(),
-      labels: Array.from(document.querySelectorAll('hr[data-slide-separator]')).map((node) => ({ label: node.dataset.slideLabel, from: node.dataset.slideFrom, to: node.dataset.slideTo, pseudo: getComputedStyle(node, '::after').content })),
+      labels: Array.from(document.querySelectorAll('hr[data-slide-separator]')).map((node) => ({ label: node.dataset.slideLabel, from: node.dataset.slideFrom, to: node.dataset.slideTo, text: node.parentElement.querySelector('.slide-separator-label')?.textContent })),
       pageRaw,
       pageTitle: document.querySelector('[data-dashboard-kind="slide-page"] .fm-heading-title')?.textContent,
       pageLayout: document.querySelector('[data-slide-page-layout]')?.value,
       pageBackground: document.querySelector('[data-slide-page-background]')?.value,
       pageClass: document.querySelector('[data-slide-page-class]')?.value,
       normalRules: Array.from(document.querySelectorAll('.ProseMirror hr')).filter((node) => !node.dataset.slideSeparator).length,
+      bodyForm: !!document.querySelector('.ProseMirror .fm-slide-page-grid'),
+      inspectorForm: !!document.querySelector('[data-current-slide-inspector] .fm-slide-page-grid'),
     };
   })()`);
   assert.deepEqual(rendered.labels.map((item) => [item.from, item.to]), [["1", "2"], ["2", "3"]]);
-  assert(rendered.labels.every((item) => item.label.includes("下一页") && item.pseudo.includes("下一页")));
-  assert.equal(rendered.pageRaw, 'layout: center\nbackground: "#101827"\nclass: compact\n---');
-  assert.equal(rendered.pageTitle, "第 2 页设置");
+  assert(rendered.labels.every((item) => item.label.startsWith("SLIDE") && item.text === item.label));
+  assert.equal(rendered.pageRaw, 'layout: center # keep page layout comment\nbackground: "#101827"\nclass: compact\ncustom: keep-page\nnestedPage:\n  keep: true\n# keep trailing page comment\n---');
+  assert.equal(rendered.pageTitle, "第 2 页");
   assert.equal(rendered.pageLayout, "center");
   assert.equal(rendered.pageBackground, "#101827");
   assert.equal(rendered.pageClass, "compact");
   assert.equal(rendered.normalRules, 1);
-  assert(rendered.md.includes('---\nlayout: center\nbackground: "#101827"\nclass: compact\n---\n\n# Two'));
+  assert.equal(rendered.bodyForm, false);
+  assert.equal(rendered.inspectorForm, true);
+  assert(rendered.md.includes('---\nlayout: center # keep page layout comment\nbackground: "#101827"\nclass: compact\ncustom: keep-page\nnestedPage:\n  keep: true\n# keep trailing page comment\n---\n\n# Two'));
   assert(rendered.md.includes("***\n\nOrdinary rule"));
-  assert.deepEqual(parseSlideDeck(rendered.md).errors, []);
+  assert.deepEqual(parseSlideDeck(rendered.md).errors.map((error) => error.message), ["不支持的单页字段 custom", "不支持的单页字段 nestedPage"]);
   assert.equal(parseSlideDeck(rendered.md).slides.length, 3);
   assert.equal(parseSlideDeck(rendered.md).slides[1].layout, "center");
   assert.equal(await cdp.eval(`Array.from(document.querySelectorAll('[data-dashboard-kind="slides"] .fm-generic-fields .fm-inline-value')).every((button) => button.disabled)`), true);
   assert.equal(await cdp.eval(`!!document.querySelector('[data-dashboard-kind="slides"] .fm-remove-property')`), false);
-  console.log("[PASS] 顶层分页视觉、动态页码、单页属性仪表盘与普通水平分割线");
+  assert.equal(await cdp.eval(`!!document.querySelector('[data-current-slide-inspector] [data-slide-theme], [data-current-slide-inspector] [data-slide-aspect-ratio]')`), false);
+  console.log("[PASS] 紧凑单页摘要、右侧检查器、动态页码与普通水平分割线");
+  assert.equal(await cdp.eval(`getComputedStyle(document.querySelector('.fm-slide-background-kind')).color`), await cdp.eval(`getComputedStyle(document.querySelector('.fm-slide-page-background > span')).color`));
+  await cdp.capture("background-control");
 
   await cdp.setSelect('select[data-slide-page-layout="1"]', "cover");
   await cdp.waitFor(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown().includes('layout: cover')`, "单页布局写回");
@@ -298,11 +323,77 @@ try {
   await cdp.setInput('[data-slide-page-background="1"]', "#0f172a");
   await cdp.eval(`document.querySelector('[data-slide-page-background]').blur()`);
   await cdp.waitFor(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown().includes('background: "#0f172a"')`, "单页背景写回");
-  const pagePatched = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
+  let pagePatched = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
   assert.equal(parseSlideDeck(pagePatched).slides[1].layout, "cover");
   assert.equal(parseSlideDeck(pagePatched).slides[1].background, "#0f172a");
   assert.equal(parseSlideDeck(pagePatched).slides[1].className, "lead");
-  console.log("[PASS] 单页 Dashboard 布局、背景、样式写回与共享解析结果一致");
+  console.log("[PASS] RightDrawer 仅修改当前页布局、背景、样式并与共享解析一致");
+
+  assert.equal(await cdp.eval(`document.querySelector('[data-slide-page-background-color]').value`), "#0f172a");
+  await cdp.setInput('[data-slide-page-background-color="1"]', "#2563eb");
+  await cdp.waitFor(`document.querySelector('[data-slide-page-background]').value === '#2563eb' && document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown().includes('background: "#2563eb"')`, "颜色选择器同步文本与 Markdown");
+  for (const [text, hex] of [["rgb(18, 52, 86)", "#123456"], ["hsl(120, 50%, 50%)", "#40bf40"], ["rebeccapurple", "#663399"]]) {
+    await cdp.eval(`document.querySelector('[data-slide-page-background]').focus()`);
+    await cdp.setInput('[data-slide-page-background="1"]', text);
+    await cdp.eval(`document.querySelector('[data-slide-page-background]').blur()`);
+    await cdp.waitFor(`document.querySelector('[data-slide-page-background-color]').value === ${JSON.stringify(hex)}`, `文本颜色 ${text} 同步选择器`);
+  }
+  console.log("[PASS] 颜色选择器与 HEX / RGB / HSL / 命名颜色文本双向同步");
+
+  await cdp.eval(`document.querySelector('[data-slide-page-background]').focus()`);
+  await cdp.setInput('[data-slide-page-background="1"]', "/assets/background.png");
+  await cdp.eval(`document.querySelector('[data-slide-page-background]').blur()`);
+  await cdp.waitFor(`document.querySelector('[data-slide-page-background-preview]').dataset.slidePageBackgroundPreview === 'image' && document.querySelector('[data-slide-page-background-color]').disabled`, "图片背景预览");
+  assert((await cdp.eval(`document.querySelector('[data-slide-page-background-preview]').getAttribute('aria-label')`)).includes("图片预览"));
+  assert((await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`)).includes('background: /assets/background.png'));
+  assert.equal(await cdp.eval(`document.querySelector('[data-slide-page-background]').value`), "/assets/background.png");
+  console.log("[PASS] 图片 URL 保留原文、显示可访问预览且不会误转为颜色");
+
+  const beforeInvalid = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
+  await cdp.eval(`document.querySelector('[data-slide-page-background]').focus()`);
+  await cdp.setInput('[data-slide-page-background="1"]', "not-a-color");
+  await cdp.eval(`document.querySelector('[data-slide-page-background]').blur()`);
+  await cdp.waitFor(`document.querySelector('.fm-slide-page-background [role="alert"]')?.textContent.includes('背景必须是')`, "无效背景错误");
+  assert.equal(await cdp.eval(`document.querySelector('[data-slide-page-background]').value`), "not-a-color");
+  assert.equal(await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`), beforeInvalid);
+  await cdp.eval(`document.querySelector('[data-slide-page-background-reset]').click()`);
+  await cdp.waitFor(`!document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown().includes('background:') && document.querySelector('[data-slide-page-background]').value === ''`, "恢复默认背景");
+  pagePatched = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
+  assert(pagePatched.includes("# keep document comment") && pagePatched.includes("custom: keep-me") && pagePatched.includes("nested:\n  keep: true"));
+  assert(pagePatched.includes("custom: keep-page") && pagePatched.includes("nestedPage:\n  keep: true") && pagePatched.includes("# keep trailing page comment"));
+  assert(pagePatched.includes("layout: cover # keep page layout comment") && pagePatched.includes("class: lead"));
+  console.log("[PASS] 无效值保留原始 Frontmatter，恢复默认仅移除背景且保留其他字段");
+
+  const secondPageBeforeFirst = parseSlideDeck(pagePatched).slides[1];
+  await cdp.eval(`(() => {
+    const editor = document.querySelector('.ProseMirror').editor;
+    let target = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'heading' && node.textContent === 'One') target = pos + 1;
+    });
+    editor.commands.setTextSelection(target);
+  })()`);
+  await cdp.waitFor(`document.querySelector('[data-current-slide-inspector]')?.textContent.includes('Slide 01') && document.querySelector('[data-slide-page-layout]')?.value === 'cover'`, "光标跨页自动识别首页");
+  await cdp.setSelect('select[data-slide-page-layout="1"]', "default");
+  await cdp.setInput('[data-slide-page-background-color="1"]', "#f8fafc");
+  await cdp.setSelect('select[data-slide-page-class="1"]', "compact");
+  await cdp.waitFor(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown().includes('background: "#f8fafc"')`, "首页配置写回");
+  pagePatched = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
+  const firstPageDeck = parseSlideDeck(pagePatched);
+  assert.equal(firstPageDeck.slides[0].layout, "default");
+  assert.equal(firstPageDeck.slides[0].background, "#f8fafc");
+  assert.equal(firstPageDeck.slides[0].className, "compact");
+  assert.deepEqual(
+    [firstPageDeck.slides[1].layout, firstPageDeck.slides[1].background, firstPageDeck.slides[1].className, firstPageDeck.slides[1].markdown],
+    [secondPageBeforeFirst.layout, secondPageBeforeFirst.background, secondPageBeforeFirst.className, secondPageBeforeFirst.markdown],
+  );
+  assert.equal(await cdp.eval(`document.querySelectorAll('hr[data-slide-separator]').length`), 2);
+  assert.equal(await cdp.eval(`document.querySelectorAll('[data-dashboard-kind="slide-page"]').length`), 2);
+  console.log("[PASS] 光标跨页同步、首页显式配置与单页事务隔离");
+
+  await cdp.eval(`document.querySelector('.slide-separator-settings[data-open-slide-inspector="2"]').click()`);
+  await cdp.waitFor(`document.querySelector('[data-current-slide-inspector]')?.textContent.includes('Slide 02')`, "分隔符设置入口定位第 2 页");
+  console.log("[PASS] Separator 设置入口定位正确页面");
 
   await cdp.setSelect('select[data-slide-theme="1"]', "dark");
   await cdp.waitFor(`document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw.includes('theme: dark # keep theme comment')`, "主题写回");
@@ -320,25 +411,57 @@ try {
   }
   console.log("[PASS] 三次源码 / WYSIWYG 往返无分隔符或元数据丢失、重复");
 
+  await cdp.eval(`document.getElementById('right-tab-toc').click()`);
+  await cdp.waitFor(`document.querySelectorAll('[data-slide-toc-group]').length === 3`, "Slides 分组大纲");
+  const outline = await cdp.eval(`Array.from(document.querySelectorAll('[data-slide-toc-group]')).map((group) => ({
+    title: group.querySelector('[data-slide-toc]')?.textContent,
+    headings: group.querySelectorAll('[data-toc-heading]').length,
+  }))`);
+  assert.deepEqual(outline, [
+    { title: "01One", headings: 1 },
+    { title: "02Two", headings: 1 },
+    { title: "03无标题页", headings: 0 },
+  ]);
+  await cdp.eval(`document.querySelector('[data-slide-toc-group="2"] [data-toc-heading]').click()`);
+  await cdp.waitFor(`document.querySelector('[data-slide-toc="2"]')?.getAttribute('aria-current') === 'location' && document.querySelector('[data-slide-toc-group="2"] [data-toc-heading]')?.getAttribute('aria-current') === 'location'`, "大纲子标题跳转与双激活状态");
+  assert.equal(await cdp.eval(`document.querySelector('.ProseMirror').editor.state.selection.$from.parent.textContent`), "Two");
+  const activeStyles = await cdp.eval(`({
+    slide: getComputedStyle(document.querySelector('[data-slide-toc="2"]')).boxShadow,
+    heading: getComputedStyle(document.querySelector('[data-slide-toc-group="2"] [data-toc-heading]')).boxShadow,
+  })`);
+  assert.notEqual(activeStyles.slide, activeStyles.heading);
+  await cdp.eval(`document.querySelector('[data-slide-toc="3"]').click()`);
+  await cdp.waitFor(`document.querySelector('[data-slide-toc="3"]')?.dataset.currentSlide === 'true'`, "无标题页跳转");
+  assert.equal(await cdp.eval(`document.querySelectorAll('[data-slide-toc][aria-current="location"]').length`), 1);
+  assert.equal(await cdp.eval(`document.querySelectorAll('[data-slide-toc-group] [data-toc-heading][aria-current="location"]').length`), 0);
+  assert.equal(await cdp.eval(`document.querySelector('[data-slide-toc="2"]').getAttribute('aria-current')`), null);
+  assert.equal(await cdp.eval(`document.querySelector('.ProseMirror').editor.state.selection.$from.parent.textContent`), "Three");
+  await sleep(250);
+  await cdp.capture("slides-outline");
+  console.log("[PASS] Slides 大纲页码、标题子项、无标题页、跳转和不同激活状态");
+
   const beforeInsert = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
   await cdp.eval(`(() => {
     const editor = document.querySelector('.ProseMirror').editor;
     let target = -1;
     editor.state.doc.descendants((node, pos) => {
-      if (node.type.name === 'heading' && node.textContent === 'Three') target = pos + node.nodeSize - 1;
+      if (node.type.name === 'heading' && node.textContent === 'Two') target = pos + node.nodeSize - 1;
     });
-    if (target < 0) throw new Error('Three heading not found');
+    if (target < 0) throw new Error('Two heading not found');
     editor.commands.setTextSelection(target);
     editor.commands.setHorizontalRule();
+    let inserted = -1;
+    editor.state.doc.forEach((node, offset) => {
+      if (inserted < 0 && offset > target && node.type.name === 'horizontalRule' && node.attrs.marker === '---') inserted = offset;
+    });
+    window.__insertedSeparatorPos = inserted;
   })()`);
   await cdp.waitFor(`document.querySelectorAll('hr[data-slide-separator]').length === 3`, "插入第三页分隔符");
   const insertedMd = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
   assert(insertedMd.split("\n---\n").length > beforeInsert.split("\n---\n").length);
   await cdp.eval(`(() => {
     const editor = document.querySelector('.ProseMirror').editor;
-    let target = -1;
-    editor.state.doc.forEach((node, offset) => { if (node.type.name === 'horizontalRule' && node.attrs.marker === '---') target = offset; });
-    editor.commands.setNodeSelection(target);
+    editor.commands.setNodeSelection(window.__insertedSeparatorPos);
     editor.commands.deleteSelection();
   })()`);
   await cdp.waitFor(`document.querySelectorAll('hr[data-slide-separator]').length === 2`, "删除第三页分隔符");
@@ -347,15 +470,112 @@ try {
 
   await cdp.eval(`(() => {
     const editor = document.querySelector('.ProseMirror').editor;
+    let bodyIndex = 0;
+    let target = -1;
+    editor.state.doc.forEach((node, offset) => {
+      if (node.type.name === 'frontmatter' && offset === 0) return;
+      if (target < 0 && bodyIndex > 0 && node.type.name === 'horizontalRule' && node.attrs.marker === '---') target = offset;
+      bodyIndex++;
+    });
+    if (target < 0) throw new Error('分页符节点不存在');
+    editor.commands.setNodeSelection(target);
+  })()`);
+  await cdp.waitFor(`!!document.querySelector('.slide-separator-node.ProseMirror-selectednode .slide-separator-label')`, "Separator 选中态");
+  assert.notEqual(await cdp.eval(`getComputedStyle(document.querySelector('.slide-separator-node.ProseMirror-selectednode .slide-separator-label')).boxShadow`), "none");
+  await cdp.capture("separator-selected");
+  console.log("[PASS] Separator NodeSelection 选中样式清晰");
+
+  const beforeShortcut = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
+  await cdp.eval(`(() => {
+    const editor = document.querySelector('.ProseMirror').editor;
+    let target = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'paragraph' && node.textContent === 'Three') target = pos + node.nodeSize - 1;
+    });
+    editor.commands.focus();
+    editor.commands.setTextSelection(target);
+  })()`);
+  await cdp.key("Enter", "Enter", 13, 2);
+  await cdp.waitFor(`document.querySelectorAll('hr[data-slide-separator]').length === 3 && document.querySelector('.ProseMirror').editor.state.selection.$from.parent.type.name === 'paragraph'`, "Ctrl+Enter 插入新页并定位正文");
+  await cdp.eval(`document.getElementById('right-tab-meta').click()`);
+  await cdp.waitFor(`document.querySelector('[data-current-slide-inspector]')?.textContent.includes('Slide 04')`, "新页检查器同步");
+  assert.notEqual(await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`), beforeShortcut);
+  await cdp.eval(`document.querySelector('.ProseMirror').editor.commands.focus()`);
+  await cdp.key("z", "KeyZ", 90, 2);
+  await cdp.waitFor(`document.querySelectorAll('hr[data-slide-separator]').length === 2 && document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown() === ${JSON.stringify(beforeShortcut)}`, "撤销快捷键插页");
+
+  await cdp.eval(`(() => {
+    const button = Array.from(document.querySelectorAll('button')).find((item) => item.getAttribute('aria-label')?.startsWith('插入下一页 ('));
+    if (!button) throw new Error('插入下一页按钮不存在');
+    button.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+  })()`);
+  await cdp.waitFor(`document.querySelector('[role="tooltip"]')?.textContent.includes('插入下一页') && document.querySelector('[role="tooltip"]')?.textContent.includes('Ctrl+Enter')`, "插页按钮平台快捷键 Tooltip");
+  await cdp.capture("insert-slide-toolbar");
+  await cdp.eval(`Array.from(document.querySelectorAll('button')).find((item) => item.getAttribute('aria-label')?.startsWith('插入下一页 (')).click()`);
+  await cdp.waitFor(`document.querySelectorAll('hr[data-slide-separator]').length === 3`, "工具栏插入新页");
+  await cdp.key("z", "KeyZ", 90, 2);
+  await cdp.waitFor(`document.querySelectorAll('hr[data-slide-separator]').length === 2 && document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown() === ${JSON.stringify(beforeShortcut)}`, "撤销工具栏插页");
+  console.log("[PASS] 真实 Ctrl+Enter、工具栏插页、光标位置、检查器同步与平台 Tooltip");
+
+  await cdp.eval(`(() => {
+    const editor = document.querySelector('.ProseMirror').editor;
     window.__slidesReadonlyRaw = editor.state.doc.firstChild.attrs.raw;
     editor.setEditable(false);
   })()`);
-  await cdp.waitFor(`document.querySelector('select[data-slide-theme="1"]').disabled && document.querySelector('select[data-slide-aspect-ratio="1"]').disabled && document.querySelector('select[data-slide-page-layout="1"]').disabled && document.querySelector('select[data-slide-page-class="1"]').disabled && document.querySelector('[data-slide-page-background="1"]').disabled`, "Slides 只读 Dashboard");
+  await cdp.waitFor(`document.querySelector('select[data-slide-theme="1"]').disabled && document.querySelector('select[data-slide-aspect-ratio="1"]').disabled && document.querySelector('select[data-slide-page-layout="1"]').disabled && document.querySelector('select[data-slide-page-class="1"]').disabled && document.querySelector('[data-slide-page-background="1"]').disabled && document.querySelector('[data-slide-page-background-color="1"]').disabled && document.querySelector('[data-slide-page-background-reset="1"]').disabled`, "Slides 只读 Dashboard");
   await cdp.setSelect('select[data-slide-theme="1"]', "light");
   assert.equal(await cdp.eval(`document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw`), await cdp.eval(`window.__slidesReadonlyRaw`));
   await cdp.eval(`document.querySelector('.ProseMirror').editor.setEditable(true)`);
   await cdp.waitFor(`!document.querySelector('select[data-slide-theme="1"]').disabled`, "恢复可编辑");
   console.log("[PASS] 动态只读禁用元数据修改且原文不变");
+
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await sleep(250);
+  await cdp.eval(`(() => {
+    const toggle = document.querySelector('button[aria-label="切换右侧栏"]');
+    if (toggle?.getAttribute('aria-expanded') === 'false') toggle.click();
+  })()`);
+  await cdp.waitFor(`document.querySelector('[data-current-slide-inspector] [data-slide-page-layout]') && document.querySelector('.side-right').getBoundingClientRect().left < window.innerWidth`, "移动检查器可见");
+  const mobileSizes = await cdp.eval(`(['select[data-slide-page-layout="1"]', '[data-slide-page-background="1"]', '[data-slide-page-background-reset="1"]', '.slide-separator-settings[data-open-slide-inspector]']).map((selector) => {
+    const element = document.querySelector(selector);
+    const rect = element?.getBoundingClientRect();
+    return { selector, width: rect?.width, height: rect?.height };
+  })`);
+  assert(mobileSizes.slice(0, 3).every((item) => item.height >= 40));
+  assert(mobileSizes[3].width >= 40 && mobileSizes[3].height >= 40);
+  assert(await cdp.eval(`document.documentElement.scrollWidth <= window.innerWidth`));
+  await cdp.capture("mobile-slide-inspector");
+  console.log("[PASS] 390px 检查器与 Separator 触摸尺寸、无页面横向溢出");
+
+  for (const viewport of [
+    { width: 320, height: 700, mobile: true },
+    { width: 1024, height: 768, mobile: false },
+    { width: 1920, height: 1080, mobile: false },
+  ]) {
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: viewport.mobile });
+    await sleep(300);
+    await cdp.eval(`(() => {
+      const toggle = document.querySelector('button[aria-label="切换右侧栏"]');
+      if (toggle?.getAttribute('aria-expanded') === 'false') toggle.click();
+    })()`);
+    await cdp.waitFor(`innerWidth === ${viewport.width} && !!document.querySelector('[data-current-slide-inspector] [data-slide-page-layout]')`, `${viewport.width}px 编辑器检查器`);
+    const editorLayout = await cdp.eval(`(() => {
+      const inspector = document.querySelector('[data-current-slide-inspector]').getBoundingClientRect();
+      const separatorButton = document.querySelector('.slide-separator-settings[data-open-slide-inspector]').getBoundingClientRect();
+      return {
+        overflow: document.documentElement.scrollWidth > innerWidth + 1,
+        inspectorVisible: inspector.width > 0 && inspector.height > 0 && inspector.left >= 0 && inspector.right <= innerWidth + 1,
+        separatorTouch: { width: separatorButton.width, height: separatorButton.height },
+      };
+    })()`);
+    assert.equal(editorLayout.overflow, false, `${viewport.width}px：${JSON.stringify(editorLayout)}`);
+    assert.equal(editorLayout.inspectorVisible, true, `${viewport.width}px：${JSON.stringify(editorLayout)}`);
+    if (viewport.mobile) assert(editorLayout.separatorTouch.width >= 40 && editorLayout.separatorTouch.height >= 40, JSON.stringify(editorLayout));
+    await cdp.capture(`p05-editor-${viewport.width}`);
+  }
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await sleep(250);
+  console.log("[PASS] P05 编辑器 1920 / 1024 / 390 / 320px 检查器可见、无横向溢出与窄屏触摸热区");
 
   await cdp.switchMode("source");
   await cdp.replaceSource(patched.replace("theme: dark", "theme: sepia"));
@@ -379,6 +599,48 @@ try {
   await cdp.switchMode("wysiwym");
   assert.equal(await cdp.eval(`document.querySelectorAll('hr[data-slide-separator]').length`), 0);
   assert.equal(await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`), "Normal before\n\n---\n\nNormal after");
+  const beforeGlobalShortcuts = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
+  await cdp.key("/", "Slash", 191, 2);
+  await cdp.waitFor(`!!document.querySelector('.cm-content')`, "Ctrl+/ 切换源码");
+  await cdp.key("/", "Slash", 191, 2);
+  await cdp.waitFor(`!!document.querySelector('.ProseMirror')?.editor`, "Ctrl+/ 返回即时渲染");
+  await cdp.key("F", "KeyF", 70, 10);
+  await cdp.waitFor(`document.getElementById('right-tab-search')?.getAttribute('aria-selected') === 'true' && document.activeElement?.getAttribute('aria-label') === '全局搜索'`, "Ctrl+Shift+F 打开并聚焦全局搜索");
+  await cdp.key(",", "Comma", 188, 2);
+  await cdp.waitFor(`!!document.querySelector('[role="dialog"][aria-label="工作台设置"]')`, "Ctrl+, 打开设置");
+  await cdp.key(",", "Comma", 188, 2);
+  await cdp.waitFor(`!document.querySelector('[role="dialog"][aria-label="工作台设置"]')`, "Ctrl+, 关闭设置");
+  await cdp.key("k", "KeyK", 75, 2);
+  await cdp.waitFor(`!!document.querySelector('[role="dialog"][aria-label="插入超链接"]')`, "Ctrl+K 打开插入链接");
+  await cdp.key("Escape", "Escape", 27);
+  await cdp.waitFor(`!document.querySelector('[role="dialog"][aria-label="插入超链接"]')`, "Escape 关闭插入链接");
+  await cdp.key("s", "KeyS", 83, 2);
+  await cdp.waitFor(`document.body.innerText.includes('已保存')`, "Ctrl+S 手动保存");
+  assert.equal(await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`), beforeGlobalShortcuts);
+  console.log("[PASS] Ctrl+/、Ctrl+Shift+F、Ctrl+,、Ctrl+K、Ctrl+S 全局快捷键无冲突且普通文档 Markdown 不变");
+
+  await cdp.key("Enter", "Enter", 13, 2);
+  const normalAfterModEnter = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
+  assert.equal((normalAfterModEnter.match(/\n---\n/g) || []).length, (beforeGlobalShortcuts.match(/\n---\n/g) || []).length);
+  assert.equal(await cdp.eval(`document.querySelectorAll('hr[data-slide-separator], [data-dashboard-kind="slide-page"]').length`), 0);
+  assert.equal(await cdp.eval(`Array.from(document.querySelectorAll('button')).some((button) => button.getAttribute('aria-label')?.startsWith('插入下一页 ('))`), false);
+  console.log("[PASS] 普通文档 Mod+Enter 不转为 Slides 分页，HR 与工具栏保持普通模式");
+
+  await cdp.eval(`document.querySelector('.workspace-publish-button').click()`);
+  await cdp.waitFor(`location.pathname === '/probe-normal.html' && document.readyState === 'complete' && !!document.querySelector('.article-shell')`, "普通博客通过工作台发布并跳转前台", 20000);
+  const normalPublicResponse = await fetch(`${base}/probe-normal.html`);
+  assert.equal(normalPublicResponse.status, 200);
+  const normalPublicHtml = await normalPublicResponse.text();
+  assert(normalPublicHtml.includes('class="article-shell"') && normalPublicHtml.includes("Normal before") && normalPublicHtml.includes("Normal after"));
+  assert(!normalPublicHtml.includes("slides.css") && !normalPublicHtml.includes("slides.js"));
+  await cdp.send("Page.navigate", { url: `${base}/probe-normal.html` });
+  await cdp.waitFor(`document.readyState === 'complete' && !!document.querySelector('.article-shell')`, "普通博客前台阅读");
+  assert.equal(await cdp.eval(`document.querySelector('.article-shell').innerText.includes('Normal before') && document.querySelector('.article-shell').innerText.includes('Normal after')`), true);
+  await cdp.capture("p05-normal-public-1440");
+  await cdp.send("Page.navigate", { url: `${base}/edit/` });
+  await cdp.waitFor(`!!document.querySelector('button[title="新建文章"]')`, "普通博客发布后返回工作台");
+  console.log("[PASS] 普通博客创建、编辑、保存、工作台发布与 Production 根路径阅读完整链路");
+
   const pdf = makePdf();
   const pdfHash = crypto.createHash("sha256").update(pdf).digest("hex");
   const pdfPath = path.join(tmp, "p02-upload.pdf");
@@ -411,7 +673,8 @@ try {
   assert(savedPaperMeta?.pdfUrl);
   assert(fs.existsSync(path.join(staticDir, savedPaperMeta.pdfUrl.replace(/^\/+/, ""))));
   assert.deepEqual(cdp.errors, [], `浏览器运行异常：${cdp.errors.join("\n")}`);
-  console.log("[PASS] 临时 Vault 自动保存与浏览器零运行异常");
+  assert.deepEqual(cdp.consoleErrors, [], `浏览器 Console 错误：${cdp.consoleErrors.join("\n")}`);
+  console.log("[PASS] 临时 Vault 自动保存、浏览器零运行异常与零 Console 错误");
 } catch (error) {
   probeError = error;
 } finally {

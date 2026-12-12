@@ -64,6 +64,8 @@ const ICON_SLIDES = ic(
 );
 const ICON_PLAY = ic('<path d="m7 4 13 8-13 8z"/>');
 const ICON_CLOSE = ic('<path d="M18 6 6 18M6 6l12 12"/>');
+const ICON_FULLSCREEN = ic('<path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/>');
+const ICON_HELP = ic('<circle cx="12" cy="12" r="9"/><path d="M9.2 9a2.9 2.9 0 0 1 5.5 1.2c0 1.8-2.7 2-2.7 3.8M12 17h.01"/>');
 const ICON_TERM = ic('<path d="M4 17l6-6-6-6M12 19h8"/>');
 const ICON_PIN = ic(
   '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
@@ -622,22 +624,23 @@ export function renderSlidesArticlePage({
     ].filter(Boolean).join(" ");
     return `<section id="${escHtml(slide.id)}" class="slide-frame" data-slide-index="${slide.index}" aria-roledescription="幻灯片" aria-label="第 ${slide.index + 1} 页，共 ${slideCount} 页">
       <div class="${classes}">
-        <div class="slide-content prose">${slide.html}</div>
+        <div class="slide-content slides-prose">${slide.html}</div>
       </div>
     </section>`;
   }).join("\n");
 
   const mainHtml = `<main class="slides-shell" data-slides-theme="${escHtml(theme)}" data-slide-count="${slideCount}">
     <div class="slides-toolbar">
-      <a class="slides-toolbar-link" href="${escHtml(homeUrl)}">${ICON_ARROW_L}<span>返回文章列表</span></a>
+      <a class="slides-toolbar-link slides-back-link" href="${escHtml(homeUrl)}">${ICON_ARROW_L}<span>返回文章列表</span></a>
       <header class="slides-heading">
-        <div class="slides-kicker">${ICON_SLIDES}<span>Slides</span></div>
-        <h1 id="slides-title">${escHtml(title)}</h1>
-        <div class="slides-meta">
-          <time datetime="${escHtml(post.date)}">${escHtml(post.date)}</time>
-          <span>${slideCount} 页</span>
-          ${tagsHtml ? `<div class="post-tags">${tagsHtml}</div>` : ""}
+        <div class="slides-title-row">
+          <h1 id="slides-title" title="${escHtml(title)}">${escHtml(title)}</h1>
+          <span class="slides-count">${ICON_SLIDES}<span>${slideCount} Slides</span></span>
         </div>
+        ${post.date || tagsHtml ? `<div class="slides-meta">
+          ${post.date ? `<time datetime="${escHtml(post.date)}">${escHtml(post.date)}</time>` : ""}
+          ${tagsHtml ? `<div class="post-tags">${tagsHtml}</div>` : ""}
+        </div>` : ""}
       </header>
       <div class="slides-toolbar-actions">
         <button type="button" class="slides-play" data-slides-play aria-label="播放幻灯片" aria-haspopup="dialog" aria-expanded="false"${slideCount ? "" : " disabled"}>${ICON_PLAY}<span>播放</span></button>
@@ -649,15 +652,46 @@ export function renderSlidesArticlePage({
     <div id="slides-scroll" class="slides-scroll" data-slides-scroll tabindex="0" role="region" aria-label="${escHtml(title)}，纵向滚动幻灯片">
       ${slidesHtml || '<div class="slides-empty"><strong>没有可显示的 Slide</strong><span>请根据格式诊断补充有效内容。</span></div>'}
     </div>
-    <div class="slides-status" data-slides-controls aria-label="演示进度与控制">
+    <div class="slides-status" data-slides-controls role="group" aria-label="演示进度与控制">
       <button type="button" class="slides-control-button slides-presentation-only" data-slides-exit aria-label="退出播放" title="退出播放 (Escape)" hidden>${ICON_CLOSE}<span>退出</span></button>
-      <button type="button" class="slides-control-button slides-presentation-only" data-slides-previous aria-label="上一页" title="上一页" disabled hidden>${ICON_ARROW_L}<span>上一页</span></button>
+      <button type="button" class="slides-control-button" data-slides-previous aria-label="上一页" title="上一页 (ArrowUp / PageUp / Shift+Space / P)" disabled>${ICON_ARROW_L}<span>上一页</span></button>
       <span id="slides-page-status" class="slides-page-status" aria-live="polite" aria-atomic="true">${slideCount ? 1 : 0} / ${slideCount}</span>
       <div id="slides-progress" class="slides-progress" role="progressbar" aria-label="当前 Slide" aria-valuemin="0" aria-valuemax="${Math.max(1, slideCount)}" aria-valuenow="${slideCount ? 1 : 0}" aria-valuetext="${slideCount ? `第 1 页，共 ${slideCount} 页` : "没有 Slide"}">
         <div id="slides-progress-bar" class="slides-progress-bar"></div>
       </div>
-      <button type="button" class="slides-control-button slides-presentation-only" data-slides-next aria-label="下一页" title="下一页"${slideCount > 1 ? "" : " disabled"} hidden>${ICON_ARROW_R}<span>下一页</span></button>
+      <button type="button" class="slides-control-button" data-slides-next aria-label="下一页" title="下一页 (ArrowDown / PageDown / Space / N)"${slideCount > 1 ? "" : " disabled"}>${ICON_ARROW_R}<span>下一页</span></button>
+      <button type="button" class="slides-control-button slides-presentation-only" data-slides-fullscreen aria-label="进入原生全屏" aria-pressed="false" title="进入原生全屏 (F)" hidden>${ICON_FULLSCREEN}<span>全屏</span></button>
+      <button type="button" class="slides-control-button" data-slides-help-button aria-label="键盘快捷键帮助" aria-controls="slides-shortcuts" aria-expanded="false" title="键盘快捷键 (?)">${ICON_HELP}<span>快捷键</span></button>
     </div>
+    <section id="slides-shortcuts" class="slides-shortcuts" data-slides-help role="dialog" aria-modal="false" aria-labelledby="slides-shortcuts-title" tabindex="-1" hidden>
+      <header class="slides-shortcuts-header">
+        <strong id="slides-shortcuts-title">键盘快捷键</strong>
+        <button type="button" class="slides-shortcuts-close" data-slides-help-close aria-label="关闭快捷键帮助">${ICON_CLOSE}<span>关闭</span></button>
+      </header>
+      <div data-slides-help-scroll>
+        <p class="slides-shortcuts-mode">Scroll Mode · 滚动阅读</p>
+        <dl class="slides-shortcuts-list">
+          <div><dt>下一页</dt><dd><kbd>↓</kbd> <kbd>PageDown</kbd> <kbd>Space</kbd> <kbd>N</kbd></dd></div>
+          <div><dt>上一页</dt><dd><kbd>↑</kbd> <kbd>PageUp</kbd> <kbd>Shift</kbd> + <kbd>Space</kbd> <kbd>P</kbd></dd></div>
+          <div><dt>第一页 / 最后一页</dt><dd><kbd>Home</kbd> / <kbd>End</kbd></dd></div>
+          <div><dt>播放并进入原生全屏</dt><dd><kbd>F</kbd></dd></div>
+          <div><dt>打开 / 关闭帮助</dt><dd><kbd>?</kbd> / <kbd>Escape</kbd></dd></div>
+        </dl>
+      </div>
+      <div data-slides-help-presentation hidden>
+        <p class="slides-shortcuts-mode">Presentation Mode · 播放</p>
+        <dl class="slides-shortcuts-list">
+          <div><dt>下一页</dt><dd><kbd>→</kbd> <kbd>↓</kbd> <kbd>PageDown</kbd> <kbd>Space</kbd> <kbd>N</kbd></dd></div>
+          <div><dt>上一页</dt><dd><kbd>←</kbd> <kbd>↑</kbd> <kbd>PageUp</kbd> <kbd>Shift</kbd> + <kbd>Space</kbd> <kbd>P</kbd></dd></div>
+          <div><dt>第一页 / 最后一页</dt><dd><kbd>Home</kbd> / <kbd>End</kbd></dd></div>
+          <div><dt>切换原生全屏</dt><dd><kbd>F</kbd></dd></div>
+          <div><dt>退出全屏 / 退出播放</dt><dd><kbd>Escape</kbd><span class="slides-shortcuts-note">先退出原生全屏，再退出播放</span></dd></div>
+          <div><dt>打开 / 关闭帮助</dt><dd><kbd>?</kbd> / <kbd>Escape</kbd></dd></div>
+        </dl>
+      </div>
+      <p class="slides-shortcuts-footnote">输入、编辑和内部滚动区域保留原生键盘行为。</p>
+    </section>
+    <span id="slides-fullscreen-status" class="slides-sr-only" role="status" aria-live="polite"></span>
   </main>`;
 
   return renderShell({
@@ -666,7 +700,7 @@ export function renderSlidesArticlePage({
     activeNav: "home",
     basePath,
     assetVersion,
-    includeProse: true,
+    includeProse: false,
     includeKatex: hasMath,
     includeSlides: true,
     searchIndex,

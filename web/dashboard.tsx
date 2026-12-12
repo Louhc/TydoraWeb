@@ -40,6 +40,8 @@ import { downloadTydoraFile, publishNoteDocument } from "./editor/publishHelper"
 import type { TocHeading } from "./utils/markdownMeta";
 import { WikiLinkAutocomplete } from "@/wikilink/WikiLinkAutocomplete";
 import { parsePaperMeta, updatePaperMeta } from "@shared/paper-format";
+import { parseFrontmatter } from "@shared/frontmatter-format";
+import type { SlideSelectionSnapshot } from "@/Editor/extensions/slide-editor-model";
 
 export default function Dashboard() {
   const { theme, setTheme } = useTheme();
@@ -152,6 +154,7 @@ function Workspace({
   linkDialogRef.current = linkDialog;
 
   const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
+  const [slideSelection, setSlideSelection] = useState<SlideSelectionSnapshot | null>(null);
   const editorRef = useRef<WebEditorHandle | null>(null);
   const sourceRef = useRef<WebSourceHandle | null>(null);
   const focusAfterCreateRef = useRef(false);
@@ -191,6 +194,7 @@ function Workspace({
 
   const creating = composeDir !== null;
   const paperMeta = useMemo(() => parsePaperMeta(store.md), [store.md]);
+  const isSlides = useMemo(() => parseFrontmatter(store.md).kind === "slides", [store.md]);
 
   useEffect(() => {
     setCtxPos(null);
@@ -199,6 +203,7 @@ function Workspace({
     setTableDialog(null);
     setRubyDialog(null);
     setLinkDialog(null);
+    setSlideSelection(null);
   }, [store.activeSlug, mode, creating]);
 
   // WikiLink 自动补全打开期间实时追踪光标前文本：删除 [[ / 移走光标时收起，继续输入时同步 query
@@ -812,8 +817,27 @@ function Workspace({
     if (creating) return;
     if (layout.isMobile) layout.closeAll();
     if (mode === "source") sourceRef.current?.scrollToLine(h.line);
-    else editorRef.current?.scrollToHeading(h.text, h.occurrence);
+    else editorRef.current?.scrollToHeading(h.text, h.occurrence, isSlides);
   };
+
+  const handleJumpSlide = (pageIndex: number, line: number) => {
+    if (creating) return;
+    if (layout.isMobile) layout.closeAll();
+    if (mode === "source") sourceRef.current?.scrollToLine(line);
+    else editorRef.current?.scrollToSlide(pageIndex);
+  };
+
+  const handleOpenSlideInspector = useCallback((pageIndex: number) => {
+    editorRef.current?.scrollToSlide(pageIndex);
+    setRightTab("meta");
+    layout.setRightOpen(true);
+  }, [layout.setRightOpen]);
+
+  const handleInsertSlide = useCallback(() => {
+    const editor = editorRef.current?.getEditor();
+    if (!editor || editor.isDestroyed || !editor.isEditable) return;
+    editor.chain().focus().setHorizontalRule().run();
+  }, []);
 
   const handleAcSelect = (value: string) => {
     const ed = editorRef.current?.getEditor();
@@ -921,6 +945,8 @@ function Workspace({
       onLinkClick={handleLinkClick}
       onEditorReady={setActiveEditor}
       onSwitchToSource={() => handleChangeMode("source")}
+      onOpenSlideInspector={handleOpenSlideInspector}
+      onSlideSelectionChange={setSlideSelection}
     />
   ) : (
     <div
@@ -993,6 +1019,8 @@ function Workspace({
             editor={mode === "wysiwym" ? activeEditor : null}
             activeSlug={store.activeSlug}
             disabled={store.readOnly || !store.activeSlug}
+            slides={isSlides}
+            onInsertSlide={handleInsertSlide}
           />
         )}
 
@@ -1196,6 +1224,10 @@ function Workspace({
         onSelectSearchResult={handleSelectSearchResult}
         onStartPull={layout.startPull("right")}
         onJumpHeading={handleJumpHeading}
+        onJumpSlide={handleJumpSlide}
+        slideSelection={mode === "wysiwym" ? slideSelection : null}
+        onUpdateSlidePageMeta={(pageIndex, patch) => editorRef.current?.updateSlidePageMeta(pageIndex, patch) ?? false}
+        onSwitchToSource={() => handleChangeMode("source")}
         onTogglePin={(slug, pinned) => void store.setNotePinned(slug, pinned)}
          onPublish={(slug) => void store.publishNoteBySlug(slug)}
          onUnpublish={(slug) => void store.unpublishNoteBySlug(slug)}

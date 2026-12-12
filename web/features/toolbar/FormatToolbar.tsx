@@ -18,6 +18,7 @@ import {
   ListOrdered,
   MoreHorizontal,
   Palette,
+  Presentation,
   Quote,
   Sigma,
   Strikethrough,
@@ -46,6 +47,8 @@ interface FormatToolbarProps {
   editor?: Editor | null;
   activeSlug?: string;
   disabled: boolean;
+  slides?: boolean;
+  onInsertSlide?: () => void;
 }
 
 const SCROLLABLE_OVERFLOW_RE = /(?:auto|scroll|overlay)/;
@@ -274,6 +277,8 @@ export default function FormatToolbar({
   editor = null,
   activeSlug = "",
   disabled,
+  slides = false,
+  onInsertSlide,
 }: FormatToolbarProps) {
   const [popover, setPopover] = useState<PopoverState | null>(null);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
@@ -424,6 +429,9 @@ export default function FormatToolbar({
   };
 
   const sep = <div className="format-toolbar-separator h-4 w-px bg-t-border/60 mx-1 shrink-0" aria-hidden="true" />;
+  const slideShortcut = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
+    ? "⌘+Enter"
+    : "Ctrl+Enter";
 
   return (
     <div
@@ -540,6 +548,19 @@ export default function FormatToolbar({
         onClick={() => runInsertLink(cmdCtx)}
       />
       {sep}
+
+      {slides && cmdCtx.mode === "wysiwym" && (
+        <>
+          {sep}
+          <ToolBtn
+            icon={Presentation}
+            tip="插入下一页"
+            shortcut={slideShortcut}
+            onHoverTip={setTooltip}
+            onClick={() => onInsertSlide?.()}
+          />
+        </>
+      )}
 
       <ToolBtn
         icon={MoreHorizontal}

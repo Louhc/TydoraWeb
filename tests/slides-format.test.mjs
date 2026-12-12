@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   createInitialSlideDeck,
   createPaperMeta,
+  extractSlideTocFromMarkdown,
   isValidSlideBackground,
   parseFrontmatter,
   parseSlideDeck,
@@ -57,7 +58,7 @@ test("deck parser applies document defaults and preserves ordered raw slide mark
     background: slide.background,
     className: slide.className,
   })), [
-    { index: 0, id: "slide-1", headingIdPrefix: "slide-1-", layout: "default", background: undefined, className: undefined },
+    { index: 0, id: "slide-1", headingIdPrefix: "slide-1-", layout: "cover", background: undefined, className: undefined },
     { index: 1, id: "slide-2", headingIdPrefix: "slide-2-", layout: "center", background: "#101827", className: "lead" },
   ]);
   assert.equal(deck.slides[0].markdown, "# Cover\n\n");
@@ -91,8 +92,25 @@ test("document theme and every supported slide layout parse without mixing paper
   const deck = parseSlideDeck(raw);
   assert.deepEqual(deck.meta, { theme: "dark", aspectRatio: "16:9" });
   assert.deepEqual(deck.errors, []);
-  assert.deepEqual(deck.slides.map((slide) => slide.layout), ["default", "cover", "section", "default"]);
+  assert.deepEqual(deck.slides.map((slide) => slide.layout), ["cover", "cover", "section", "default"]);
   assert.equal(deck.slides[2].className, "compact");
+});
+
+test("first slide defaults to cover, later slides default to default, and explicit layout wins", () => {
+  const raw = deckWithBody("# Implicit cover\n---\n# Implicit default\n---\nlayout: default\n---\n# Explicit default");
+  const original = raw;
+  const deck = parseSlideDeck(raw);
+  assert.deepEqual(deck.errors, []);
+  assert.deepEqual(deck.slides.map((slide) => slide.layout), ["cover", "default", "default"]);
+  assert.equal(raw, original);
+
+  const explicitFirst = parseSlideDeck(deckWithBody("---\nlayout: default\n---\n# Explicit first"));
+  assert.equal(explicitFirst.slides.length, 1);
+  assert.equal(explicitFirst.slides[0].layout, "default");
+  assert.deepEqual(explicitFirst.errors, []);
+
+  const explicitCenter = parseSlideDeck(deckWithBody("---\nlayout: center\n---\n# Explicit center\n---\n# Later"));
+  assert.deepEqual(explicitCenter.slides.map((slide) => slide.layout), ["center", "default"]);
 });
 
 test("fenced and indented separators stay in their original slide", () => {
@@ -259,6 +277,7 @@ test("slide deck creation emits valid metadata and metadata patches preserve unk
   assert.deepEqual(created.meta, { theme: "auto", aspectRatio: "16:9" });
   assert.deepEqual(created.errors, []);
   assert.equal(created.slides.length, 1);
+  assert.equal(created.slides[0].layout, "cover");
   assert.equal(created.slides[0].markdown, "\n# 产品 发布会\n\n\n\n");
   const blank = createInitialSlideDeck("\n");
   assert.deepEqual(readDocumentMetadata(blank), { title: "未命名演示", tags: [] });
@@ -302,6 +321,55 @@ test("slide page dashboard patches preserve raw metadata and reject invalid valu
   assert.equal(patchSlidePageMeta(raw, { layout: "diagonal" }), raw);
   assert.equal(patchSlidePageMeta(raw, { background: "javascript:alert(1)" }), raw);
   assert.equal(patchSlidePageMeta(raw, { className: "arbitrary" }), raw);
+  const withUnknown = 'layout: center # keep comment\nbackground: "#101827"\ncustom: keep-me\nnested:\n  keep: true\n---';
+  assert.equal(
+    patchSlidePageMeta(withUnknown, { background: "#0f172a" }),
+    'layout: center # keep comment\nbackground: "#0f172a"\ncustom: keep-me\nnested:\n  keep: true\n---',
+  );
+  assert.equal(
+    patchSlidePageMeta(withUnknown, { background: null }),
+    'layout: center # keep comment\ncustom: keep-me\nnested:\n  keep: true\n---',
+  );
   const malformed = 'layout: "broken\n---';
   assert.equal(patchSlidePageMeta(malformed, { layout: "center" }), malformed);
+});
+
+test("slide outline groups page titles and headings with source lines and global occurrences", () => {
+  const raw = deckWithBody([
+    "---",
+    "layout: cover",
+    "---",
+    "# Cover",
+    "## Intro",
+    "---",
+    "Plain page without a heading",
+    "---",
+    "# Repeat",
+    "### Details",
+    "---",
+    "# Repeat",
+  ].join("\n"));
+  const toc = extractSlideTocFromMarkdown(raw);
+  assert.deepEqual(toc.map((slide) => ({ index: slide.index, title: slide.title, layout: slide.layout })), [
+    { index: 0, title: "Cover", layout: "cover" },
+    { index: 1, title: "无标题页", layout: "default" },
+    { index: 2, title: "Repeat", layout: "default" },
+    { index: 3, title: "Repeat", layout: "default" },
+  ]);
+  assert.deepEqual(toc.map((slide) => slide.headings.map((heading) => heading.text)), [
+    ["Cover", "Intro"],
+    [],
+    ["Repeat", "Details"],
+    ["Repeat"],
+  ]);
+  assert.deepEqual(toc[2].headings[0].occurrence, 0);
+  assert.deepEqual(toc[3].headings[0].occurrence, 1);
+  const sourceLines = raw.split("\n");
+  for (const slide of toc) {
+    assert.equal(sourceLines[slide.line - 1], slide.index === 1 ? "Plain page without a heading" : "# Repeat".replace("Repeat", slide.title));
+    for (const heading of slide.headings) {
+      assert.match(sourceLines[heading.line - 1], new RegExp(heading.text + "$"));
+    }
+  }
+  assert.deepEqual(extractSlideTocFromMarkdown("# Ordinary\n\n## Document"), []);
 });

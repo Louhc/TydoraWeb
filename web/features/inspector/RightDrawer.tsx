@@ -15,6 +15,7 @@ import {
   ListTree,
   Lock,
   Pin,
+  Presentation,
   Search,
   ShieldCheck,
   Trash2,
@@ -26,6 +27,7 @@ import {
   extractRawFrontmatterBlock,
   mergeLegacyTags,
   patchDocumentMetadata,
+  parseFrontmatter,
   readDocumentMetadata,
 } from "@shared/frontmatter-format";
 import { extractLegacyBodyTags } from "@shared/tydora-format";
@@ -38,6 +40,9 @@ import {
   type TocHeading,
 } from "../../utils/markdownMeta";
 import GlobalSearchPanel from "./GlobalSearchPanel";
+import SlidePageControls from "../slides/SlidePageControls";
+import type { SlideSelectionSnapshot } from "@/Editor/extensions/slide-editor-model";
+import { extractSlideTocFromMarkdown, type SlidePageMetaPatch } from "@shared/slides-format";
 
 export type RightDrawerTab = "search" | "toc" | "meta";
 
@@ -66,6 +71,10 @@ interface RightDrawerProps {
   onSelectSearchResult: (slug: string, line?: number, highlightQuery?: string) => void;
   onStartPull: (e: React.MouseEvent) => void;
   onJumpHeading: (heading: TocHeading) => void;
+  onJumpSlide?: (pageIndex: number, line: number) => void;
+  slideSelection?: SlideSelectionSnapshot | null;
+  onUpdateSlidePageMeta?: (pageIndex: number, patch: SlidePageMetaPatch) => boolean;
+  onSwitchToSource?: () => void;
   onTogglePin?: (slug: string, pinned: boolean) => void;
   onPublish?: (slug: string) => void;
   onUnpublish?: (slug: string) => void;
@@ -105,6 +114,10 @@ export default function RightDrawer({
   onSelectSearchResult,
   onStartPull,
   onJumpHeading,
+  onJumpSlide,
+  slideSelection,
+  onUpdateSlidePageMeta,
+  onSwitchToSource,
   onTogglePin,
   onPublish,
   onUnpublish,
@@ -139,6 +152,12 @@ export default function RightDrawer({
   }, [open, tab, onHydrateIndexes]);
 
   const toc = useMemo(() => extractTocFromMarkdown(md), [md]);
+  const isSlides = useMemo(() => {
+    const extracted = extractRawFrontmatterBlock(md);
+    return Boolean(extracted && parseFrontmatter(extracted.raw).kind === "slides");
+  }, [md]);
+  const slideToc = useMemo(() => isSlides ? extractSlideTocFromMarkdown(md) : [], [isSlides, md]);
+  const slideHeadingCount = useMemo(() => slideToc.reduce((count, slide) => count + slide.headings.length, 0), [slideToc]);
   const wordCount = useMemo(() => countMarkdownWords(md), [md]);
   const hasFrontmatter = Boolean(extractRawFrontmatterBlock(md));
   const hasBrokenFrontmatter = !hasFrontmatter && /^[^\S\n]*---[ \t]*\r?(?:\n|$)/.test(md);
@@ -297,7 +316,73 @@ export default function RightDrawer({
             onSelectResult={onSelectSearchResult}
           />
         ) : tab === "toc" ? (
-          toc.length === 0 ? (
+          isSlides ? (
+            slideToc.length === 0 ? (
+              <div className="text-xs text-[var(--text-tertiary)] py-10 text-center">
+                当前文档暂无可用 Slide
+              </div>
+            ) : (
+              <nav className="slide-toc space-y-2" aria-label="Slides 大纲">
+                {slideToc.map((slide) => {
+                  const slideCurrent = slideSelection?.pageIndex === slide.index;
+                  return (
+                    <section key={slide.index} className="slide-toc-group" data-slide-toc-group={slide.index + 1}>
+                      <button
+                        type="button"
+                        data-slide-toc={slide.index + 1}
+                        data-current-slide={slideCurrent ? "true" : undefined}
+                        aria-current={slideCurrent ? "location" : undefined}
+                        onClick={() => {
+                          setActiveHeading(null);
+                          onJumpSlide?.(slide.index, slide.line);
+                        }}
+                        title={`第 ${slide.index + 1} 页：${slide.title}`}
+                        className={`slide-toc-page w-full min-h-10 text-left py-2 px-2 rounded-md text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                          slideCurrent
+                            ? "bg-t-accent/15 text-[var(--accent)] font-semibold shadow-[inset_3px_0_0_var(--accent)]"
+                            : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        }`}
+                      >
+                        <span className="slide-toc-number">{String(slide.index + 1).padStart(2, "0")}</span>
+                        <span className="slide-toc-title">{slide.title}</span>
+                      </button>
+                      {slide.headings.length > 0 && (
+                        <div className="slide-toc-children mt-0.5 space-y-0.5">
+                          {slide.headings.map((heading) => {
+                            const headingKey = `${heading.line}:${heading.occurrence}`;
+                            const current = slideSelection
+                              ? slideSelection.headingText === heading.text && slideSelection.headingOccurrence === heading.occurrence
+                              : activeHeading === headingKey;
+                            return (
+                              <button
+                                key={headingKey}
+                                type="button"
+                                data-toc-heading={headingKey}
+                                aria-current={current ? "location" : undefined}
+                                onClick={() => {
+                                  setActiveHeading(headingKey);
+                                  onJumpHeading(heading);
+                                }}
+                                title={heading.text}
+                                className={`slide-toc-heading w-full min-h-8 text-left py-1.5 pr-2 rounded-md text-[11px] truncate transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                                  current
+                                    ? "bg-[var(--bg-hover)] text-[var(--accent)] font-medium"
+                                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                                }`}
+                                style={{ paddingLeft: (heading.level - 1) * 10 + 28 }}
+                              >
+                                {heading.text}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
+              </nav>
+            )
+          ) : toc.length === 0 ? (
             <div className="text-xs text-[var(--text-tertiary)] py-10 text-center">
               当前文档暂无标题
             </div>
@@ -334,6 +419,41 @@ export default function RightDrawer({
           )
         ) : (
           <div className="space-y-5 text-xs">
+            {isSlides && (
+              <section className="slide-current-inspector space-y-2.5" data-current-slide-inspector="1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider flex items-center gap-1.5">
+                    <Presentation className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
+                    当前页面 · Slide {String((slideSelection?.pageIndex ?? 0) + 1).padStart(2, "0")}
+                  </div>
+                  {slideSelection && (
+                    <span className="text-[10px] text-[var(--text-tertiary)] tabular-nums">
+                      {slideSelection.pageIndex + 1} / {slideSelection.pageCount}
+                    </span>
+                  )}
+                </div>
+                {slideSelection && onUpdateSlidePageMeta ? (
+                  <div className="rounded-lg bg-t-bg/60 p-3">
+                    <SlidePageControls
+                      key={slideSelection.pageIndex}
+                      raw={slideSelection.raw}
+                      pageIndex={slideSelection.pageIndex}
+                      defaultLayout={slideSelection.defaultLayout}
+                      disabled={readOnly || !slideSelection.editable}
+                      onPatch={(patch) => {
+                        void onUpdateSlidePageMeta(slideSelection.pageIndex, patch);
+                      }}
+                      onSwitchToSource={onSwitchToSource}
+                    />
+                  </div>
+                ) : (
+                  <p className="rounded-lg bg-t-bg/60 p-3 text-[11px] leading-relaxed text-[var(--text-tertiary)]">
+                    在即时渲染模式中定位光标后可编辑当前页；源码中的单页 Frontmatter 会完整保留。
+                  </p>
+                )}
+              </section>
+            )}
+
             {/* 1. 文章属性（含是否只读与只读保护入口） */}
             <section className="space-y-2.5">
               <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
@@ -638,7 +758,9 @@ export default function RightDrawer({
 
       {/* 底部快捷提示条 */}
       <div className="px-3 py-2 pb-safe bg-t-tertiary border-t border-t-border/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
-        <span className="tabular-nums truncate">{wordCount} 字 · {toc.length} 标题</span>
+        <span className="tabular-nums truncate">
+          {wordCount} 字 · {isSlides ? `${slideToc.length} 页 · ${slideHeadingCount} 标题` : `${toc.length} 标题`}
+        </span>
         <kbd
           className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-hover)] cursor-pointer hover:text-[var(--text-primary)] shrink-0"
           title="全局搜索 (Ctrl/Cmd+Shift+F)"

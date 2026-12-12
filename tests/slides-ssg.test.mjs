@@ -110,8 +110,11 @@ test("slides template has independent accessible structure, metadata and Demo ed
   assert.match(html, /<meta property="article:tag" content="demo">/);
   assert.match(html, /<link rel="canonical" href="https:\/\/blog.example.test\/demo\/nested\/deck.html">/);
   assert.match(html, /<main class="slides-shell" data-slides-theme="dark" data-slide-count="1">/);
-  assert.match(html, /class="slides-scroll"[^>]*role="region"/);
+  assert.match(html, /class="slides-scroll"[^>]*role="region"[^>]*aria-label="演示 &lt;标题&gt;，纵向滚动幻灯片"/);
+  assert.match(html, /class="slide-frame"[^>]*aria-roledescription="幻灯片"[^>]*aria-label="第 1 页，共 1 页"/);
   assert.match(html, /class="slide slide-layout-cover slide-class-lead slide-has-image"/);
+  assert.match(html, /class="slide-content slides-prose"/);
+  assert.doesNotMatch(html, /slide-content prose|\/prose\.css\?v=/);
   assert.match(html, /完整静态内容/);
   assert.match(html, /background-image:url\("\/demo\/assets\/slides\/cover\.png"\)/);
   assert.match(html, /href="\/demo\/edit\/\?file=nested%2Fdeck"/);
@@ -121,13 +124,58 @@ test("slides template has independent accessible structure, metadata and Demo ed
   assert.match(html, /<main class="slides-shell"[^>]*>/);
   assert.doesNotMatch(html, /<main class="slides-shell"[^>]*role="dialog"/);
   assert.match(html, /data-slides-play[^>]*aria-haspopup="dialog"/);
+  assert.match(html, /data-slides-controls role="group"/);
+  assert.match(html, /class="slides-title-row"/);
+  assert.match(html, /class="slides-count"/);
+  assert.match(html, /1 Slides/);
   assert.match(html, /data-slides-exit[^>]*hidden/);
-  assert.match(html, /data-slides-previous[^>]*disabled hidden/);
-  assert.match(html, /data-slides-next[^>]*hidden/);
+  assert.match(html, /data-slides-fullscreen[^>]*aria-pressed="false"[^>]*hidden/);
+  assert.match(html, /data-slides-help-button[^>]*aria-controls="slides-shortcuts"[^>]*aria-expanded="false"/);
+  assert.match(html, /data-slides-help[^>]*role="dialog"[^>]*aria-modal="false"[^>]*hidden/);
+  assert.match(html, /data-slides-help-scroll/);
+  assert.match(html, /data-slides-help-presentation hidden/);
+  assert.match(html, /Scroll Mode · 滚动阅读/);
+  assert.match(html, /Presentation Mode · 播放/);
+  assert.match(html, /<kbd>Shift<\/kbd> \+ <kbd>Space<\/kbd>/);
+  assert.match(html, /data-slides-previous[^>]*disabled/);
+  assert.doesNotMatch(html, /data-slides-previous[^>]*hidden/);
+  assert.match(html, /data-slides-next[^>]*disabled/);
+  assert.doesNotMatch(html, /data-slides-next[^>]*hidden/);
   assert.match(html, /id="slides-title"/);
-  assert.match(html, /aria-valuetext="第 1 页，共 1 页"/);
+  assert.match(html, /role="progressbar" aria-label="当前 Slide" aria-valuemin="0" aria-valuemax="1" aria-valuenow="1" aria-valuetext="第 1 页，共 1 页"/);
+  assert.match(html, /data-slides-controls role="group" aria-label="演示进度与控制"/);
+  assert.match(html, /class="slides-toolbar-link slides-edit-link"[^>]*>[\s\S]*?<span>编辑此文<\/span>/);
   assert.doesNotMatch(html, /article-shell|paper-workspace|window\.open/);
   assert.doesNotMatch(html, /<style class="slides-backgrounds">[^<]*<\/style><script>/);
+});
+
+test("slides template omits empty metadata and exposes scroll navigation boundaries", () => {
+  const html = renderSlidesArticlePage({
+    post: {
+      slug: "plain-deck",
+      displayTitle: "Plain Deck",
+      date: "",
+      tags: [],
+      slidesMeta: { theme: "auto", aspectRatio: "16:9" },
+      slides: [
+        { index: 0, id: "slide-1", layout: "cover", className: "", background: "", html: "<h1>Cover</h1>" },
+        { index: 1, id: "slide-2", layout: "default", className: "", background: "", html: "<h2>Content</h2>" },
+      ],
+      slideCount: 2,
+    },
+    hasMath: false,
+    searchIndex: [],
+    basePath: "",
+    assetVersion: "test-version",
+  });
+
+  assert.doesNotMatch(html, /class="slides-meta"|class="post-tags"/);
+  assert.match(html, /2 Slides/);
+  assert.match(html, /data-slides-previous[^>]*aria-label="上一页"[^>]*disabled/);
+  assert.doesNotMatch(html, /data-slides-previous[^>]*hidden/);
+  assert.match(html, /data-slides-next[^>]*aria-label="下一页"/);
+  assert.doesNotMatch(html, /data-slides-next[^>]*(?:disabled|hidden)/);
+  assert.match(html, /aria-valuenow="1"[^>]*aria-valuetext="第 1 页，共 2 页"/);
 });
 
 test("SSG renders ordered slides, shared Markdown features, unique anchors and list/search identity in Prod and Demo", async () => {
@@ -160,6 +208,9 @@ test("SSG renders ordered slides, shared Markdown features, unique anchors and l
       const prefix = basePath;
 
       assert.equal((deck.match(/class="slide-frame"/g) || []).length, 3);
+      assert.match(deck, /class="slide slide-layout-cover"/);
+      assert.equal((deck.match(/class="slide-content slides-prose"/g) || []).length, 3);
+      assert.doesNotMatch(deck, /slide-content prose|\/prose\.css\?v=/);
       assert.equal((deck.match(/id="slide-[123]-toc-0"/g) || []).length, 2);
       assert.match(deck, /id="slide-2-toc-0"/);
       assert.match(deck, /id="slide-3-toc-0"/);
@@ -178,7 +229,7 @@ test("SSG renders ordered slides, shared Markdown features, unique anchors and l
       assert.ok(deck.indexOf("行内公式") < deck.indexOf("第三页正文"));
       assert.match(deck, /class="slide slide-layout-center slide-class-compact"/);
       assert.match(deck, /class="slide slide-layout-section slide-has-image"/);
-      assert.match(deck, /<h1 id="slides-title">Deck YAML<\/h1>/);
+      assert.match(deck, /<h1 id="slides-title" title="Deck YAML">Deck YAML<\/h1>/);
       assert.match(deck, /<h1>Deck Cover<\/h1>/);
       assert.match(deck, /<title>Deck YAML · Slides · LOUHC&#39;s BLOG<\/title>/);
       assert.match(deck, /<meta property="og:title" content="Deck YAML">/);
@@ -217,8 +268,30 @@ test("SSG renders ordered slides, shared Markdown features, unique anchors and l
       const slidesCss = await readFile(path.join(staticDir, "static", "slides.css"), "utf8");
       const slidesJs = await readFile(path.join(staticDir, "static", "slides.js"), "utf8");
       assert.match(slidesCss, /scroll-snap-type: y mandatory/);
+      assert.match(slidesCss, /\.slides-prose h1/);
+      assert.match(slidesCss, /\.slides-prose \.callout/);
+      assert.match(slidesCss, /\.slides-prose \.tydora-math-block/);
+      assert.match(slidesCss, /\.slide-has-image \.slide-content/);
+      assert.match(slidesCss, /linear-gradient\(100deg, rgba\(15, 23, 42, 0\.88\)/);
       assert.match(slidesCss, /calc\(100cqw \* 0\.5625\)/);
+      assert.match(slidesCss, /\.slide-layout-default \.slides-prose/);
+      assert.match(slidesCss, /\.slide-layout-center \.slide-content/);
+      assert.match(slidesCss, /\.slide-layout-section \.slide-content/);
+      assert.match(slidesCss, /env\(safe-area-inset-bottom\)/);
+      assert.match(slidesCss, /@media \(max-width: 700px\)/);
       assert.match(slidesCss, /@media \(prefers-reduced-motion: reduce\)/);
+      assert.match(slidesJs, /function updateSlideContrast\(\)/);
+      assert.match(slidesJs, /slide-has-dark-background/);
+      assert.match(slidesJs, /function scrollToSlide\(index\)/);
+      assert.match(slidesJs, /function goToSlide\(index\)/);
+      assert.match(slidesJs, /function nextSlide\(\)/);
+      assert.match(slidesJs, /function previousSlide\(\)/);
+      assert.match(slidesJs, /function goToFirstSlide\(\)/);
+      assert.match(slidesJs, /function goToLastSlide\(\)/);
+      assert.match(slidesJs, /shell\.requestFullscreen\(\)/);
+      assert.match(slidesJs, /document\.exitFullscreen\(\)/);
+      assert.match(slidesJs, /fullscreenchange/);
+      assert.match(slidesJs, /container\.scrollTo\(\{ top: top, behavior: behavior \}\)/);
       assert.match(slidesJs, /slides-page-status/);
       assert.deepEqual(docs, originals, "SSG must not mutate source Markdown");
     } finally {

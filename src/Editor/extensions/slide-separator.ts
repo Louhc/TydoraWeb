@@ -1,14 +1,9 @@
 import { nodeInputRule } from "@tiptap/core";
-import HorizontalRule from "@tiptap/extension-horizontal-rule";
+import HorizontalRule, { type HorizontalRuleOptions } from "@tiptap/extension-horizontal-rule";
 import { Node } from "@tiptap/core";
 import { extractRawFrontmatterBlock, parseFrontmatter } from "@shared/frontmatter-format";
+import { getSlidePages, isSlidesDocument } from "./slide-editor-model";
 import { installMarkdownRuleOnce } from "./markdown-setup";
-
-function isSlidesDocument(doc: any): boolean {
-  const frontmatter = doc?.firstChild;
-  return frontmatter?.type.name === "frontmatter" &&
-    parseFrontmatter(String(frontmatter.attrs.raw || "")).kind === "slides";
-}
 
 function isSlidesMarkdown(source: string): boolean {
   const extracted = extractRawFrontmatterBlock(source);
@@ -22,7 +17,21 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;");
 }
 
-export const SlideAwareHorizontalRule = HorizontalRule.extend({
+export interface SlideAwareHorizontalRuleOptions extends HorizontalRuleOptions {
+  onOpenSlideInspector?: (pageIndex: number) => void;
+}
+
+export const SlideAwareHorizontalRule = HorizontalRule.extend<SlideAwareHorizontalRuleOptions>({
+  priority: 200,
+
+  addOptions() {
+    const parent = this.parent?.();
+    return {
+      HTMLAttributes: parent?.HTMLAttributes ?? {},
+      nextNodeType: parent?.nextNodeType ?? "paragraph",
+      onOpenSlideInspector: undefined,
+    };
+  },
   addAttributes() {
     return {
       marker: {
@@ -44,52 +53,93 @@ export const SlideAwareHorizontalRule = HorizontalRule.extend({
   },
 
   addNodeView() {
+    const onOpenSlideInspector = this.options.onOpenSlideInspector;
     return ({ node: initialNode, editor, getPos, HTMLAttributes }) => {
-      const dom = document.createElement("hr");
       let currentNode = initialNode;
-      for (const [name, value] of Object.entries(HTMLAttributes)) {
-        if (value !== null && value !== undefined) dom.setAttribute(name, String(value));
+      let position: number | undefined;
+      try {
+        position = getPos();
+      } catch {
+        position = undefined;
+      }
+      const slideBoundary = currentNode.attrs.marker === "---" &&
+        typeof position === "number" && position >= 0 &&
+        editor.state.doc.resolve(position).depth === 0 &&
+        isSlidesDocument(editor.state.doc);
+
+      if (!slideBoundary) {
+        const dom = document.createElement("hr");
+        for (const [name, value] of Object.entries(HTMLAttributes)) {
+          if (value !== null && value !== undefined) dom.setAttribute(name, String(value));
+        }
+        return {
+          dom,
+          update(updatedNode) {
+            if (updatedNode.type !== currentNode.type) return false;
+            currentNode = updatedNode;
+            return true;
+          },
+          ignoreMutation: () => true,
+        };
       }
 
+      const dom = document.createElement("div");
+      const rule = document.createElement("hr");
+      const label = document.createElement("span");
+      const settings = document.createElement("button");
+      dom.className = "slide-separator-node";
+      rule.className = "slide-separator";
+      label.className = "slide-separator-label";
+      label.setAttribute("aria-hidden", "true");
+      settings.type = "button";
+      settings.className = "slide-separator-settings";
+      settings.contentEditable = "false";
+      settings.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" x2="4" y1="21" y2="14"/><line x1="4" x2="4" y1="10" y2="3"/><line x1="12" x2="12" y1="21" y2="12"/><line x1="12" x2="12" y1="8" y2="3"/><line x1="20" x2="20" y1="21" y2="16"/><line x1="20" x2="20" y1="12" y2="3"/><line x1="2" x2="6" y1="14" y2="14"/><line x1="10" x2="14" y1="8" y2="8"/><line x1="18" x2="22" y1="16" y2="16"/></svg>';
+      settings.innerHTML += '<span>页面设置</span>';
+      for (const [name, value] of Object.entries(HTMLAttributes)) {
+        if (value !== null && value !== undefined) rule.setAttribute(name, String(value));
+      }
+      dom.append(rule, label, settings);
+
+      let targetPageIndex = 0;
       const sync = () => {
-        let slideIndex = -1;
         try {
-          const position = getPos();
-          if (
-            typeof position === "number" &&
-            currentNode.attrs.marker === "---" &&
-            editor.state.doc.resolve(position).depth === 0 &&
-            isSlidesDocument(editor.state.doc)
-          ) {
-            let separatorIndex = 0;
-            editor.state.doc.forEach((child, offset) => {
-              if (child.type.name !== currentNode.type.name || child.attrs.marker !== "---") return;
-              if (offset === position) slideIndex = separatorIndex;
-              separatorIndex++;
-            });
+          position = getPos();
+          const page = getSlidePages(editor.state.doc).find((candidate) => candidate.boundaryPos === position);
+          if (page && currentNode.attrs.marker === "---") {
+            targetPageIndex = page.index;
+            const pageNumber = page.index + 1;
+            dom.classList.remove("slide-config-opening");
+            rule.dataset.slideSeparator = "1";
+            rule.dataset.slideFrom = String(page.index);
+            rule.dataset.slideTo = String(pageNumber);
+            rule.dataset.slideLabel = `SLIDE ${String(pageNumber).padStart(2, "0")} · 第 ${pageNumber} 页`;
+            rule.setAttribute("aria-label", `第 ${pageNumber} 页开始`);
+            label.textContent = rule.dataset.slideLabel;
+            label.hidden = false;
+            settings.hidden = false;
+            settings.dataset.openSlideInspector = String(pageNumber);
+            settings.setAttribute("aria-label", `打开第 ${pageNumber} 页检查器`);
+            settings.title = `第 ${pageNumber} 页设置`;
+            return;
           }
         } catch {
-          slideIndex = -1;
         }
-
-        if (slideIndex >= 0) {
-          const nextPage = slideIndex + 2;
-          dom.classList.add("slide-separator");
-          dom.dataset.slideSeparator = "1";
-          dom.dataset.slideFrom = String(slideIndex + 1);
-          dom.dataset.slideTo = String(nextPage);
-          dom.dataset.slideLabel = `第 ${slideIndex + 1} 页结束 · 下一页 ${nextPage}`;
-          dom.setAttribute("aria-label", `第 ${slideIndex + 1} 页结束，下一页第 ${nextPage} 页`);
-        } else {
-          dom.classList.remove("slide-separator");
-          dom.removeAttribute("data-slide-separator");
-          dom.removeAttribute("data-slide-from");
-          dom.removeAttribute("data-slide-to");
-          dom.removeAttribute("data-slide-label");
-          dom.removeAttribute("aria-label");
-        }
+        dom.classList.add("slide-config-opening");
+        rule.removeAttribute("data-slide-separator");
+        rule.removeAttribute("data-slide-from");
+        rule.removeAttribute("data-slide-to");
+        rule.removeAttribute("data-slide-label");
+        rule.removeAttribute("aria-label");
+        label.hidden = true;
+        settings.hidden = true;
       };
 
+      settings.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onOpenSlideInspector?.(targetPageIndex);
+      });
       sync();
       editor.on("transaction", sync);
       return {
@@ -100,11 +150,21 @@ export const SlideAwareHorizontalRule = HorizontalRule.extend({
           sync();
           return true;
         },
+        stopEvent: (event) => event.target instanceof Element && Boolean(event.target.closest(".slide-separator-settings")),
         ignoreMutation: () => true,
         destroy() {
           editor.off("transaction", sync);
         },
       };
+    };
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      "Mod-Enter": ({ editor }) => {
+        if (!isSlidesDocument(editor.state.doc) || editor.state.selection.$from.parent.type.spec.code) return false;
+        return editor.commands.setHorizontalRule();
+      },
     };
   },
 
@@ -142,6 +202,7 @@ export const SlideAwareHorizontalRule = HorizontalRule.extend({
 
 export interface SlideFrontmatterOptions {
   onSwitchToSource?: () => void;
+  onOpenSlideInspector?: (pageIndex: number) => void;
 }
 
 export const SlideFrontmatter = Node.create<SlideFrontmatterOptions>({
@@ -153,7 +214,7 @@ export const SlideFrontmatter = Node.create<SlideFrontmatterOptions>({
   isolating: true,
 
   addOptions() {
-    return { onSwitchToSource: undefined };
+    return { onSwitchToSource: undefined, onOpenSlideInspector: undefined };
   },
 
   addAttributes() {
