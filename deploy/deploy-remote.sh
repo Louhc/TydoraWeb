@@ -3,7 +3,8 @@
 # 否则回退 git fetch origin main → 依赖有变则 ci → build → 重启 prod + demo → 分别 rebuild。
 set -euo pipefail
 cd /opt/TydoraWeb
-OLD=$(md5sum package-lock.json | cut -d' ' -f1)
+# postinstall applies the editor patches even when dependency versions stay fixed.
+OLD=$(git ls-tree HEAD -- package-lock.json patches)
 
 BUNDLE="/root/upload/tydora-main.bundle"
 if [ -f "$BUNDLE" ]; then
@@ -18,7 +19,7 @@ fi
 git reset --hard origin/main
 git log --oneline -1
 
-NEW=$(md5sum package-lock.json | cut -d' ' -f1)
+NEW=$(git ls-tree HEAD -- package-lock.json patches)
 if [ "$OLD" != "$NEW" ]; then
   npm ci --no-audit --no-fund
 fi

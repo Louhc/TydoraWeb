@@ -56,9 +56,16 @@ const DECK_BODY = [
   "",
   "行内公式 $a^2+b^2=c^2$。",
   "",
-  "| A | B |",
+  "| $x$ | B |",
   "| --- | --- |",
-  "| 1 | 2 |",
+  "| $y^2$ | text $z$ |",
+  "",
+  '<table style="min-width: 50px;">',
+  '<colgroup><col><col></colgroup><tbody>' +
+    '<tr><td><p><strong>Prover Time</strong></p></td><td><p><span data-latex="O(N\\log N)" data-type="inline-math"></span></p></td></tr>' +
+    '<tr><td><p><strong>Verifier Time</strong></p></td><td colspan="1" rowspan="1"><p><span data-latex="O(l)" data-type="inline-math"></span>(public input size)</p></td></tr>' +
+    '<tr><td>Proof Size</td><td><span data-type="inline-math" data-latex="O(1)"></span></td></tr></tbody>',
+  "</table>",
   "",
   "```js",
   "const divider = '---';",
@@ -222,6 +229,14 @@ test("SSG renders ordered slides, shared Markdown features, unique anchors and l
       assert.match(deck, /id="slide-3-toc-0"/);
       assert.equal((deck.match(/Repeated Heading/g) || []).length >= 2, true);
       assert.match(deck, /class="table-scroll"/);
+      assert.match(deck, /<td>text <span class="tydora-math-inline"><span class="katex">/);
+      const complexity = deck.slice(deck.indexOf("Prover Time"), deck.indexOf("</table>", deck.indexOf("Prover Time")));
+      assert.equal((complexity.match(/class="katex"/g) || []).length, 3);
+      assert.match(complexity, /O\(N\\log N\)<\/annotation>/);
+      assert.match(complexity, /O\(l\)<\/annotation>.*?<\/span>\(public input size\)/s);
+      for (const cell of ["th", "td"]) {
+        assert.ok(deck.includes(`<${cell}><span class="tydora-math-inline"><span class="katex">`));
+      }
       assert.match(deck, /class="code-block"/);
       assert.match(deck, /class="tydora-math-inline"/);
       assert.match(deck, /class="tydora-math-block"/);

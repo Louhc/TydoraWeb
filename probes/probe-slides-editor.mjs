@@ -254,6 +254,10 @@ try {
     "",
     "# One",
     "",
+    "| $x$ | Label |",
+    "| --- | --- |",
+    "| $y^2$ | text $z$ |",
+    "",
     "---",
     "layout: center # keep page layout comment",
     'background: "#101827"',
@@ -279,6 +283,10 @@ try {
   await cdp.replaceSource(customSource);
   await cdp.switchMode("wysiwym");
   await cdp.waitFor(`document.querySelectorAll('hr[data-slide-separator]').length === 2 && document.querySelectorAll('.ProseMirror .slide-frontmatter-node').length === 1 && getComputedStyle(document.querySelector('.ProseMirror .slide-frontmatter-node')).display === 'none' && !document.querySelector('[data-dashboard-kind="slide-page"]')`, "Slides 自定义内容解析");
+  assert.equal(await cdp.eval(`document.querySelectorAll('.ProseMirror table .katex').length`), 3);
+  const tableMd = await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`);
+  assert(tableMd.includes("| $x$ | Label |") && tableMd.includes("| $y^2$ | text $z$ |"), tableMd);
+  console.log("[PASS] Slides table math round trip");
   await cdp.eval(`document.querySelector('.slide-separator-settings[data-open-slide-inspector="2"]').click()`);
   await cdp.waitFor(`document.querySelector('[data-current-slide-inspector]')?.textContent.includes('Slide 02') && !!document.querySelector('[data-current-slide-inspector] [data-slide-page-layout]')`, "打开第 2 页检查器");
   const rendered = await cdp.eval(`(() => {

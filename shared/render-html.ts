@@ -651,8 +651,22 @@ const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
   disallowedTagsMode: "discard",
 };
 
-export function sanitizeRenderedHtml(rawHtml: string): string {
-  return sanitizeHtml(rawHtml, SANITIZE_OPTIONS);
+export function sanitizeRenderedHtml(rawHtml: string, stashInlineMath?: (latex: string) => string): string {
+  if (!stashInlineMath) return sanitizeHtml(rawHtml, SANITIZE_OPTIONS);
+  return sanitizeHtml(rawHtml, {
+    ...SANITIZE_OPTIONS,
+    transformTags: {
+      ...SANITIZE_OPTIONS.transformTags,
+      span(tagName, attribs) {
+        // Tiptap 的 HTML 表格不会经过 Markdown 行内规则。仅保留受控的 KaTeX 占位符。
+        const latex = attribs["data-latex"];
+        if (attribs["data-type"] === "inline-math" && latex?.trim()) {
+          return { tagName, attribs: { class: "tydora-math-inline" }, text: stashInlineMath(latex) };
+        }
+        return { tagName, attribs };
+      },
+    },
+  });
 }
 
 // ── Callout（15 种类型，与 src/Editor/extensions/callout.ts 同步） ─────────
@@ -1037,7 +1051,10 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
 
   // 统一 AST 级白名单消毒整篇 HTML（阻断实体混淆、斜杠属性、跨 token 拆分、恶意标签/样式）
   const rawHtml = md.render(protectedSrc);
-  let html = sanitizeRenderedHtml(rawHtml);
+  let html = sanitizeRenderedHtml(rawHtml, (latex) => {
+    hasMath = true;
+    return stashKatex(renderKatex(latex, false));
+  });
   for (const [placeholder, katexHtml] of katexPlaceholders) {
     html = html.split(placeholder).join(katexHtml);
   }
