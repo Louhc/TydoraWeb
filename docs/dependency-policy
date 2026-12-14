@@ -1,0 +1,28 @@
+# Dependency Policy
+
+Follow this checklist before adding or upgrading any dependency, including development tools and one-off CLI packages.
+
+## 1. Confirm necessity
+
+- Check whether existing code or already-installed dependencies suffice before introducing a new package.
+
+## 2. Verify package identity
+
+- Cross-check the exact package name, scope, publisher, and version against the upstream project's official documentation or source repository, as well as the intended registry (`npm` or `crates.io`).
+- Registry presence alone does not establish identity.
+- **Never** use `npx` or an install command to test a guessed package name.
+
+## 3. Audit security and provenance
+
+- Review the release history, package provenance (when available), and any install or build scripts.
+- Check for version-specific advisories in the [GitHub Advisory Database](https://github.com/advisories) (for npm/JS) or [RustSec](https://rustsec.org/) (for Rust/crates).
+- If package identity is unclear or a security concern remains unresolved, leave the dependency out and report the issue.
+
+## 4. Pin, inspect, and report
+
+- Pin the reviewed version explicitly.
+- Inspect the lockfile diff for unexpected registry sources and transitive dependencies.
+- In your final response, report:
+  - The pinned version
+  - Verification sources consulted
+  - Any remaining risks or notable lockfile changes

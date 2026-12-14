@@ -608,3 +608,74 @@ export const notesApi = {
     return (await res.json()) as UploadPaperResponse;
   },
 };
+
+import { SLIDE_LAYOUTS, SLIDE_CLASS_NAMES, isValidSlideBackground, type SlideLayout, type SlideClassName } from "@shared/slides-format";
+
+export interface RenderedSlide {
+  index: number;
+  id: string;
+  startLine: number;
+  layout: SlideLayout;
+  className?: SlideClassName;
+  background?: string;
+  html: string;
+}
+interface Diagnostic {
+  code: string;
+  severity: "error" | "warning";
+  line?: number;
+  page?: number;
+  reason: string;
+  remedy: string;
+}
+export interface RenderedDeck {
+  theme: "light" | "dark";
+  slides: RenderedSlide[];
+  warnings: Diagnostic[];
+}
+
+function validDiagnostic(d: Diagnostic) {
+  return d && typeof d.code === "string" && ["error", "warning"].includes(d.severity)
+    && typeof d.reason === "string" && typeof d.remedy === "string"
+    && [d.line, d.page].every(n => n === undefined || (Number.isSafeInteger(n) && n > 0));
+}
+
+async function slideRequest(route: "render" | "pdf", body: unknown, signal: AbortSignal) {
+  const res = await fetch(API_BASE + "/slides/" + route, {
+    method: "POST", credentials: "same-origin", redirect: "error", cache: "no-store",
+    headers: buildAuthHeaders({ "content-type": "application/json" }),
+    body: JSON.stringify(body), signal,
+  });
+  if (res.ok) return res;
+  const data = await res.json().catch(() => null);
+  const diagnostics: Diagnostic[] = Array.isArray(data?.diagnostics) ? data.diagnostics.filter(validDiagnostic) : [];
+  const messages: Record<number, string> = {
+    401: "请重新登录后重试", 413: "文件过大，请压缩图片或拆分讲稿", 426: "请刷新页面后重试",
+    429: "操作频繁，请稍后重试", 503: "打印服务暂不可用，请稍后重试", 504: "打印超时，请稍后重试",
+  };
+  throw new ApiError(res.status, diagnostics.filter(d => d.severity === "error").map(d =>
+    (d.page ? "第 " + d.page + " 页" : d.line ? "第 " + d.line + " 行" : "") + d.reason + d.remedy
+  ).join("；") || messages[res.status] || "导出请求失败，请检查稿件后重试", { code: diagnostics[0]?.code });
+}
+
+export async function renderSlides(markdown: string, resolvedTheme: RenderedDeck["theme"], signal: AbortSignal) {
+  const res = await slideRequest("render", { markdown, resolvedTheme }, signal);
+  const deck: RenderedDeck = await res.json();
+  if (!deck || !["light", "dark"].includes(deck.theme) || !Array.isArray(deck.slides) || !deck.slides.length
+    || !deck.slides.every((s, i) => s && s.index === i && s.id === "slide-" + (i + 1)
+      && Number.isSafeInteger(s.startLine) && s.startLine > 0 && typeof s.html === "string"
+      && SLIDE_LAYOUTS.includes(s.layout) && (s.className === undefined || SLIDE_CLASS_NAMES.includes(s.className))
+      && (s.background === undefined || (typeof s.background === "string" && isValidSlideBackground(s.background))))
+    || !Array.isArray(deck.warnings) || !deck.warnings.every(d => validDiagnostic(d) && d.code === "EMPTY_SLIDE" && d.severity === "warning"))
+    throw new ApiError(502, "渲染响应不完整，请刷新后重试");
+  return deck;
+}
+
+export async function requestSlidePdf(job: import("@shared/slides-export").PrintJob, signal: AbortSignal) {
+  const res = await slideRequest("pdf", job, signal);
+  const blob = await res.blob();
+  if (blob.type !== "application/pdf" || await blob.slice(0, 5).text() !== "%PDF-"
+    || !(await blob.slice(-64).text()).trimEnd().endsWith("%%EOF"))
+    throw new ApiError(502, "PDF 响应不完整，请重试");
+  return blob;
+}

@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { access, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createPaperMeta, createInitialSlideDeck, setPaperMeta } from "../server/dist/shared.mjs";
+import { createPaperMeta, createInitialSlideDeck, parseSlideDeck, renderTydoraMarkdown, setPaperMeta } from "../server/dist/shared.mjs";
+import { SLIDE_EXPORT_FIXTURES } from "./fixtures/slides-export.mjs";
 import { startBlogServer } from "../server/index.mjs";
 import { createSsgBuilder } from "../server/ssg/builder.mjs";
+import { renderSlideDeck } from "../server/ssg/render-slides.mjs";
 import { renderSlidesArticlePage } from "../server/ssg/templates.mjs";
 
 function readJsonBlock(html, id) {
@@ -346,6 +348,70 @@ test("SSG surfaces deck diagnostics, omits invalid presentation values and never
     assert.doesNotMatch(deck, /background-color:red;color:red|slide-class-arbitrary/);
     assert.match(conflictHtml, /class="article-shell"/);
     assert.doesNotMatch(conflictHtml, /class="paper-workspace"|class="slides-shell"/);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("shared Slides renderer exposes export fields without changing SSG aggregates", () => {
+  const fixture = SLIDE_EXPORT_FIXTURES.fourLayouts;
+  const result = renderSlideDeck(fixture.markdown, { basePath: "/demo" });
+  assert.deepEqual(result.slides.map((slide) => slide.startLine), fixture.slides.map((slide) => slide.startLine));
+  assert.deepEqual(result.slides.map((slide) => slide.layout), fixture.slides.map((slide) => slide.layout));
+  assert.deepEqual(result.slides.map((slide) => slide.id), ["slide-1", "slide-2", "slide-3", "slide-4"]);
+  assert.ok(result.slides.every((slide, index) => slide.index === index && typeof slide.html === "string"));
+  assert.equal(result.meta.theme, "light");
+  assert.equal(result.rendered.html, result.slides.map((slide) => slide.html).join("\n"));
+  assert.equal(result.rendered.readingMinutes > 0, true);
+  assert.deepEqual(result.errors, []);
+});
+
+test("SSG fixture baselines retain exact slide HTML, anchors, table math and historical diagnostics", async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "tydora-slides-export-baseline-"));
+  const docs = new Map([
+    ["mixed", { title: "Mixed", body: SLIDE_EXPORT_FIXTURES.mixed.markdown, updated: 100 }],
+    ["layouts", { title: "Layouts", body: SLIDE_EXPORT_FIXTURES.fourLayouts.markdown, updated: 200 }],
+    ["invalid", { title: "Invalid", body: SLIDE_EXPORT_FIXTURES.invalidConfig.markdown, updated: 300 }],
+  ]);
+
+  try {
+    const builder = createSsgBuilder({ vault: createTestVault(docs), staticDir: path.join(tmp, "static"), basePath: "/demo" });
+    await builder.rebuildAll();
+    for (const slug of docs.keys()) {
+      const markdown = docs.get(slug).body;
+      const parsed = parseSlideDeck(markdown);
+      const html = await readFile(path.join(tmp, "static", `${slug}.html`), "utf8");
+      assert.equal((html.match(/class="slide-frame"/g) || []).length, parsed.slides.length);
+      for (const slide of parsed.slides) {
+        const rendered = renderTydoraMarkdown(slide.markdown, {
+          headingIdPrefix: slide.headingIdPrefix,
+          basePath: "/demo",
+          wikiLinkResolver: () => null,
+        });
+        assert.ok(
+          html.includes(`<div class="slide-content slides-prose">${rendered.html}</div>`),
+          `${slug}: slide ${slide.index + 1} HTML differs from shared Markdown baseline`,
+        );
+      }
+      for (const error of parsed.errors) assert.match(html, new RegExp(`第 ${error.line} 行：`));
+    }
+
+    const mixed = await readFile(path.join(tmp, "static", "mixed.html"), "utf8");
+    assert.match(mixed, /<h1>混合文字<\/h1>/);
+    assert.ok(mixed.includes('<ruby class="md-ruby">漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>'));
+    assert.match(mixed, /<th>证明效率<\/th>/);
+    assert.match(mixed, /<td><span class="tydora-math-inline"><span class="katex">/);
+    assert.match(mixed, /O\(N\\log N\)<\/annotation>/);
+    assert.match(mixed, /<div class="tydora-math-block">/);
+    assert.match(mixed, /const<\/span> n = <span class="hljs-number">42<\/span>/);
+
+    const layouts = await readFile(path.join(tmp, "static", "layouts.html"), "utf8");
+    for (const layout of ["cover", "center", "section", "default"]) {
+      assert.match(layouts, new RegExp(`class="slide slide-layout-${layout}`));
+    }
+    assert.match(layouts, /<h2 id="slide-2-toc-0">居中<a class="heading-anchor"/);
+    assert.match(layouts, /slide-class-lead/);
+    assert.match(layouts, /slide-class-compact/);
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

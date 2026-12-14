@@ -64,16 +64,31 @@ export function readUtf8Body(req, limit = 16 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let len = 0;
+    let settled = false;
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
     req.on("data", (chunk) => {
-      chunks.push(chunk);
+      if (settled) return;
       len += chunk.length;
       if (len > limit) {
-        reject(new Error("request body too large"));
-        req.destroy();
+        chunks.length = 0;
+        const error = new Error("request body too large");
+        error.code = "BODY_TOO_LARGE";
+        fail(error);
+        req.resume();
+        return;
       }
+      chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
+    req.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    });
+    req.on("error", fail);
   });
 }
 

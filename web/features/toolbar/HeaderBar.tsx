@@ -17,7 +17,54 @@ import { BLOG_FRONTEND_URL, buildPostFrontendUrl } from "../../api/notesApi";
 import type { EditorMode } from "../../editor/commands";
 import type { SaveStatus } from "../../state/useAutoSave";
 
+import { useEffect, useRef, useState } from "react";
+import { useSlideExport } from "../slides/export/useSlideExport";
+import type { Draft } from "../slides/export/snapshot";
+
+function SlideExport({ draft }: { draft: Draft }) {
+  const { start, busy, status } = useSlideExport(draft);
+  const [open, setOpen] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const begin = () => setComposing(true);
+    const end = () => setComposing(false);
+    const outside = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("compositionstart", begin, true);
+    document.addEventListener("compositionend", end, true);
+    document.addEventListener("pointerdown", outside);
+    return () => {
+      document.removeEventListener("compositionstart", begin, true);
+      document.removeEventListener("compositionend", end, true);
+      document.removeEventListener("pointerdown", outside);
+    };
+  }, []);
+  return <div className="relative" ref={root} onMouseDown={e => e.preventDefault()}
+    onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
+    <button type="button" data-slide-export className="workspace-preview-button" aria-expanded={open}
+      disabled={busy || composing} onClick={() => setOpen(!open)}>{busy ? "生成中…" : "导出 ▾"}</button>
+    {open && <div className="absolute right-0 top-full mt-1 p-1 rounded-md shadow-lg bg-[var(--bg-secondary)] z-50">
+      <button type="button" className="workspace-preview-button" data-export-pdf disabled={busy || composing}
+        onClick={() => {
+          setOpen(false);
+          setDismissed(false);
+          void start("pdf", async (...args) => (await import("../slides/export/pdf")).pdf(...args));
+        }}>导出 PDF</button>
+    </div>}
+    <div role="status" aria-live="polite" data-export-status
+      className="absolute top-full mt-2 right-0 w-max max-w-xs text-sm bg-[var(--bg-secondary)] rounded-md shadow-lg z-40">
+      {!open && !dismissed && status && <div className="p-2">{status}
+        {!busy && <button type="button" className="ml-2" aria-label="关闭导出提示" onClick={() => setDismissed(true)}>×</button>}
+      </div>}
+    </div>
+  </div>;
+}
+
 interface HeaderBarProps {
+  slideDraft?: Draft;
   leftOpen: boolean;
   rightOpen: boolean;
   mode: EditorMode;
@@ -87,6 +134,7 @@ function SaveIndicator({
 }
 
 export default function HeaderBar({
+  slideDraft,
   leftOpen,
   rightOpen,
   mode,
@@ -150,6 +198,7 @@ export default function HeaderBar({
       </div>
 
       <div className="header-actions flex items-center justify-end gap-1 sm:gap-1.5">
+        {slideDraft && <SlideExport draft={slideDraft} />}
         <div className="flex items-center p-0.5 rounded-md bg-[var(--bg-secondary)]" role="group" aria-label="编辑模式">
           <button
             type="button"

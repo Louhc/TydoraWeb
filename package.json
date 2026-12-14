@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "npm run build:server && node --test tests/*.test.mjs",
+    "slides:browser:install": "browsers install chrome@159.0.8154.59 --path .cache/puppeteer --retry=3",
     "postinstall": "patch-package && node scripts/patch-tiptap-focus.mjs"
   },
   "dependencies": {
@@ -19,8 +20,12 @@
     "@codemirror/language": "6.12.4",
     "@codemirror/state": "6.7.0",
     "@codemirror/view": "6.43.4",
+    "@fontsource/noto-sans-jp": "5.3.2",
+    "@fontsource/noto-sans-sc": "5.3.2",
+    "@fontsource/roboto-mono": "5.3.1",
     "@lezer/highlight": "1.2.3",
     "@lezer/markdown": "1.6.4",
+    "@puppeteer/browsers": "3.3.2",
     "@tiptap/core": "3.27.1",
     "@tiptap/extension-blockquote": "3.27.1",
     "@tiptap/extension-bold": "3.27.1",
@@ -56,6 +61,7 @@
     "prosemirror-markdown": "1.13.5",
     "prosemirror-state": "1.4.4",
     "prosemirror-view": "1.41.9",
+    "puppeteer-core": "26.1.0",
     "react": "19.2.7",
     "react-dom": "19.2.7",
     "react-i18next": "17.0.11",

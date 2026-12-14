@@ -155,10 +155,11 @@ export async function startBlogServer(overrides = {}) {
         const guest = auth.resolveGuest(req);
         const pendingCookies = guest.setCookie ? [guest.setCookie] : [];
 
+        const noStore = req.method === "POST" && seg[0] === "slides" && ["render", "pdf"].includes(seg[1]) && seg.length === 2;
         const reply = (status, payload, extraHeaders = {}, extraCookies = []) => {
           sendJson(res, status, payload, {
             buildId,
-            extraHeaders,
+            extraHeaders: { ...(noStore ? { "cache-control": "no-store" } : {}), ...extraHeaders },
             cookies: [...pendingCookies, ...extraCookies],
           });
         };
@@ -176,6 +177,7 @@ export async function startBlogServer(overrides = {}) {
           guestId: guest.guestId,
           isAdmin,
           buildId,
+          basePath: BASE,
           reply,
           ensureFreshClient: (onBlocked) => {
             const stale = checkClientBuildVersion(req, { buildId, noAuth: NO_AUTH });

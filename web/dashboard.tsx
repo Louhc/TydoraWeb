@@ -1002,6 +1002,7 @@ function Workspace({
         {layout.rightOpen ? <div className="edge-grab right" title="收起抽屉" onMouseDown={layout.startPull("right")} /> : <div className="edge-reveal right" title="展开抽屉" onMouseDown={layout.startPull("right")} />}
 
         <HeaderBar
+          slideDraft={isSlides && !creating && store.activeSlug ? store : undefined}
           leftOpen={layout.leftOpen} rightOpen={layout.rightOpen} mode={mode}
           activeSlug={store.activeSlug} displayTitle={store.displayTitle}
           saveStatus={store.saveStatus} lastSaved={store.lastSaved} readOnly={store.readOnly}

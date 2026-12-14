@@ -45,6 +45,7 @@ export interface SlideTocEntry {
 }
 
 export interface SlideDeckError {
+  code?: "EMPTY_SLIDE";
   line?: number;
   message: string;
 }
@@ -419,7 +420,7 @@ export function parseSlideDeck(md: string): ParsedSlideDeck {
   const finishSlide = (end: number, emptyLine = slideBoundaryLine): void => {
     const markdown = markdownSlice(body, lines, slideStart, end);
     if (!markdown.trim()) {
-      errors.push({ line: emptyLine, message: "空白 Slide 已忽略；请移除多余分隔符或补充页面内容" });
+      errors.push({ code: "EMPTY_SLIDE", line: emptyLine, message: "空白 Slide 已忽略；请移除多余分隔符或补充页面内容" });
       return;
     }
     const id = `slide-${deck.slides.length + 1}`;

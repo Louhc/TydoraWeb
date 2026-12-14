@@ -1,8 +1,104 @@
 /**
- * 系统与辅助 API 路由：版本探针、登录/登出、图片上传、树标记、模板、全局搜索、全站重建。
+ * 系统与辅助 API 路由：版本探针、登录/登出、Slides 临时渲染、图片上传、树标记、模板、全局搜索、全站重建。
  */
 import { readRawBody, readUtf8Body } from "../http-utils.mjs";
-import { validateSlug } from "../dist/shared.mjs";
+import { resolveArticleTitle, validateSlug } from "../dist/shared.mjs";
+import { createPublishedWikiLinkResolver, renderSlideDeck } from "../ssg/render-slides.mjs";
+
+import { printPdf } from "../slides/print-pdf.mjs";
+
+async function replyPdf(ctx, body) {
+  const { res, reply, vault, buildId } = ctx;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  res.once("close", abort);
+  try {
+    const bytes = await printPdf(body, { signal: controller.signal, instance: vault, buildId });
+    if (!res.destroyed) {
+      res.writeHead(200, { ...RENDER_NO_STORE, "content-type": "application/pdf", "content-length": bytes.length });
+      res.end(bytes);
+    }
+  } catch (error) {
+    if (res.destroyed) return;
+    const status = [400, 413, 422, 503, 504].includes(error.status) ? error.status : 503;
+    const overflow = error.code === "PDF_OVERFLOW";
+    reply(status, status === 422 ? { error: "invalid_slides", diagnostics: [{
+      code: error.code, page: error.page, severity: "error",
+      reason: overflow ? "内容超出页面。" : "文字校验失败。",
+      remedy: overflow ? "请拆页或调整内容宽度后重试。" : "请检查字形与排版后重试。",
+    }] } : { error: status === 400 ? "bad_request" : status === 413 ? "request_too_large" :
+      status === 504 ? "print_timeout" : "print_unavailable" }, RENDER_NO_STORE);
+  } finally { res.off("close", abort); }
+}
+
+const RENDER_NO_STORE = { "cache-control": "no-store" };
+
+function isSameOriginRequest(req, isHttps) {
+  if (String(req.headers["sec-fetch-site"] || "").toLowerCase() === "cross-site") return false;
+  const origin = String(req.headers.origin || "").trim();
+  if (!origin) return true;
+  try {
+    const parsed = new URL(origin);
+    return parsed.protocol === (isHttps ? "https:" : "http:") && parsed.host === req.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+async function createRenderWikiResolver(vault, basePath) {
+  const entries = [];
+  for (const [slug, meta] of Object.entries(vault.getMeta())) {
+    if (!meta?.published) continue;
+    try {
+      const doc = await vault.readDoc(slug);
+      const { displayTitle } = resolveArticleTitle({
+        slug,
+        metadataTitle: typeof doc.title === "string" ? doc.title : "",
+        body: doc.body || "",
+      });
+      entries.push({ slug, displayTitle });
+    } catch {
+      continue;
+    }
+  }
+  return createPublishedWikiLinkResolver(entries, basePath);
+}
+
+function emptySlideDiagnostic(error) {
+  return {
+    code: "EMPTY_SLIDE",
+    severity: "warning",
+    ...(error.line ? { line: error.line } : {}),
+    reason: error.message,
+    remedy: "移除多余分隔符或补充页面内容后重试。",
+  };
+}
+
+function configDiagnostic(error) {
+  return {
+    code: "INVALID_CONFIG",
+    severity: "error",
+    ...(error.line ? { line: error.line } : {}),
+    reason: error.message,
+    remedy: "修正源文中标记的 Slides 配置后重试。",
+  };
+}
+
+function mathDiagnostic(slide) {
+  return {
+    code: "MATH_ERROR",
+    severity: "error",
+    page: slide.index + 1,
+    reason: "数学公式渲染失败或仍有未处理的数学节点。",
+    remedy: "检查该页公式语法后重试。",
+  };
+}
+
+export function hasMathFailure(html) {
+  return /class=["'][^"']*(?:katex-error|math-error)/.test(html)
+    || /<[^>]+\sdata-type=["'](?:inline|block|display)-math["']/.test(html)
+    || /<[^>]+\sdata-latex=/.test(html);
+}
 
 export async function handlePublicSystemRoutes(ctx) {
   const { req, seg, auth, buildId, reply } = ctx;
@@ -63,7 +159,85 @@ export async function handlePublicSystemRoutes(ctx) {
 }
 
 export async function handleSystemRoutes(ctx) {
-  const { req, url, seg, vault, auth, ssg, guestId, isAdmin = false, reply, ensureFreshClient, enforceDemoRate } = ctx;
+  const { req, url, seg, vault, auth, ssg, guestId, isAdmin = false, basePath = "", reply, ensureFreshClient, enforceDemoRate } = ctx;
+
+  if (req.method === "POST" && seg[0] === "slides" && ["render", "pdf"].includes(seg[1]) && seg.length === 2) {
+    if (!ensureFreshClient() || !enforceDemoRate(1)) return true;
+    if (!isSameOriginRequest(req, auth.isHttpsRequest(req))) {
+      req.resume();
+      reply(403, { error: "cross_origin" }, RENDER_NO_STORE);
+      return true;
+    }
+    const contentType = String(req.headers["content-type"] || "").toLowerCase().split(";", 1)[0].trim();
+    if (contentType !== "application/json") {
+      req.resume();
+      reply(400, { error: "bad_request" }, RENDER_NO_STORE);
+      return true;
+    }
+
+    const limit = seg[1] === "pdf" ? 24 * 1024 * 1024 : auth.noAuth ? 512 * 1024 : 16 * 1024 * 1024;
+    const declaredLength = Number(req.headers["content-length"] || 0);
+    if (Number.isFinite(declaredLength) && declaredLength > limit) {
+      req.resume();
+      reply(413, { error: "request_too_large" }, RENDER_NO_STORE);
+      return true;
+    }
+
+    let body;
+    try {
+      body = JSON.parse(await readUtf8Body(req, limit));
+    } catch (error) {
+      req.resume();
+      reply(error?.code === "BODY_TOO_LARGE" ? 413 : 400, {
+        error: error?.code === "BODY_TOO_LARGE" ? "request_too_large" : "bad_request",
+      }, RENDER_NO_STORE);
+      return true;
+    }
+    if (seg[1] === "pdf") {
+      await replyPdf(ctx, body);
+      return true;
+    }
+    const keys = body && typeof body === "object" && !Array.isArray(body) ? Object.keys(body).sort() : [];
+    if (
+      !body || typeof body !== "object" || Array.isArray(body)
+      || keys.length !== 2 || keys[0] !== "markdown" || keys[1] !== "resolvedTheme"
+      || typeof body.markdown !== "string"
+      || (body.resolvedTheme !== "light" && body.resolvedTheme !== "dark")
+    ) {
+      reply(400, { error: "bad_request" }, RENDER_NO_STORE);
+      return true;
+    }
+
+    try {
+      const wikiLinkResolver = await createRenderWikiResolver(vault, basePath);
+      const result = renderSlideDeck(body.markdown, { basePath, wikiLinkResolver });
+      const warnings = result.errors.filter((error) => error.code === "EMPTY_SLIDE").map(emptySlideDiagnostic);
+      const configDiagnostics = result.errors.filter((error) => error.code !== "EMPTY_SLIDE").map(configDiagnostic);
+      const diagnostics = [...warnings, ...configDiagnostics];
+      if (!configDiagnostics.length && result.slides.length === 0) {
+        diagnostics.push({
+          code: "EMPTY_DECK",
+          severity: "error",
+          ...(warnings[0]?.line ? { line: warnings[0].line } : {}),
+          reason: "没有可导出的有效 Slide。",
+          remedy: "添加至少一页非空内容后重试。",
+        });
+      }
+      if (configDiagnostics.length || result.slides.length === 0) {
+        reply(422, { error: "invalid_slides", diagnostics }, RENDER_NO_STORE);
+        return true;
+      }
+      const mathDiagnostics = result.slides.filter((slide) => hasMathFailure(slide.html)).map(mathDiagnostic);
+      if (mathDiagnostics.length) {
+        reply(422, { error: "invalid_slides", diagnostics: [...warnings, ...mathDiagnostics] }, RENDER_NO_STORE);
+        return true;
+      }
+      reply(200, { theme: result.meta.theme === "auto" ? body.resolvedTheme : result.meta.theme, slides: result.slides, warnings }, RENDER_NO_STORE);
+    } catch {
+      reply(500, { error: "render_failed" }, RENDER_NO_STORE);
+    }
+    return true;
+  }
 
   // 上传图片 POST /api/assets
   if (req.method === "POST" && seg[0] === "assets" && seg.length === 1) {

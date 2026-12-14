@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { SLIDE_EXPORT_FIXTURES } from "./fixtures/slides-export.mjs";
 import {
   createInitialSlideDeck,
   createPaperMeta,
@@ -155,6 +156,7 @@ test("consecutive, leading and trailing separators report located empty-slide di
   assert.deepEqual(deck.slides.map((slide) => slide.markdown), ["# One\n", "# Two\n"]);
   assert.deepEqual(deck.errors.map((error) => error.line), [4, 7, 9]);
   assert.ok(deck.errors.every((error) => /空白 Slide/.test(error.message)));
+  assert.ok(deck.errors.every((error) => error.code === "EMPTY_SLIDE"));
 
   const empty = parseSlideDeck(deckWithBody(""));
   assert.equal(empty.slides.length, 0);
@@ -372,4 +374,38 @@ test("slide outline groups page titles and headings with source lines and global
     }
   }
   assert.deepEqual(extractSlideTocFromMarkdown("# Ordinary\n\n## Document"), []);
+});
+
+test("slides export fixtures preserve independent page, source-line and legacy diagnostic baselines", () => {
+  for (const name of ["single", "three", "twenty", "fourLayouts", "emptyPages", "fenced"]) {
+    const fixture = SLIDE_EXPORT_FIXTURES[name];
+    const original = fixture.markdown;
+    const deck = parseSlideDeck(fixture.markdown);
+    assert.equal(fixture.markdown, original, `${name}: source mutation`);
+    assert.equal(deck.slides.length, fixture.slides.length, `${name}: page count`);
+    assert.deepEqual(deck.errors.map((error) => error.line), fixture.warnings, `${name}: warning lines`);
+    for (const [index, expected] of fixture.slides.entries()) {
+      const slide = deck.slides[index];
+      assert.equal(slide.index, index, `${name}: index`);
+      assert.equal(slide.id, `slide-${index + 1}`, `${name}: id`);
+      assert.equal(slide.headingIdPrefix, `slide-${index + 1}-`, `${name}: heading prefix`);
+      assert.equal(slide.startLine, expected.startLine, `${name}: source line`);
+      assert.ok(slide.markdown.includes(expected.title), `${name}: page order`);
+      if (expected.layout) assert.equal(slide.layout, expected.layout, `${name}: layout`);
+      if (expected.className) assert.equal(slide.className, expected.className, `${name}: class`);
+      if (expected.background) assert.equal(slide.background, expected.background, `${name}: background`);
+    }
+  }
+
+  const invalid = parseSlideDeck(SLIDE_EXPORT_FIXTURES.invalidConfig.markdown);
+  assert.equal(invalid.slides.length, 2);
+  assert.deepEqual(invalid.errors.map((error) => error.line), [SLIDE_EXPORT_FIXTURES.invalidConfig.line]);
+  assert.match(invalid.errors[0].message, /layout 仅支持 default、center、cover 或 section/);
+  assert.equal(invalid.errors[0].code, undefined);
+  assert.equal(invalid.slides[1].layout, "default");
+
+  const empty = parseSlideDeck(SLIDE_EXPORT_FIXTURES.emptyDeck.markdown);
+  assert.equal(empty.slides.length, 0);
+  assert.deepEqual(empty.errors.map((error) => error.line), SLIDE_EXPORT_FIXTURES.emptyDeck.warnings);
+  assert.match(empty.errors[0].message, /空白 Slide 已忽略/);
 });

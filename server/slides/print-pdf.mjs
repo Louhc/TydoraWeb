@@ -1,0 +1,267 @@
+import { readFile } from "node:fs/promises";
+import { launchBrowser } from "./browser.mjs";
+import { allowedAttr, bodyTags, frames, inlineStyles, isValidSlideBackground,
+  SLIDE_LAYOUTS, SLIDE_CLASS_NAMES } from "../dist/shared.mjs";
+
+const dist = new URL("../../web/dist/", import.meta.url);
+const active = new Set();
+export const activePrints = () => active.size;
+
+function failure(status, code, page) {
+  return Object.assign(new Error(code), { status, code, page });
+}
+
+function requireValid(ok) {
+  if (!ok) throw failure(400, "INVALID_PRINT_JOB");
+}
+function fields(obj, keys) {
+  requireValid(obj && typeof obj === "object" && !Array.isArray(obj) && Object.keys(obj).every(k => keys.includes(k)));
+}
+
+export function validatePrintJob(job) {
+  fields(job, ["theme", "slides", "images"]);
+  requireValid(["light", "dark"].includes(job.theme) && Array.isArray(job.slides) && job.slides.length && Array.isArray(job.images));
+  const tooLarge = () => { throw failure(413, "PRINT_TOO_LARGE"); };
+  if (job.slides.length > 200 || job.images.length > 200) tooLarge();
+  let pixels = 0, nodes = 0, expanded = 0;
+  const used = new Set();
+  const dimensions = job.images.map((image, i) => {
+    fields(image, ["id", "bytes", "mime"]);
+    requireValid(image.id === i && image.mime === "image/png" && typeof image.bytes === "string");
+    const bytes = Buffer.from(image.bytes, "base64");
+    requireValid(bytes.length >= 33 && bytes.toString("base64") === image.bytes
+      && bytes.subarray(0, 16).toString("hex") === "89504e470d0a1a0a0000000d49484452");
+    const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20);
+    requireValid(width && height);
+    if (width > 16384 || height > 16384 || width * height > 16000000 || (pixels += width * height) > 40000000) tooLarge();
+    return [width, height];
+  });
+  function reference(id) {
+    requireValid(Number.isInteger(id) && id >= 0 && id < dimensions.length);
+    used.add(id);
+    if ((expanded += job.images[id].bytes.length) > 48000000) tooLarge();
+  }
+  function visit(node, depth, math) {
+    if (++nodes > 60000 || depth > 64) tooLarge();
+    if (typeof node === "string") return;
+    fields(node, ["tag", "attrs", "children", "image"]);
+    requireValid(bodyTags.has(node.tag) && Array.isArray(node.children) && node.attrs && typeof node.attrs === "object" && !Array.isArray(node.attrs));
+    const inMath = math || node.attrs.class === "katex";
+    for (const [name, value] of Object.entries(node.attrs))
+      requireValid(typeof value === "string" && allowedAttr(name, value, inMath));
+    if (["svg", "path", "line"].includes(node.tag)) requireValid(inMath);
+    if (["img", "hr", "br"].includes(node.tag)) requireValid(!node.children.length);
+    if (node.tag === "img") reference(node.image);
+    else requireValid(node.image === undefined);
+    for (const child of node.children) visit(child, depth + 1, inMath);
+  }
+  for (const [i, slide] of job.slides.entries()) {
+    fields(slide, ["index", "layout", "className", "background", "nodes"]);
+    requireValid(slide.index === i && SLIDE_LAYOUTS.includes(slide.layout) && Array.isArray(slide.nodes)
+      && (slide.className === undefined || SLIDE_CLASS_NAMES.includes(slide.className)));
+    if (typeof slide.background === "number") reference(slide.background);
+    else if (slide.background !== undefined) requireValid(typeof slide.background === "string"
+      && !/^(\/|https?:)/i.test(slide.background) && isValidSlideBackground(slide.background));
+    for (const child of slide.nodes) visit(child, 0, false);
+  }
+  requireValid(used.size === dimensions.length);
+  return dimensions;
+}
+
+async function stylesFor(slides, buildId) {
+  const manifest = JSON.parse(await readFile(new URL("slides-export-manifest.json", dist), "utf8"));
+  if (buildId && buildId !== "dev" && manifest.version !== buildId) throw failure(503, "PRINT_VERSION");
+  const [base, overrides] = await Promise.all([
+    readFile(new URL(manifest.style, dist), "utf8"),
+    readFile(new URL("../../web/features/slides/export/export.css", import.meta.url), "utf8"),
+  ]);
+  return inlineStyles(manifest, slides, base + "\n" + overrides, async src => {
+    const data = await readFile(new URL(src, dist));
+    if (data.toString("ascii", 0, 4) !== "wOF2") throw failure(503, "PRINT_FONT");
+    return data.toString("base64");
+  });
+}
+
+// Executed by CDP only. Reader-supplied scripts and external requests remain disabled.
+async function measure(dimensions) {
+  const pages = [...document.querySelectorAll(".slide-frame")];
+  const sources = new Set([...document.images].map(img => img.src));
+  for (const el of document.querySelectorAll(".slide-has-image"))
+    sources.add(el.style.backgroundImage.slice(5, -2));
+  await Promise.all([...sources].map(async src => {
+    const image = new Image();
+    image.src = src;
+    try { await image.decode(); } catch { throw Error("INVALID_PIXEL"); }
+    if (!dimensions.some(([w,h]) => image.naturalWidth === w && image.naturalHeight === h)) throw Error("INVALID_PIXEL");
+  }));
+  void document.body.offsetHeight;
+  await document.fonts.ready;
+  if ([...document.fonts].some(f => f.status === "error")) throw Error();
+
+  // Trace the loaded glyph mask at 8x into SVG contours. Only rt loses its text object.
+  for (const rt of document.querySelectorAll("ruby > rt")) {
+    const style = getComputedStyle(rt);
+    const { width, height } = rt.getBoundingClientRect();
+    if (!rt.textContent || !width || !height) continue;
+    const canvas = document.createElement("canvas");
+    const w = canvas.width = Math.ceil(width * 8), h = canvas.height = Math.ceil(height * 8);
+    if (w * h > 4000000) throw Error();
+    const ctx = canvas.getContext("2d");
+    ctx.scale(8, 8);
+    ctx.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
+    ctx.textAlign = "center";
+    const m = ctx.measureText(rt.textContent);
+    ctx.fillText(rt.textContent, width / 2, (height + m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2, width);
+    const mask = ctx.getImageData(0, 0, w, h).data;
+    const filled = (x, y) => x >= 0 && y >= 0 && x < w && y < h && mask[(y * w + x) * 4 + 3] > 127;
+    const edges = new Map();
+    function edge(a, b) {
+      if (!edges.has(a)) edges.set(a, []);
+      edges.get(a).push(b);
+    }
+    const stride = w + 1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (filled(x,y)) {
+      const a = y * stride + x, b = a + stride;
+      if (!filled(x,y-1)) edge(a,a+1);
+      if (!filled(x+1,y)) edge(a+1,b+1);
+      if (!filled(x,y+1)) edge(b+1,b);
+      if (!filled(x-1,y)) edge(b,a);
+    }
+    let d = "";
+    for (const start of edges.keys()) {
+      while (edges.has(start)) {
+        let p = start;
+        d += "M" + p % stride + " " + Math.floor(p / stride);
+        do {
+          const next = edges.get(p);
+          const q = next.pop();
+          if (!next.length) edges.delete(p);
+          if (q !== start && edges.get(q)?.[0] - q !== q - p) d += "L" + q % stride + " " + Math.floor(q / stride);
+          p = q;
+        } while (p !== start);
+        d += "Z";
+      }
+    }
+    if (!d) throw Error();
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+    svg.style.cssText = "display:block;width:" + width + "px;height:" + height + "px";
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("fill", "currentColor");
+    svg.append(path);
+    rt.replaceChildren(svg);
+  }
+
+  for (const [i, frame] of pages.entries()) {
+    const box = frame.getBoundingClientRect();
+    const outside = r => r.width && r.height && (r.left < box.left - .6 || r.top < box.top - .6
+      || r.right > box.right + .6 || r.bottom > box.bottom + .6);
+    for (const el of frame.querySelectorAll("*")) {
+      if (el.closest("svg,.katex-html") && !el.matches(".katex-html")) continue;
+      if ([...el.getClientRects()].some(outside) || (el.matches(".slide,.slide-content,pre,table,.table-scroll,.katex-display,.code-block")
+        && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1))) return i + 1;
+    }
+  }
+  return 0;
+}
+
+function expectedBlocks(slide) {
+  const blocks = [];
+  const readings = new Set();
+  let text = "";
+  function flush(code = false) {
+    if (text.trim()) blocks.push({ text: code ? text.replace(/\n$/, "") : text.trim().replace(/\s+/g, " "), code });
+    text = "";
+  }
+  function visit(node, code = false) {
+    if (typeof node === "string") { text += node; return; }
+    if (node.tag === "rt") {
+      const reading = node.children.filter(child => typeof child === "string").join("").trim();
+      if (reading) readings.add(reading);
+      return;
+    }
+    const block = /^(p|div|h[1-6]|pre|li|th|td|br|hr)$/.test(node.tag);
+    if (block || node.attrs.class === "katex") flush(code);
+    if (node.attrs.class === "katex") return;
+    for (const child of node.children) visit(child, code || node.tag === "pre");
+    if (block) flush(code || node.tag === "pre");
+  }
+  for (const node of slide.nodes) visit(node);
+  flush();
+  return { blocks, readings };
+}
+
+export async function verifyPdf(bytes, expected) {
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const task = getDocument({ data: Uint8Array.from(bytes), isEvalSupported: false, verbosity: 0 });
+  try {
+    const pdf = await task.promise;
+    if (pdf.numPages !== expected.length) throw failure(422, "PDF_TEXT_MISMATCH", Math.min(pdf.numPages, expected.length) || 1);
+    for (const [i, { blocks, readings }] of expected.entries()) {
+      const page = await pdf.getPage(i + 1);
+      const mismatch = () => { throw failure(422, "PDF_TEXT_MISMATCH", i + 1); };
+      if (Math.abs(page.view[2] - 840) > 1 || Math.abs(page.view[3] - 472.5) > 1) mismatch();
+      let remaining = (await page.getTextContent()).items.map(item => item.str || "").join("");
+      const body = blocks.map(b => b.text).join("");
+      for (const reading of readings) {
+        if (remaining.split(reading).length > body.split(reading).length) mismatch();
+      }
+      for (const block of blocks) {
+        const needle = block.text.replace(/\n/g, "");
+        const offset = remaining.indexOf(needle);
+        if (offset < 0) mismatch();
+        remaining = remaining.slice(offset + needle.length);
+      }
+    }
+  } finally { await task.destroy(); }
+}
+
+export async function printPdf(job, { signal, instance = "default", timeout = 30000, buildId, requiredVersion } = {}) {
+  const dimensions = validatePrintJob(job);
+  if (active.has(instance) || process.getuid?.() === 0) throw failure(503, "PRINT_UNAVAILABLE");
+  active.add(instance);
+  const deadline = AbortSignal.timeout(timeout);
+  const cancel = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  let browser, context;
+  const stop = () => browser?.process()?.kill();
+  cancel.addEventListener("abort", stop, { once: true });
+  try {
+    cancel.throwIfAborted();
+    const styles = await stylesFor(job.slides, buildId);
+    cancel.throwIfAborted();
+    browser = await launchBrowser({ timeout, signal: cancel, args: ["--disable-background-networking", "--disable-extensions", "--disable-sync",
+        "--disk-cache-size=1", "--js-flags=--max-old-space-size=256", "--host-resolver-rules=MAP * ~NOTFOUND"] });
+    cancel.throwIfAborted();
+    if (requiredVersion && (await browser.version()).split("/")[1] !== requiredVersion) throw failure(503, "PRINT_VERSION");
+    context = await browser.createBrowserContext();
+    const page = await context.newPage();
+    await page.setViewport({ width: 1120, height: 630 });
+    await page.setJavaScriptEnabled(false);
+    await page.setOfflineMode(true);
+    await page.setRequestInterception(true);
+    page.on("request", req => void (req.url().startsWith("data:") ? req.continue() : req.abort()).catch(() => {}));
+    await page.emulateMediaType("print");
+    await page.setContent('<!doctype html><html data-theme="' + (job.theme === "light" ? "white" : "dark")
+      + '"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; style-src \'unsafe-inline\'; base-uri \'none\'"><style>'
+      + styles + '</style></head><body class="slides-export-root"><main class="slides-shell" data-slides-theme="'
+      + job.theme + '">' + frames(job.slides, job.images) + "</main></body></html>");
+    const overflow = await page.evaluate(measure, dimensions);
+    if (overflow) throw failure(422, "PDF_OVERFLOW", overflow);
+    const bytes = await page.pdf({ preferCSSPageSize: true, printBackground: true, scale: 1,
+      displayHeaderFooter: false, tagged: false, timeout });
+    await verifyPdf(bytes, job.slides.map(expectedBlocks));
+    cancel.throwIfAborted();
+    return bytes;
+  } catch (err) {
+    if (deadline.aborted || err.name === "TimeoutError") throw failure(504, "PRINT_TIMEOUT");
+    if (err.message?.includes("INVALID_PIXEL")) throw failure(400, "INVALID_PIXEL");
+    if (err.status) throw err;
+    throw failure(503, "PRINT_UNAVAILABLE");
+  } finally {
+    cancel.removeEventListener("abort", stop);
+    await context?.close().catch(() => {});
+    await browser?.close().catch(stop);
+    active.delete(instance);
+  }
+}

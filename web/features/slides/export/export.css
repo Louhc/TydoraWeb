@@ -1,0 +1,22 @@
+@page { size: 1120px 630px; margin: 0 }
+html, body:has(.slides-shell) { margin: 0; height: auto; overflow: visible }
+*, *::before, *::after { box-sizing: border-box }
+.slides-export-root .slides-shell {
+  display: block; width: 1120px; padding: 0; --slides-canvas-height: 630px;
+  print-color-adjust: exact; -webkit-print-color-adjust: exact;
+}
+.slides-export-root .slide-frame { display: block; padding: 0; min-height: 0; container-type: normal }
+.slides-export-root .slide {
+  width: 1120px; min-height: 630px; margin: 0; box-shadow: none; border: none; border-radius: 0;
+}
+.slides-export-root .slide-content { min-height: 630px }
+.slides-export-root :is(pre, code) { font-family: var(--font-mono) }
+.slides-export-root .slides-prose * { filter: none; text-shadow: none }
+@media print {
+  .slide-frame:not(:last-child) { break-after: page }
+  .slides-export-root .slide-frame, .slides-export-root .slide { height: 630px }
+  .slides-export-root .slides-prose :is(pre, .table-scroll, .katex-display) { overflow: visible }
+}
+
+/* Preserve source paint order across positioned headings, math and tables. */
+.slides-export-root .slide-content > * { isolation: isolate; position: relative }

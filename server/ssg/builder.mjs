@@ -4,15 +4,13 @@
 import path from "node:path";
 import { unlink } from "node:fs/promises";
 import {
-  estimateReadingMinutes,
-  extractFrontmatterTags,
   parseFrontmatter,
   parsePaperMeta,
-  parseSlideDeck,
   renderTydoraMarkdown,
   resolveArticleTitle,
 } from "../dist/shared.mjs";
 import { syncBlogStaticAssets } from "./assets.mjs";
+import { createPublishedWikiLinkResolver, renderSlideDeck } from "./render-slides.mjs";
 import {
   postHref,
   renderAboutPage,
@@ -82,21 +80,7 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
       return (b.updated || 0) - (a.updated || 0);
     });
 
-    // slug 始终优先；标题与 basename 仅在所有文章间唯一时注册为别名。
-    const wikiMap = new Map();
-    const aliasOwners = new Map();
-    for (const e of rawEntries) {
-      wikiMap.set(e.slug, postHref(basePath, e.slug));
-      const aliases = new Set([e.displayTitle, e.slug.split("/").pop()].filter(Boolean));
-      for (const alias of aliases) {
-        if (!aliasOwners.has(alias)) aliasOwners.set(alias, e.slug);
-        else if (aliasOwners.get(alias) !== e.slug) aliasOwners.set(alias, null);
-      }
-    }
-    for (const [alias, owner] of aliasOwners) {
-      if (owner && !wikiMap.has(alias)) wikiMap.set(alias, postHref(basePath, owner));
-    }
-    const wikiLinkResolver = (target) => wikiMap.get(target) ?? null;
+    const wikiLinkResolver = createPublishedWikiLinkResolver(rawEntries, basePath);
 
     return rawEntries.map((entry) => {
       const frontmatter = parseFrontmatter(entry.body);
@@ -109,37 +93,11 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
       let slidesErrors = [];
 
       if (isSlides) {
-        const deck = parseSlideDeck(entry.body);
-        const renderedSlides = deck.slides.map((slide) => ({
-          slide,
-          rendered: renderTydoraMarkdown(slide.markdown, {
-            headingIdPrefix: slide.headingIdPrefix,
-            basePath,
-            wikiLinkResolver,
-          }),
-        }));
-        const words = renderedSlides.reduce((total, item) => total + item.rendered.words, 0);
-        rendered = {
-          html: renderedSlides.map((item) => item.rendered.html).join("\n"),
-          toc: renderedSlides.flatMap((item) => item.rendered.toc),
-          words,
-          readingMinutes: estimateReadingMinutes(words),
-          excerpt: renderedSlides.find((item) => item.rendered.excerpt.trim())?.rendered.excerpt || "",
-          tags: extractFrontmatterTags(entry.body),
-          hasMath: renderedSlides.some((item) => item.rendered.hasMath),
-          paperAnchors: renderedSlides.flatMap((item) => item.rendered.paperAnchors),
-          paperAnchorConflicts: Array.from(new Set(renderedSlides.flatMap((item) => item.rendered.paperAnchorConflicts))),
-        };
-        slides = renderedSlides.map(({ slide, rendered: slideRendered }) => ({
-          index: slide.index,
-          id: slide.id,
-          layout: slide.layout,
-          background: slide.background,
-          className: slide.className,
-          html: slideRendered.html,
-        }));
-        slidesMeta = deck.meta;
-        slidesErrors = deck.errors;
+        const slideResult = renderSlideDeck(entry.body, { basePath, wikiLinkResolver });
+        rendered = slideResult.rendered;
+        slides = slideResult.slides;
+        slidesMeta = slideResult.meta;
+        slidesErrors = slideResult.errors;
       } else {
         rendered = renderTydoraMarkdown(entry.body, {
           title: entry.displayTitle,

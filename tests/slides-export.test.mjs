@@ -1,0 +1,533 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { startBlogServer } from "../server/index.mjs";
+import { hasMathFailure } from "../server/routes/system.mjs";
+import { SLIDE_EXPORT_FIXTURES } from "./fixtures/slides-export.mjs";
+
+async function createHarness({ noAuth = false, basePath = "", buildId = "dev", rateLimit } = {}) {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "tydora-slides-render-test-"));
+  const server = await startBlogServer({
+    rootDir: path.join(tmp, "blog"),
+    staticDir: path.join(tmp, "static"),
+    assetsDir: path.join(tmp, "static", "assets"),
+    port: 0,
+    noAuth,
+    basePath,
+    buildId,
+    rateLimit,
+  });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  return {
+    tmp,
+    server,
+    origin,
+    base: `${origin}${basePath}`,
+    token: noAuth ? "" : await readFile(path.join(tmp, "blog", "token"), "utf8").then((value) => value.trim()),
+    async close() {
+      await new Promise((resolve) => server.close(resolve));
+      await rm(tmp, { recursive: true, force: true });
+    },
+  };
+}
+
+function renderRequest(harness, payload, options = {}) {
+  const headers = {
+    "content-type": "application/json",
+    origin: harness.origin,
+    "sec-fetch-site": "same-origin",
+    "x-client-version": options.clientVersion ?? "dev",
+    ...(harness.token ? { authorization: `Bearer ${harness.token}` } : {}),
+    ...options.headers,
+  };
+  if (options.omitVersion) delete headers["x-client-version"];
+  if (options.omitAuth) delete headers.authorization;
+  return fetch(`${harness.base}/api/slides/${options.route ?? "render"}`, {
+    signal: options.signal,
+    method: "POST",
+    headers,
+    body: typeof payload === "string" ? payload : JSON.stringify(payload === undefined ? { markdown: SLIDE_EXPORT_FIXTURES.single.markdown, resolvedTheme: "light" } : payload),
+  });
+}
+
+async function fileHashes(root) {
+  const result = new Map();
+  async function visit(directory, prefix = "") {
+    const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      const relative = `${prefix}${entry.name}`;
+      if (entry.isDirectory()) await visit(path.join(directory, entry.name), `${relative}/`);
+      else if (entry.isFile()) {
+        const bytes = await readFile(path.join(directory, entry.name));
+        result.set(relative, crypto.createHash("sha256").update(bytes).digest("hex"));
+      }
+    }
+  }
+  await visit(root);
+  return result;
+}
+
+async function seedWikiTargets(harness) {
+  const { vault } = harness.server._services;
+  await vault.createDoc("public-target", { title: "Public Target", body: "# Public Target" });
+  await vault.setMetaEntry("public-target", { published: true, publishedAt: 100 });
+  await vault.createDoc("private-target", { title: "Private Target", body: "# Private Target" });
+}
+
+function diagnostic(response, code) {
+  assert.equal(response.status, 422);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  return response.json().then((body) => {
+    assert.equal(body.error, "invalid_slides");
+    assert.equal(Object.hasOwn(body, "slides"), false);
+    assert.ok(body.diagnostics.some((item) => item.code === code));
+    for (const item of body.diagnostics) {
+      assert.ok(["error", "warning"].includes(item.severity));
+      assert.equal(typeof item.reason, "string");
+      assert.equal(typeof item.remedy, "string");
+      assert.ok(item.reason);
+      assert.ok(item.remedy);
+    }
+    return body;
+  });
+}
+
+test("POST slides/render shares rendering, instance paths and Wiki visibility without writes or body logs", async () => {
+  for (const demo of [false, true]) {
+    const harness = await createHarness({ noAuth: demo, basePath: demo ? "/demo" : "" });
+    const logs = [];
+    const originalConsole = { log: console.log, warn: console.warn, error: console.error };
+    console.log = (...args) => logs.push(args.join(" "));
+    console.warn = (...args) => logs.push(args.join(" "));
+    console.error = (...args) => logs.push(args.join(" "));
+    try {
+      await seedWikiTargets(harness);
+      const before = await fileHashes(harness.tmp);
+      const marker = `render-secret-marker-${demo ? "demo" : "prod"}`;
+      const markdown = SLIDE_EXPORT_FIXTURES.emptyPages.markdown.replace(
+        "# 第二页",
+        `# 第二页\n\n${marker}\n\n[[public-target]] [[private-target|Readable Private]] [[missing-target]]`,
+      );
+      const response = await renderRequest(harness, { markdown, resolvedTheme: "dark" });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      const body = await response.json();
+      assert.equal(body.theme, "light", "explicit theme wins over resolved editor theme");
+      assert.equal(body.slides.length, 2);
+      assert.deepEqual(body.warnings.map((item) => item.code), ["EMPTY_SLIDE", "EMPTY_SLIDE", "EMPTY_SLIDE"]);
+      assert.deepEqual(body.warnings.map((item) => item.line), [5, 8, 14]);
+      assert.ok(body.warnings.every((item) => item.severity === "warning"));
+      assert.deepEqual(body.slides.map((slide) => slide.startLine), SLIDE_EXPORT_FIXTURES.emptyPages.slides.map((slide) => slide.startLine));
+      assert.deepEqual(body.slides.map((slide) => slide.id), ["slide-1", "slide-2"]);
+      assert.ok(body.slides[1].html.includes(marker));
+      const prefix = demo ? "/demo" : "";
+      assert.ok(body.slides[1].html.includes(`<a class="wiki-link" href="${prefix}/public-target.html">public-target</a>`));
+      assert.ok(body.slides[1].html.includes('<span class="wiki-link wiki-link-unresolved">Readable Private</span>'));
+      assert.ok(body.slides[1].html.includes('<span class="wiki-link wiki-link-unresolved">missing-target</span>'));
+      assert.equal(Object.hasOwn(body.slides[0], "markdown"), false);
+      assert.equal(Object.hasOwn(body.slides[0], "headingIdPrefix"), false);
+      assert.equal(body.slides[0].startLine, SLIDE_EXPORT_FIXTURES.emptyPages.slides[0].startLine);
+      assert.equal(logs.join("\n").includes(marker), false, "request body entered server logs");
+      assert.deepEqual(await fileHashes(harness.tmp), before, "temporary rendering wrote files");
+    } finally {
+      Object.assign(console, originalConsole);
+      await harness.close();
+    }
+  }
+});
+
+test("POST slides/render enforces authentication, same origin, client version and strict JSON fields", async () => {
+  const harness = await createHarness({ buildId: "current-build" });
+  try {
+    const unauthorized = await renderRequest(harness, undefined, { omitAuth: true, clientVersion: "current-build" });
+    assert.equal(unauthorized.status, 401);
+    assert.equal(unauthorized.headers.get("cache-control"), "no-store");
+
+    const crossOrigin = await renderRequest(harness, undefined, {
+      clientVersion: "current-build",
+      headers: { origin: "https://attacker.invalid", "sec-fetch-site": "cross-site" },
+    });
+    assert.equal(crossOrigin.status, 403);
+    assert.equal(crossOrigin.headers.get("cache-control"), "no-store");
+
+    const crossScheme = await renderRequest(harness, undefined, {
+      clientVersion: "current-build",
+      headers: { origin: harness.origin.replace("http:", "https:") },
+    });
+    assert.equal(crossScheme.status, 403);
+
+    for (const options of [{ omitVersion: true }, { clientVersion: "old-build" }]) {
+      const stale = await renderRequest(harness, undefined, options);
+      assert.equal(stale.status, 426);
+      assert.equal(stale.headers.get("cache-control"), "no-store");
+    }
+
+    const invalidPayloads = [
+      null,
+      [],
+      {},
+      { markdown: 42, resolvedTheme: "light" },
+      { markdown: SLIDE_EXPORT_FIXTURES.single.markdown, resolvedTheme: "auto" },
+      { markdown: SLIDE_EXPORT_FIXTURES.single.markdown, resolvedTheme: "light", slug: "private-target" },
+      { markdown: SLIDE_EXPORT_FIXTURES.single.markdown, resolvedTheme: "light", assetsBase: "/demo/assets" },
+    ];
+    for (const payload of invalidPayloads) {
+      const response = await renderRequest(harness, payload, { clientVersion: "current-build" });
+      assert.equal(response.status, 400, JSON.stringify(payload));
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.equal(Object.hasOwn(await response.json(), "slides"), false);
+    }
+
+    const malformed = await renderRequest(harness, "{not-json", { clientVersion: "current-build" });
+    assert.equal(malformed.status, 400);
+    const wrongType = await renderRequest(harness, undefined, {
+      clientVersion: "current-build",
+      headers: { "content-type": "text/plain" },
+    });
+    assert.equal(wrongType.status, 400);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("POST slides/render returns 413 instead of a partial deck for oversized bodies", async () => {
+  const harness = await createHarness({ noAuth: true, basePath: "/demo" });
+  try {
+    const response = await renderRequest(harness, {
+      markdown: `---\ntype: slides\n---\n${"x".repeat(512 * 1024)}`,
+      resolvedTheme: "light",
+    });
+    assert.equal(response.status, 413);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(Object.hasOwn(await response.json(), "slides"), false);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("POST slides/render locates invalid config, empty decks, KaTeX failures and unconsumed math without partial slides", async () => {
+  const harness = await createHarness({ noAuth: true, basePath: "/demo" });
+  try {
+    const invalid = await renderRequest(harness, { markdown: SLIDE_EXPORT_FIXTURES.invalidConfig.markdown, resolvedTheme: "light" });
+    const invalidBody = await diagnostic(invalid, "INVALID_CONFIG");
+    assert.ok(invalidBody.diagnostics.some((item) => item.line === SLIDE_EXPORT_FIXTURES.invalidConfig.line));
+
+    const empty = await renderRequest(harness, { markdown: SLIDE_EXPORT_FIXTURES.emptyDeck.markdown, resolvedTheme: "light" });
+    await diagnostic(empty, "EMPTY_DECK");
+
+    const math = await renderRequest(harness, { markdown: SLIDE_EXPORT_FIXTURES.mathError.markdown, resolvedTheme: "light" });
+    const mathBody = await diagnostic(math, "MATH_ERROR");
+    assert.ok(mathBody.diagnostics.some((item) => item.page === 1));
+    assert.equal(JSON.stringify(mathBody).includes("\\def\\bad"), false);
+
+    assert.equal(hasMathFailure('<span data-type="inline-math" data-latex="x"></span>'), true);
+    assert.equal(hasMathFailure('<span data-latex="x">fallback</span>'), true);
+    assert.equal(hasMathFailure('<span class="katex"><math></math></span>'), false);
+  } finally {
+    await harness.close();
+  }
+});
+
+test("Vite emits a shared versioned Slides CSS, font and license manifest", { timeout: 120_000 }, async () => {
+  const build = spawnSync(process.execPath, [path.join("node_modules", "vite", "bin", "vite.js"), "build"], {
+    cwd: process.cwd(),
+    env: { ...process.env, TYDORA_BUILD_ID: "slides-export-contract" },
+    encoding: "utf8",
+    maxBuffer: 2 * 1024 * 1024,
+  });
+  assert.equal(build.status, 0, `${build.stdout}\n${build.stderr}`);
+  const manifest = JSON.parse(await readFile(path.join("web", "dist", "slides-export-manifest.json"), "utf8"));
+  assert.equal(manifest.version, "slides-export-contract");
+  assert.match(manifest.style, /^assets\/slides-export-[\w-]+\.css$/);
+  assert.deepEqual(manifest.weights, [400, 500, 600, 700]);
+  assert.deepEqual(manifest.families.ui, ["Noto Sans SC", "Noto Sans JP"]);
+  assert.deepEqual(manifest.families.mono, ["Roboto Mono"]);
+  assert.ok(manifest.fonts.length > 800);
+  assert.equal(new Set(manifest.fonts.map((font) => font.src)).size, manifest.fonts.length);
+  for (const family of [...manifest.families.ui, ...manifest.families.mono]) {
+    const weights = new Set(manifest.fonts.filter((font) => font.family === family).map((font) => font.weight));
+    assert.deepEqual([...weights].sort(), [400, 500, 600, 700], family);
+  }
+  assert.ok(manifest.fonts.some((font) => font.family === "Noto Sans SC" && font.unicodeRange?.includes("U+")));
+  assert.ok(manifest.fonts.some((font) => font.family === "KaTeX_Main" && font.weight === 400));
+
+  const css = await readFile(path.join("web", "dist", manifest.style), "utf8");
+  assert.match(css, /\.slides-prose/);
+  assert.match(css, /\.slide-layout-cover/);
+  assert.match(css, /\.slides-export-root/);
+  assert.doesNotMatch(css, /\.(?:woff|ttf)\)/);
+  for (const match of css.matchAll(/url\("\.\/fonts\/([^"]+\.woff2)"\)/g)) {
+    await stat(path.join("web", "dist", "assets", "fonts", match[1]));
+  }
+  for (const font of manifest.fonts) {
+    assert.match(font.src, /^assets\/fonts\/[\w.-]+-[\w-]+\.woff2$/);
+    await stat(path.join("web", "dist", font.src));
+  }
+  const licenses = new Map(manifest.licenses.map((license) => [license.id, license]));
+  for (const id of ["noto-sans-sc", "noto-sans-jp", "roboto-mono"]) {
+    assert.equal(licenses.get(id).spdx, "OFL-1.1");
+    assert.match(licenses.get(id).text, /SIL OPEN FONT LICENSE/);
+  }
+  assert.equal(licenses.get("katex").spdx, "MIT");
+  assert.match(licenses.get("katex").text, /Khan Academy/);
+});
+
+test("Vite dev serves Slides export assets with the client build version", { timeout: 30_000 }, async () => {
+  const { createServer } = await import("vite");
+  const server = await createServer({
+    configFile: path.join(process.cwd(), "vite.config.ts"),
+    logLevel: "error",
+    server: { host: "127.0.0.1", port: 0, strictPort: true },
+  });
+  try {
+    await server.listen();
+    const address = server.httpServer?.address();
+    assert.ok(address && typeof address === "object");
+    const origin = `http://127.0.0.1:${address.port}`;
+    for (const prefix of ["/edit/", "/demo/edit/"]) {
+      const response = await fetch(`${origin}${prefix}slides-export-manifest.json`);
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("content-type") || "", /^application\/json/);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      const manifest = await response.json();
+      assert.equal(manifest.version, process.env.TYDORA_BUILD_ID || "dev");
+      const css = await fetch(`${origin}${prefix}${manifest.style}`);
+      assert.equal(css.status, 200);
+      assert.match(css.headers.get("content-type") || "", /^text\/css/);
+      assert.match(await css.text(), /\.slides-export-root/);
+      const font = await fetch(`${origin}${prefix}${manifest.fonts[0].src}`);
+      assert.equal(font.status, 200);
+      assert.equal(font.headers.get("content-type"), "font/woff2");
+      assert.equal(Buffer.from(await font.arrayBuffer()).toString("ascii", 0, 4), "wOF2");
+    }
+  } finally {
+    await server.close();
+  }
+});
+
+test("POST slides/render applies Demo rate limits and returns generic 500 diagnostics", async () => {
+  const demo = await createHarness({
+    noAuth: true,
+    basePath: "/demo",
+    rateLimit: { windowMs: 60_000, ipMaxWrites: 1, guestMaxWrites: 1, globalMaxWrites: 10, maxBuckets: 10 },
+  });
+  try {
+    assert.equal((await renderRequest(demo)).status, 200);
+    const limited = await renderRequest(demo);
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get("cache-control"), "no-store");
+    assert.equal(Object.hasOwn(await limited.json(), "slides"), false);
+  } finally {
+    await demo.close();
+  }
+
+  const prod = await createHarness();
+  try {
+    const { vault } = prod.server._services;
+    const original = vault.getMeta;
+    vault.getMeta = () => { throw new Error("internal render failure"); };
+    const response = await renderRequest(prod);
+    assert.equal(response.status, 500);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const body = await response.json();
+    assert.deepEqual(body, { error: "render_failed" });
+    assert.equal(Object.hasOwn(body, "slides"), false);
+    vault.getMeta = original;
+  } finally {
+    await prod.close();
+  }
+});
+
+test("export resources use inert parsing, scoped paths, deduplication and anonymous images", async () => {
+  const { build } = await import("esbuild");
+  const { launchBrowser } = await import("../server/slides/browser.mjs");
+  const bundle = await build({ entryPoints: ["web/features/slides/export/resources.ts"], bundle: true,
+    define: { "import.meta.url": "location.href" }, format: "iife", globalName: "resources", write: false });
+  const browser = await launchBrowser({ timeout: 10000 });
+  try {
+    const page = await browser.newPage();
+    await page.setRequestInterception(true);
+    const requests = [];
+    page.on("request", r => {
+      requests.push(r.url());
+      void r.respond({ contentType: "text/html", body: "" });
+    });
+    await page.goto("http://localhost/demo/edit/");
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    await page.evaluate(async () => {
+      const { collect, imageURL, readImage, fontData } = resources;
+      function check(value) { if (!value) throw Error("resource contract"); }
+      const html = '<iframe src="/bad"></iframe><img src="/assets/x" srcset="/bad"><script>throw 1</script>';
+      const { images, slides } = collect({ slides: [0, 1].map(index => ({ index, html, background: "/demo/assets/x" })) });
+      check(images.length === 1 && images[0].uses.length === 4 && !JSON.stringify(slides).includes("/bad"));
+      for (const src of ["/assets/../x", "/assets/%252e%252e/x", "/assets/x%2fy", "/assets/%5c",
+        "http://localhost/assets/x", "https://a:b@example.org/x", "data:text/html,x"]) {
+        let rejected = false;
+        try { imageURL(src); } catch { rejected = true; }
+        check(rejected);
+      }
+      check(imageURL("/assets/x").href === "http://localhost/demo/assets/x");
+      check(imageURL("https://example.org/x").origin !== location.origin);
+      const controller = new AbortController();
+      for (const type of ["text/html", "image/png", "image/svg+xml"]) {
+        window.fetch = async (_, options) => {
+          check(options.redirect === "error" && options.credentials === "same-origin");
+          return new Response(type === "image/svg+xml"
+            ? '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><script>throw 1</script><image href="/bad"/><rect width="2" height="2"/></svg>'
+            : "invalid", { headers: { "content-type": type } });
+        };
+        const result = await readImage(images[0], controller.signal).catch(e => e);
+        if (type === "image/svg+xml") check(images[0].mime === "image/png");
+        else check(result.message.includes("1、2"));
+      }
+      await fontData("assets/fonts/x.woff2", [2], controller.signal).then(() => check(false), e => check(e.message.includes("2")));
+    });
+    assert.deepEqual(requests.filter(url => url.endsWith("/bad")), []);
+  } finally { await browser.close(); }
+});
+
+const sampleJob = { theme: "light", images: [], slides: [
+  { index: 0, layout: "default", nodes: [{ tag: "p", attrs: {}, children: ["证明效率 日本語"] }] },
+] };
+function pdfRequest(harness, body = sampleJob, options = {}) {
+  return renderRequest(harness, body, { ...options, route: "pdf" });
+}
+
+test("slides/pdf enforces auth, version, same origin, demo limits and strict page/image schema", async () => {
+  const prod = await createHarness({ buildId: "current" });
+  const demo = await createHarness({ basePath: "/demo", noAuth: true,
+    rateLimit: { windowMs: 60000, ipMaxWrites: 1, guestMaxWrites: 1, globalMaxWrites: 10, maxBuckets: 10 } });
+  try {
+    assert.equal((await pdfRequest(prod, sampleJob, { omitAuth: true })).status, 401);
+    assert.equal((await pdfRequest(prod, sampleJob, { clientVersion: "old" })).status, 426);
+    const send = (payload, headers) => pdfRequest(prod, payload, { clientVersion: "current", headers });
+    assert.equal((await send(sampleJob, { origin: "https://other.example" })).status, 403);
+    for (const patch of [{ theme: "auto" }, { html: "<script>" }, { slides: [] }, { images: [{ id: 0, mime: "image/svg+xml", bytes: "AAAA" }] },
+      ...[{ index: 1 }, { layout: "bad" }, { background: "https://example.org/" }, { background: 0 },
+        { nodes: [{ tag: "script", attrs: {}, children: [] }] },
+        { nodes: [{ tag: "img", image: 0, attrs: { src: "file:///x" }, children: [] }] },
+        { nodes: [{ tag: "p", attrs: { style: "color:url(x)" }, children: [] }] },
+      ].map(p => ({ slides: [{ ...sampleJob.slides[0], ...p }] }))]) {
+      const response = await send({ ...sampleJob, ...patch });
+      assert.equal(response.status, 400);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.doesNotMatch(await response.text(), /%PDF|script|file:/);
+    }
+    assert.equal((await pdfRequest(demo, { ...sampleJob, slides: Array(201).fill(sampleJob.slides[0]) })).status, 413);
+    assert.equal((await pdfRequest(demo)).status, 429);
+  } finally { await prod.close(); await demo.close(); }
+});
+
+test("slides/pdf prints native text and image-only pages, rejects missing text and overflow", async () => {
+  const { verifyPdf } = await import("../server/slides/print-pdf.mjs");
+  const h = await createHarness();
+  try {
+    const response = await pdfRequest(h, { ...sampleJob,
+      images: [{ id: 0, mime: "image/png", bytes: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" }],
+      slides: [...sampleJob.slides, { index: 1, layout: "center", nodes: [{ tag: "img", image: 0, children: [], attrs: {} }] }],
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "application/pdf");
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    assert.equal(Buffer.from(bytes.slice(0, 5)).toString(), "%PDF-");
+    await assert.rejects(verifyPdf(bytes, [{ blocks: [{ text: "证明效率 日本語丢字" }], readings: [] }, { blocks: [], readings: [] }]), { code: "PDF_TEXT_MISMATCH", page: 1 });
+    await assert.rejects(verifyPdf(bytes, [{ blocks: [{ text: "证明效率" }], readings: ["日本語"] }, { blocks: [], readings: [] }]),
+      { code: "PDF_TEXT_MISMATCH", page: 1 });
+    const long = { ...sampleJob, slides: [{ ...sampleJob.slides[0], nodes: Array(100).fill(sampleJob.slides[0].nodes[0]) }] };
+    await diagnostic(await pdfRequest(h, long), "PDF_OVERFLOW");
+  } finally { await h.close(); }
+});
+
+test("slides/pdf abort and unavailable browser never deliver partial output", async () => {
+  const h = await createHarness();
+  const original = process.env.TYDORA_SLIDES_BROWSER;
+  try {
+    process.env.TYDORA_SLIDES_BROWSER = path.join(h.tmp, "not-installed");
+    const res = await pdfRequest(h);
+    assert.equal(res.status, 503);
+    assert.doesNotMatch(await res.text(), /%PDF|not-installed/);
+    if (original) process.env.TYDORA_SLIDES_BROWSER = original;
+    else delete process.env.TYDORA_SLIDES_BROWSER;
+    const { printPdf, activePrints } = await import("../server/slides/print-pdf.mjs");
+    await assert.rejects(printPdf(sampleJob, { timeout: 1 }), { status: 504 });
+    const controller = new AbortController();
+    const pending = pdfRequest(h, sampleJob, { signal: controller.signal });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    controller.abort();
+    await assert.rejects(pending, { name: "AbortError" });
+    for (let i = 0; i < 100 && activePrints(); i++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(activePrints(), 0);
+  } finally {
+    if (original) process.env.TYDORA_SLIDES_BROWSER = original;
+    else delete process.env.TYDORA_SLIDES_BROWSER;
+    await h.close();
+  }
+});
+
+test("slide names sanitize, fall back and avoid duplicate extensions", async () => {
+  const { build } = await import("esbuild");
+  const { outputFiles } = await build({ entryPoints: ["web/features/slides/export/snapshot.ts"],
+    bundle: true, format: "esm", write: false });
+  const { fileName } = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"));
+  for (const [displayTitle, slug, expected] of [
+    [" A/B? ", "", "A_B_.pdf"], ["CON.pdf", "", "_CON.pdf"], ["", "a/b", "b.pdf"],
+    [" . ", "", "Slides.pdf"], ["a.pdf.PDF", "", "a.pdf"], ["", "", "Slides.pdf"],
+  ]) assert.equal(fileName({ displayTitle, slug, format: "pdf" }), expected);
+});
+
+test("external worker reads anonymous CORS only and never follows redirects", async () => {
+  const { build } = await import("esbuild");
+  const { createServer } = await import("node:http");
+  const { launchBrowser } = await import("../server/slides/browser.mjs");
+  const worker = await build({ entryPoints: ["web/features/slides/export/external.worker.ts"], write: false });
+  const hits = [];
+  const source = createServer((req, res) => {
+    hits.push([req.url, req.headers.cookie, req.headers.referer]);
+    if (req.url !== "/denied") res.setHeader("access-control-allow-origin", "*");
+    if (req.url === "/redirect") res.writeHead(302, { location: "/never" });
+    res.end("test");
+  });
+  const host = createServer((req, res) => {
+    if (req.url === "/worker.js") {
+      res.writeHead(200, { "content-type": "text/javascript" });
+      res.end(worker.outputFiles[0].text);
+    } else {
+      res.writeHead(200, { "content-type": "text/html", "content-security-policy": "connect-src 'self'" });
+      res.end("<!doctype html>");
+    }
+  });
+  const browser = await launchBrowser();
+  try {
+    for (const server of [source, host]) await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+    const page = await browser.newPage();
+    await page.goto("http://127.0.0.1:" + host.address().port);
+    const result = await page.evaluate(async port => {
+      document.cookie = "probe=test";
+      const w = new Worker("/worker.js", { type: "module" });
+      const responses = [];
+      for (const route of ["/ok", "/denied", "/redirect"]) {
+        const blob = await new Promise((resolve, reject) => {
+          w.onmessage = e => resolve(e.data);
+          w.onerror = reject;
+          w.postMessage("http://127.0.0.1:" + port + route);
+        });
+        responses.push(blob && await blob.text());
+      }
+      w.terminate();
+      return responses;
+    }, source.address().port);
+    assert.deepEqual(result, ["test", null, null]);
+    assert.deepEqual(hits, ["/ok", "/denied", "/redirect"].map(route => [route, undefined, undefined]));
+  } finally {
+    await browser.close();
+    for (const server of [source, host]) {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  }
+});
