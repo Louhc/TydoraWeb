@@ -692,7 +692,7 @@ async function visualMatrix(client, origin) {
     return c.toDataURL().split(',')[1];
   })()`), "base64");
   const source = SLIDE_EXPORT_FIXTURES.fourLayouts.markdown
-    .replace("# 封面", "# 封面\n\n{{Hilite|yellow|{{Color|red|{{Ruby|漢字|かんじ}}}}}} 中文")
+    .replace("# 封面", "# 封面\n\n{{Hilite|yellow|{{Color|red|{{Ruby|漢字|かんじ}}}}}} {{Double|red|6|中文双下划线}}")
     .replace('"#101827"', '"/assets/probe.png"')
     .replace("## 居中", "## 居中\n\n![图片](/assets/probe.png)")
     .replace('"#334155"', '"#708090"')
@@ -841,7 +841,22 @@ async function comparePages(reader, baseline, isolated, bytes, label, playback) 
       const player = html && difference(await read(html[i]));
       const page = await doc.getPage(i+1);
       await page.render({canvasContext:ctx,viewport:page.getViewport({scale:4/3})}).promise;
-      results.push({ssg, pdf:difference(pixels()), player});
+      const printed = pixels();
+      if (i === 0) {
+        // The cover's red text cannot span 80 consecutive pixels. Count separate line bands.
+        let bands = 0, previous = false;
+        for (let y = 0; y < canvas.height; y++) {
+          let run = 0;
+          for (let x = 0; x < canvas.width && run < 80; x++) {
+            const p = (y * canvas.width + x) * 4;
+            run = printed[p] > 190 && printed[p+1] < 90 && printed[p+2] < 90 ? run + 1 : 0;
+          }
+          if (run >= 80 && !previous) bands++;
+          previous = run >= 80;
+        }
+        if (bands !== 2) throw new Error("PDF double underline bands: " + bands);
+      }
+      results.push({ssg, pdf:difference(printed), player});
     }
     await doc.destroy();
     return results;

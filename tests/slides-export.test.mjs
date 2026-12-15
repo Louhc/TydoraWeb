@@ -8,6 +8,7 @@ import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { startBlogServer } from "../server/index.mjs";
 import { hasMathFailure } from "../server/routes/system.mjs";
 import { SLIDE_EXPORT_FIXTURES } from "./fixtures/slides-export.mjs";
+import { allowedAttr, buildUnderlineCss } from "../server/dist/shared.mjs";
 
 async function createHarness({ noAuth = false, basePath = "", buildId = "dev", rateLimit } = {}) {
   const tmp = await mkdtemp(path.join(os.tmpdir(), "tydora-slides-render-test-"));
@@ -406,6 +407,71 @@ test("export resources use inert parsing, scoped paths, deduplication and anonym
     });
     assert.deepEqual(requests.filter(url => url.endsWith("/bad")), []);
   } finally { await browser.close(); }
+});
+
+test("Slides export accepts only complete underline styles emitted by buildUnderlineCss", () => {
+  const styles = ["straight", "wavy", "double", "dashed", "dotted"];
+  const colors = ["#e03131", "rgb(224, 49, 49)", "rgba(224, 49, 49, 0.5)", "var(--accent)"];
+  const widths = [undefined, "6", "2.5px", "1.2em", "0.8rem"];
+  for (const style of styles) for (const color of colors) for (const width of widths) {
+    const css = buildUnderlineCss(style, color, width).replace(/:\s+/g, ":").replace(/;\s+/g, ";");
+    assert.equal(allowedAttr("style", css, false), true, `${style} ${color} ${width}: ${css}`);
+  }
+  for (const value of [
+    "border-bottom:max(3px, 6px) double #e03131;padding-bottom:.12em",
+    "border-bottom:2.5px dotted var(--accent);padding-bottom:.12em",
+    "text-decoration-line:underline;text-decoration-style:wavy;text-decoration-color:rgb(224, 49, 49);text-decoration-thickness:2px;text-underline-offset:.18em;text-decoration-skip-ink:none",
+  ]) assert.equal(allowedAttr("style", value, false), true, value);
+  for (const value of [
+    "border-bottom:1px solid #e03131",
+    "border-bottom:2px double #e03131;padding-bottom:.12em",
+    "border-bottom:max(2px, 6px) double #e03131;padding-bottom:.12em",
+    "border-bottom:max(3px, 6px) double red;padding-bottom:.12em",
+    "border-bottom:1px solid #e03131;padding-bottom:.12em;background-image:url(x)",
+    "border-bottom:max(3px, 6px) double #e03131;padding-bottom:.12em;color:#fff",
+    "text-decoration-line:underline;text-decoration-style:solid;text-decoration-color:#e03131;text-decoration-thickness:2px;text-underline-offset:.18em;text-decoration-skip-ink:none",
+    "text-decoration-line:underline;text-decoration-style:wavy;text-decoration-color:#e03131;text-decoration-thickness:2px;text-underline-offset:.18em;text-decoration-skip-ink:none;color:#fff",
+  ]) assert.equal(allowedAttr("style", value, false), false, value);
+});
+
+test("Slides export keeps double and wavy underline styles through collection and PDF validation", async () => {
+  const { renderSlideDeck } = await import("../server/ssg/render-slides.mjs");
+  const { build } = await import("esbuild");
+  const { launchBrowser } = await import("../server/slides/browser.mjs");
+  const { validatePrintJob } = await import("../server/slides/print-pdf.mjs");
+  const deck = renderSlideDeck("---\ntype: slides\n---\n# 下划线\n\n{{Double|red|6|中文双下划线}} {{Wavy|blue|2|波浪}}");
+  assert.deepEqual(deck.errors, []);
+  const doubleCss = "border-bottom:max(3px, 6px) double #e03131;padding-bottom:.12em";
+  const wavyCss = "text-decoration-line:underline;text-decoration-style:wavy;text-decoration-color:#1c7ed6;text-decoration-thickness:2px;text-underline-offset:.18em;text-decoration-skip-ink:none";
+  assert.ok(deck.slides[0].html.includes(`style="${doubleCss}"`));
+  assert.ok(deck.slides[0].html.includes(`style="${wavyCss}"`));
+  const bundle = await build({ entryPoints: ["web/features/slides/export/resources.ts"], bundle: true,
+    define: { "import.meta.url": "location.href" }, format: "iife", globalName: "resources", write: false });
+  const browser = await launchBrowser({ timeout: 10000 });
+  try {
+    const page = await browser.newPage();
+    await page.setRequestInterception(true);
+    page.on("request", request => void request.respond({ contentType: "text/html", body: "" }));
+    await page.goto("http://localhost/demo/edit/");
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    const result = await page.evaluate(input => {
+      const content = resources.collect(input);
+      const styles = [];
+      const visit = nodes => {
+        for (const node of nodes) {
+          if (typeof node === "string") continue;
+          if (node.tag === "span" && node.attrs.class === "md-underline") styles.push(node.attrs.style);
+          visit(node.children);
+        }
+      };
+      visit(content.slides[0].nodes);
+      return { styles, job: { theme: "light", slides: content.slides, images: [] } };
+    }, { slides: deck.slides, theme: "light" });
+    assert.deepEqual(result.styles, [doubleCss, wavyCss]);
+    assert.doesNotThrow(() => validatePrintJob(result.job));
+  } finally {
+    await browser.close();
+  }
 });
 
 const sampleJob = { theme: "light", images: [], slides: [

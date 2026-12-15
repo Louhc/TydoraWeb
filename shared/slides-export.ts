@@ -13,17 +13,31 @@ export interface PrintJob { theme: "light" | "dark"; slides: PrintSlide[]; image
 export const bodyTags = new Set(("p div span h1 h2 h3 h4 h5 h6 ul ol li blockquote hr br strong b i em s del u " +
   "mark ruby rt sub sup table thead tbody tfoot tr th td caption pre code img a svg path line").split(" "));
 
+// Only accept complete underline styles emitted by buildUnderlineCss after HTML sanitization.
+const lineWidth = String.raw`\d+(?:\.\d+)?(?:px|em|rem)`;
+const color = String.raw`(?:#[\da-f]{3,8}|rgba?\([\d., ]+\))`;
+const plainColor = new RegExp(`^${color}$`, "i");
+const lineColor = String.raw`(?:${color}|var\(--accent\))`;
+const underlineBorder = new RegExp(
+  String.raw`^border-bottom:(?:max\(3px, *${lineWidth}\) double|${lineWidth} (?:solid|dashed|dotted)) ${lineColor};padding-bottom:\.12em$`, "i",
+);
+const wavyUnderline = new RegExp(
+  `^text-decoration-line:underline;text-decoration-style:wavy;text-decoration-color:${lineColor};` +
+  String.raw`text-decoration-thickness:${lineWidth};text-underline-offset:\.18em;text-decoration-skip-ink:none$`, "i",
+);
+
 export function allowedAttr(name: string, value: string, math: boolean) {
   if (name === "data-template-error") return value === "true" || value === "";
   if (name === "class") return !/(?:^| )(?:slides?[- ]|slides?$|katex-mathml|katex-error)/.test(value) && /^[\w -]+$/.test(value) && (math || value.split(" ").every(c =>
     /^(?:md-[\w-]+|hljs[\w-]*|language-[\w-]+|wiki-link(?:-unresolved)?|code-block|table-scroll|tydora-math-[\w-]+|katex(-display)?)$/.test(c)));
   if (/^(?:colspan|rowspan|start)$/.test(name)) return /^[1-9]\d{0,2}$/.test(value);
   if (name === "alt") return true;
+  if (name === "style" && (underlineBorder.test(value) || wavyUnderline.test(value))) return true;
   if (name === "style") return value.split(";").every(part => {
     if (!part) return true;
     const [key, v, extra] = part.split(":");
     if (!v || extra !== undefined) return false;
-    if (/^(color|background-color|--hilite-bg)$/.test(key)) return /^(#[\da-f]{3,8}|rgba?\([\d., ]+\))$/i.test(v);
+    if (/^(color|background-color|--hilite-bg)$/.test(key)) return plainColor.test(v);
     if (key === "text-align") return /^(left|center|right)$/.test(v);
     return math && /^(height|width|min-width|top|left|vertical-align|margin-(right|left)|padding-left|border-(?:top|bottom|right|left)-width|position)$/.test(key)
       && /^(relative|[-.\d]+(?:em|px|%)?)$/.test(v);
