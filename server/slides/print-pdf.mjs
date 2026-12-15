@@ -159,8 +159,11 @@ async function measure(dimensions) {
       || r.right > box.right + .6 || r.bottom > box.bottom + .6);
     for (const el of frame.querySelectorAll("*")) {
       if (el.closest("svg,.katex-html") && !el.matches(".katex-html")) continue;
-      if ([...el.getClientRects()].some(outside) || (el.matches(".slide,.slide-content,pre,table,.table-scroll,.katex-display,.code-block")
-        && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1))) return i + 1;
+      const scrollOverflow = el.matches(".katex-display")
+        ? el.scrollWidth > el.clientWidth + 1
+        : el.matches(".slide,.slide-content,pre,table,.table-scroll,.code-block")
+          && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
+      if ([...el.getClientRects()].some(outside) || scrollOverflow) return i + 1;
     }
   }
   return 0;
@@ -192,6 +195,24 @@ function expectedBlocks(slide) {
   return { blocks, readings };
 }
 
+function matchesBlocks(text, blocks, normalize) {
+  const content = normalize(text);
+  let cursor = 0;
+  for (const block of blocks) {
+    const needle = normalize(block.text);
+    const offset = content.indexOf(needle, cursor);
+    if (offset < 0) return false;
+    cursor = offset + needle.length;
+  }
+  return true;
+}
+
+// PDF.js may report wraps and wide indentation as EOL, and a font
+// change before punctuation as a space. Keep word boundaries intact.
+function layoutText(text) {
+  return text.replace(/\s+/g, " ").replace(/ ([,.;:!?])/g, "$1").trim();
+}
+
 export async function verifyPdf(bytes, expected) {
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const task = getDocument({ data: Uint8Array.from(bytes), isEvalSupported: false, verbosity: 0 });
@@ -202,16 +223,15 @@ export async function verifyPdf(bytes, expected) {
       const page = await pdf.getPage(i + 1);
       const mismatch = () => { throw failure(422, "PDF_TEXT_MISMATCH", i + 1); };
       if (Math.abs(page.view[2] - 840) > 1 || Math.abs(page.view[3] - 472.5) > 1) mismatch();
-      let remaining = (await page.getTextContent()).items.map(item => item.str || "").join("");
+      const { items } = await page.getTextContent();
+      const raw = items.map(item => item.str || "").join("");
       const body = blocks.map(b => b.text).join("");
       for (const reading of readings) {
-        if (remaining.split(reading).length > body.split(reading).length) mismatch();
+        if (raw.split(reading).length > body.split(reading).length) mismatch();
       }
-      for (const block of blocks) {
-        const needle = block.text.replace(/\n/g, "");
-        const offset = remaining.indexOf(needle);
-        if (offset < 0) mismatch();
-        remaining = remaining.slice(offset + needle.length);
+      if (!matchesBlocks(raw, blocks, text => text.replace(/\n/g, ""))) {
+        const lines = items.map(item => (item.str || "") + (item.hasEOL ? "\n" : "")).join("");
+        if (!matchesBlocks(lines, blocks, layoutText)) mismatch();
       }
     }
   } finally { await task.destroy(); }

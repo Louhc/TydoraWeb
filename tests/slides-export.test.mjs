@@ -443,6 +443,72 @@ test("slides/pdf prints native text and image-only pages, rejects missing text a
   } finally { await h.close(); }
 });
 
+test("slides/pdf accepts wrapped prose and indented code but rejects changed words", async () => {
+  const { verifyPdf } = await import("../server/slides/print-pdf.mjs");
+  const h = await createHarness();
+  try {
+    const prose = "The receiver verifies the signature and checks the commitment. ".repeat(4).trim();
+    const code = "struct Note {\n    bytes32 value;              // commitment\n}";
+    const response = await pdfRequest(h, { theme: "light", images: [], slides: [
+      { index: 0, layout: "default", nodes: [
+        { tag: "p", attrs: {}, children: [prose] },
+        { tag: "pre", attrs: {}, children: [{ tag: "code", attrs: {}, children: [code] }] },
+      ] },
+    ] });
+    assert.equal(response.status, 200);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    for (const changed of [prose.replace("receiver verifies", "receiververifies"), prose.replace("signature", "sign")]) {
+      await assert.rejects(verifyPdf(bytes, [{ blocks: [{ text: changed }, { text: code }], readings: [] }]),
+        { code: "PDF_TEXT_MISMATCH", page: 1 });
+    }
+  } finally { await h.close(); }
+});
+
+test("slides/pdf ignores KaTeX vertical scroll rounding and retains horizontal overflow detection", { timeout: 30_000 }, async () => {
+  const h = await createHarness();
+  let browser;
+  try {
+    const shortDeck = await (await renderRequest(h, {
+      markdown: String.raw`---
+type: slides
+---
+# 公式
+
+$$
+x=\left(R,\,B,\,\{NF_i\}_{i=0}^{m-1},\,\{C_j^{\text{out}}\}_{j=0}^{n-1}\right)
+$$`,
+      resolvedTheme: "light",
+    })).json();
+    const wideDeck = await (await renderRequest(h, {
+      markdown: `---\ntype: slides\n---\n# 超宽公式\n\n$$\n${Array(180).fill("x").join("+")}\n$$`,
+      resolvedTheme: "light",
+    })).json();
+    assert.ok(Array.isArray(shortDeck.slides), JSON.stringify(shortDeck));
+    assert.ok(Array.isArray(wideDeck.slides), JSON.stringify(wideDeck));
+    const { build } = await import("esbuild");
+    const { launchBrowser } = await import("../server/slides/browser.mjs");
+    const bundle = await build({ entryPoints: ["web/features/slides/export/resources.ts"], bundle: true,
+      define: { "import.meta.url": "location.href" }, format: "iife", globalName: "resources", write: false });
+    browser = await launchBrowser({ timeout: 10000 });
+    const page = await browser.newPage();
+    await page.setRequestInterception(true);
+    page.on("request", request => void request.respond({ contentType: "text/html", body: "" }));
+    await page.goto("http://localhost/demo/edit/");
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    const jobs = await page.evaluate(decks => decks.map(deck => {
+      const { slides, images } = resources.collect(deck);
+      return { theme: deck.theme, slides, images };
+    }), [shortDeck, wideDeck]);
+    const shortResponse = await pdfRequest(h, jobs[0]);
+    assert.equal(shortResponse.status, 200);
+    await shortResponse.arrayBuffer();
+    await diagnostic(await pdfRequest(h, jobs[1]), "PDF_OVERFLOW");
+  } finally {
+    await browser?.close();
+    await h.close();
+  }
+});
+
 test("slides/pdf abort and unavailable browser never deliver partial output", async () => {
   const h = await createHarness();
   const original = process.env.TYDORA_SLIDES_BROWSER;
