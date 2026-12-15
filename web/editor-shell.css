@@ -29,8 +29,9 @@
   background-color: var(--bg-primary);
 }
 :root[data-theme="black-yellow"] .workspace-mode-active { color: var(--accent); }
-.tree-depth-hover:hover {
-  background: linear-gradient(to right, transparent var(--tree-indent), var(--bg-hover) var(--tree-indent));
+:root[data-theme="black-yellow"] .sidebar-tree-body {
+  --tree-folder-color: #d8d3cb;
+  --tree-muted: #6b6660;
 }
 .side-right [role="tab"][aria-selected="true"] {
   color: var(--accent);

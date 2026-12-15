@@ -383,39 +383,14 @@ body {
 .tree-node-folded-toggle {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding-top: 2px;
-  padding-bottom: 2px;
-  padding-right: 10px;
-  min-height: 20px;
-  border-radius: 6px;
-  font-size: 12px;
-  color: var(--text-tertiary);
-  background: transparent;
-  box-shadow: inset 0 0 0 0 transparent;
+  gap: 6px;
+  padding: 5px 8px 5px calc(var(--tree-indent) + 8px);
   cursor: pointer;
   user-select: none;
-  -webkit-user-select: none;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
-
-.tree-node-folded-toggle:hover {
+.tree-node-folded-toggle.expanded .tree-folded-dots {
   color: var(--accent);
-  background: rgba(var(--accent-rgb, 137, 180, 250), 0.08);
-  box-shadow: inset 2px 0 0 var(--accent);
 }
-
-.tree-node-folded-toggle.expanded {
-  color: var(--accent);
-  background: rgba(var(--accent-rgb, 137, 180, 250), 0.1);
-  box-shadow: inset 2px 0 0 rgba(var(--accent-rgb, 137, 180, 250), 0.6);
-}
-
-.tree-node-folded-toggle.expanded:hover {
-  background: rgba(var(--accent-rgb, 137, 180, 250), 0.15);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
 .tree-folded-dots {
   font-family: var(--font-mono);
   letter-spacing: 0.14em;
@@ -424,16 +399,14 @@ body {
 
 .tree-folded-count {
   margin-left: auto;
-  font-size: 10px;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  opacity: 0.85;
+  font: 10.5px var(--font-mono);
+  color: var(--tree-muted, var(--text-tertiary));
 }
 
 .file-dot {
   background: #514d48;
 }
-.tree-row-active .file-dot {
+:is(.tree-row-active, .tree-row-selected) .file-dot {
   background: var(--accent);
   box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.08);
 }
@@ -442,12 +415,40 @@ body {
   opacity: 0.7;
 }
 
-.tree-row-active {
+/* Keep the entire row interactive, including the gutter before the highlight. */
+.tree-row, .tree-folder {
+  position: relative;
+  isolation: isolate;
+  min-height: 31px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.tree-folder {
+  color: var(--tree-folder-color, var(--text-primary));
+}
+.tree-folder .tree-chevron, .tree-folder .tree-muted {
+  color: var(--tree-muted, var(--text-tertiary));
+}
+.tree-folder .tree-chevron {
+  width: 11px;
+}
+.tree-row::before, .tree-folder::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 var(--tree-indent, 0px);
+  border-radius: 6px;
+  pointer-events: none;
+  z-index: -1;
+}
+.tree-depth-hover:hover, .tree-row-active, .tree-row-selected {
+  color: var(--text-primary);
+}
+.tree-depth-hover:hover::before {
+  background: var(--bg-hover);
+}
+.tree-row-active::before, .tree-row-selected::before, .tree-node-folded-toggle.expanded::before {
   background: var(--bg-surface);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 85%, transparent);
-}
-.tree-row-active:hover {
-  background: var(--bg-surface);
 }
 .side-mobile [data-mobile-note-more] {
   min-width: 44px;
@@ -457,19 +458,6 @@ body {
 .side-mobile [data-mobile-folder-create] {
   min-width: 40px;
   min-height: 40px;
-}
-
-/* 多选态（离开树后变淡但保留选区，对齐 VSCode/Tydora 语义） */
-.tree-row-selected {
-  background: rgba(var(--accent-rgb, 137, 180, 250), 0.16);
-}
-.sidebar-tree-body:focus-within .tree-row-selected {
-  outline: 1px solid rgba(var(--accent-rgb, 137, 180, 250), 0.45);
-  outline-offset: -1px;
-}
-.sidebar-tree-body.selection-inactive .tree-row-selected {
-  background: rgba(var(--accent-rgb, 137, 180, 250), 0.085);
-  outline-color: transparent;
 }
 
 /* 空白处拖动框选矩形（定位在 .sidebar-tree-body 内容坐标系内） */

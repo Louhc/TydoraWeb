@@ -84,6 +84,15 @@ function loadSortKey(): TreeSortKey {
   return "name-asc";
 }
 
+function treeIndent(depth: number) {
+  return depth === 0 ? 0 : 15 + (depth - 1) * 17;
+}
+
+function noteRowState(active: boolean, selected: boolean, selectionSize: number) {
+  if (active && !(selected && selectionSize > 1)) return "tree-row-active";
+  return selected ? "tree-row-selected" : "tree-depth-hover";
+}
+
 interface TreeNode {
   name: string;
   path: string;
@@ -1522,8 +1531,8 @@ export default function Sidebar({
     return (
       <React.Fragment key={`folded-${dirKey || "root"}`}>
         <div
-          className={`tree-node-folded-toggle${isGroupExpanded ? " expanded" : ""}`}
-          style={{ paddingLeft: depth * 14 + 6 }}
+          className={`tree-folder tree-node-folded-toggle${isGroupExpanded ? " expanded" : " tree-depth-hover"}`}
+          style={{ "--tree-indent": treeIndent(depth) + "px" } as React.CSSProperties}
           title={
             isGroupExpanded
               ? `收起「${folderLabel}」中已折叠的项目（${foldedNodes.length}）`
@@ -1556,7 +1565,7 @@ export default function Sidebar({
           <span className="tree-folded-count">{foldedNodes.length}</span>
         </div>
         {isGroupExpanded && (
-          <div className="tree-folded-group space-y-0.5">
+          <div className="tree-folded-group">
             {foldedNodes.map((child) => renderNode(child, depth))}
           </div>
         )}
@@ -1629,7 +1638,7 @@ export default function Sidebar({
             data-tree-path={note.slug}
             data-is-dir="0"
             className="w-full pr-2.5 py-1 rounded-md flex items-center gap-2 bg-[var(--bg-surface)]"
-            style={{ paddingLeft: depth * 14 + 10 }}
+            style={{ paddingLeft: treeIndent(depth) + 8 }}
           >
             <span
               className="file-dot w-[5px] h-[5px] rounded-full shrink-0"
@@ -1660,20 +1669,12 @@ export default function Sidebar({
       return (
         <div
           key={node.path}
-          style={{ "--tree-indent": depth * 14 + "px" } as React.CSSProperties}
+          style={{ "--tree-indent": treeIndent(depth) + "px" } as React.CSSProperties}
           data-tree-path={note.slug}
           data-is-dir="0"
           data-active={isActive ? "1" : "0"}
           onContextMenu={handleNoteContextMenu}
-          className={`tree-row w-full rounded-md flex items-center transition-colors ${
-            isSelected && selectedPaths.size > 1
-              ? "tree-row-selected text-[var(--text-primary)]"
-              : isActive
-                ? "tree-row-active text-[var(--text-primary)]"
-                : isSelected
-                  ? "tree-row-selected text-[var(--text-primary)]"
-                  : "tree-depth-hover text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          }${starred ? " starred" : ""}${dragPathSet.has(note.slug) ? " opacity-45" : ""}`}
+          className={`tree-row w-full rounded-md flex items-center transition-colors ${noteRowState(isActive, isSelected, selectedPaths.size)}${starred ? " starred" : ""}${dragPathSet.has(note.slug) ? " opacity-45" : ""}`}
         >
           <button
             type="button"
@@ -1682,8 +1683,8 @@ export default function Sidebar({
             title={note.slug}
             aria-label={`打开文章：${displayLabel}`}
             aria-current={isActive ? "page" : undefined}
-            className={`flex-1 min-w-0 text-left ${isMobile ? "pr-1" : "pr-2.5"} py-1.5 rounded-md flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset`}
-            style={{ paddingLeft: depth * 14 + 10 }}
+            className={`flex-1 min-w-0 text-left ${isMobile ? "pr-1" : "pr-2.5"} py-[5px] rounded-md flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset`}
+            style={{ paddingLeft: treeIndent(depth) + 8 }}
           >
             <span
               className="file-dot w-[5px] h-[5px] rounded-full shrink-0"
@@ -1803,8 +1804,8 @@ export default function Sidebar({
     return (
       <div key={node.path} className={`tree-branch${isDragTarget ? " drag-over-branch" : ""}`}>
         <div
-          style={{ "--tree-indent": depth * 14 + "px" } as React.CSSProperties}
-          className={`group flex items-center rounded-md transition-colors ${
+          style={{ "--tree-indent": treeIndent(depth) + "px" } as React.CSSProperties}
+          className={`tree-folder group flex items-center rounded-md transition-colors ${
             isDragTarget
               ? "tree-drag-over"
               : isSelected
@@ -1818,7 +1819,7 @@ export default function Sidebar({
               data-tree-path={node.path}
               data-is-dir="1"
               className="flex-1 min-w-0 pr-2 py-1 flex items-center gap-1.5 text-xs"
-              style={{ paddingLeft: depth * 14 + 6 }}
+              style={{ paddingLeft: treeIndent(depth) + 8 }}
             >
               {isOpen ? (
                 <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
@@ -1826,9 +1827,9 @@ export default function Sidebar({
                 <ChevronRight className="w-3 h-3 shrink-0 opacity-70" />
               )}
               {isOpen ? (
-                <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-75" />
+                <FolderOpen className="w-[13px] h-[13px] shrink-0 text-[var(--accent)] opacity-75" />
               ) : (
-                <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-75" />
+                <Folder className="w-[13px] h-[13px] shrink-0 tree-muted" />
               )}
               <input
                 ref={renameInputRef}
@@ -1861,8 +1862,8 @@ export default function Sidebar({
                 title={node.path}
                 aria-label={`${isOpen ? "收起" : "展开"}文件夹：${node.name}`}
                 aria-expanded={isOpen}
-                className="flex-1 min-w-0 text-left pr-1 py-1.5 flex items-center gap-1.5 text-xs text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset"
-                style={{ paddingLeft: depth * 14 + 6 }}
+                className="flex-1 min-w-0 text-left pr-2 py-[5px] flex items-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset"
+                style={{ paddingLeft: treeIndent(depth) + 8 }}
               >
                 <span
                   className={`tree-chevron${isOpen ? " expanded" : ""}`}
@@ -1871,9 +1872,9 @@ export default function Sidebar({
                   <ChevronRight className="w-3 h-3 shrink-0 opacity-70" />
                 </span>
                 {isOpen ? (
-                  <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-75" />
+                  <FolderOpen className="w-[13px] h-[13px] shrink-0 text-[var(--accent)] opacity-75" />
                 ) : (
-                  <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-75" />
+                  <Folder className="w-[13px] h-[13px] shrink-0 tree-muted" />
                 )}
                 <span className="tree-name truncate flex-1">{node.name}</span>
                 {starred && (
@@ -1883,7 +1884,7 @@ export default function Sidebar({
                     aria-hidden="true"
                   />
                 )}
-                <span className="text-[10px] text-[var(--text-tertiary)] tabular-nums group-hover:hidden">
+                <span className="tree-muted font-mono text-[10.5px] tabular-nums group-hover:hidden">
                   {noteCount}
                 </span>
               </button>
@@ -1921,13 +1922,13 @@ export default function Sidebar({
         </div>
         {isOpen && (
           <div
-            className="tree-children space-y-0.5"
+            className="tree-children"
             style={{ "--tree-depth": depth } as React.CSSProperties}
           >
             {visibleChildren.length === 0 && foldedChildren.length === 0 ? (
               <div
                 className="py-1 text-[11px] italic text-[var(--text-tertiary)] select-none"
-                style={{ paddingLeft: (depth + 1) * 14 + 10 }}
+                style={{ paddingLeft: treeIndent(depth + 1) + 8 }}
               >
                 空文件夹 · 可通过上方“新建”添加文章
               </div>
@@ -2234,7 +2235,7 @@ export default function Sidebar({
           e.preventDefault();
           setCtxMenu({ kind: "blank", x: e.clientX, y: e.clientY });
         }}
-        className={`sidebar-tree-body relative flex-1 overflow-y-auto px-2.5 pb-24 space-y-0.5 min-h-0 outline-none select-none${
+        className={`sidebar-tree-body relative flex-1 overflow-y-auto px-2 pt-[5px] pb-24 min-h-0 outline-none select-none${
           dragGhost ? " dragging" : ""
         }${dragOverDir === "" ? " drag-over-root" : ""}${
           marqueeBox ? " marquee-selecting" : ""
@@ -2291,15 +2292,7 @@ export default function Sidebar({
                     name: leafName,
                   });
                 }}
-                className={`tree-row w-full rounded-md flex items-center transition-colors ${
-                  isSelected && selectedPaths.size > 1
-                    ? "tree-row-selected text-[var(--text-primary)]"
-                    : isActive
-                      ? "tree-row-active text-[var(--text-primary)]"
-                      : isSelected
-                        ? "tree-row-selected text-[var(--text-primary)]"
-                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                }${starred ? " starred" : ""}`}
+                className={`tree-row w-full rounded-md flex items-center transition-colors ${noteRowState(isActive, isSelected, selectedPaths.size)}${starred ? " starred" : ""}`}
               >
                 <button
                   type="button"

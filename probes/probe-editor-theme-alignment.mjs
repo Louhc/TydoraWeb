@@ -77,41 +77,60 @@ class CDP {
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tydora-editor-theme-"));
 const profileDir = path.join(tmp, "browser-profile");
+let external, browserContextId;
 let browser;
 let cdp;
 let browserErrors = "";
 let probeError = null;
 
 try {
-  const browserPath = process.env.TYDORA_SLIDES_BROWSER || BROWSER_PATHS.find((candidate) => fs.existsSync(candidate));
-  assert(browserPath, "未找到 Edge/Chrome");
-  browser = spawn(browserPath, [
-    "--headless=new",
-    "--remote-debugging-port=0",
-    `--user-data-dir=${profileDir}`,
-    "--no-first-run",
-    "--no-default-browser-check",
-    "about:blank",
-  ], { stdio: ["ignore", "ignore", "pipe"] });
-  browser.stderr.on("data", (chunk) => { browserErrors = (browserErrors + chunk).slice(-4000); });
+  if (process.env.TYDORA_PROBE_CDP_PORT) {
+    const endpoint = "http://127.0.0.1:" + Number(process.env.TYDORA_PROBE_CDP_PORT);
+    const info = await (await fetch(endpoint + "/json/version")).json();
+    external = new CDP(info.webSocketDebuggerUrl);
+    ({ browserContextId } = await external.send("Target.createBrowserContext", { disposeOnDetach: true }));
+    const { targetId } = await external.send("Target.createTarget", { url: "about:blank", browserContextId });
+    const targets = await (await fetch(endpoint + "/json/list")).json();
+    cdp = new CDP(targets.find(target => target.id === targetId).webSocketDebuggerUrl);
+  } else {
+    const browserPath = process.env.TYDORA_SLIDES_BROWSER || BROWSER_PATHS.find((candidate) => fs.existsSync(candidate));
+    assert(browserPath, "未找到 Edge/Chrome");
+    browser = spawn(browserPath, [
+      "--headless=new",
+      "--remote-debugging-port=0",
+      `--user-data-dir=${profileDir}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      "about:blank",
+    ], { stdio: ["ignore", "ignore", "pipe"] });
+    browser.stderr.on("data", (chunk) => { browserErrors = (browserErrors + chunk).slice(-4000); });
 
-  let cdpPort;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const activePort = path.join(profileDir, "DevToolsActivePort");
-    if (fs.existsSync(activePort)) {
-      cdpPort = Number(fs.readFileSync(activePort, "utf8").split("\n")[0]);
-      if (cdpPort) break;
+    let cdpPort;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const activePort = path.join(profileDir, "DevToolsActivePort");
+      if (fs.existsSync(activePort)) {
+        cdpPort = Number(fs.readFileSync(activePort, "utf8").split("\n")[0]);
+        if (cdpPort) break;
+      }
+      await sleep(100);
     }
-    await sleep(100);
+    assert(cdpPort, `CDP 未启动：${browserErrors}`);
+    const targets = await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json();
+    cdp = new CDP(targets.find((target) => target.type === "page").webSocketDebuggerUrl);
   }
-  assert(cdpPort, `CDP 未启动：${browserErrors}`);
-  const targets = await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json();
-  cdp = new CDP(targets.find((target) => target.type === "page").webSocketDebuggerUrl);
   await cdp.send("Runtime.enable");
   await cdp.send("Page.enable");
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
     source: `localStorage.setItem("tydora-web-theme", "black-yellow");`,
   });
+  if (process.env.TYDORA_PROBE_TREE === "1") {
+    await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
+      source: `const originalFetch = window.fetch;
+        window.fetch = (input, options) => String(input).endsWith("/api/tree-markers")
+          ? Promise.resolve(Response.json({ initialized: true, folded: ["1"], starred: [] }))
+          : originalFetch(input, options);`,
+    });
+  }
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await cdp.send("Page.navigate", { url: BASE_URL });
   await cdp.waitFor(`document.documentElement.dataset.theme === "black-yellow" && !!document.querySelector(".dash-shell > main .tiptap-editor .tiptap")`, "黑黄主题编辑器加载");
@@ -165,7 +184,7 @@ try {
   await sleep(250);
   const treeStyles = await cdp.eval(`(() => {
     const row = document.querySelector(".tree-row-active");
-    const rowStyle = getComputedStyle(row);
+    const rowStyle = getComputedStyle(row, "::before");
     const dotStyle = getComputedStyle(row.querySelector(".file-dot"));
     const nameStyle = getComputedStyle(row.querySelector(".tree-name"));
     const sidebar = document.querySelector(".side-left");
@@ -244,6 +263,35 @@ try {
     const screenshot = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
     fs.writeFileSync(SCREENSHOT, Buffer.from(screenshot.data, "base64"));
   }
+  if (process.env.TYDORA_PROBE_TREE === "1") {
+    // Local fixture: a top-level folder with a direct child note.
+    const toggle = 'document.querySelector("[data-folded-toggle]")';
+    await cdp.eval(`if (!${toggle}.classList.contains("expanded")) ${toggle}.click()`);
+    await cdp.waitFor('!!document.querySelector(".tree-folded-group .tree-row")', "folded note");
+    assert.equal(await cdp.eval(`getComputedStyle(${toggle}, "::before").backgroundColor`), "rgb(33, 32, 30)");
+    await cdp.eval(`${toggle}.click()`);
+    await cdp.waitFor('!document.querySelector(".tree-folded-group")', "folded group collapse");
+    const folder = 'document.querySelector(".tree-folder button[data-is-dir]")';
+    const child = 'document.querySelector(".tree-children .tree-row")';
+    await cdp.eval(`if (${folder}.ariaExpanded !== "true") ${folder}.click()`);
+    await cdp.waitFor("!!" + child, "nested note");
+    await sleep(250);
+    const point = await cdp.eval(`(() => {
+      const rect = ${child}.getBoundingClientRect();
+      return { x: rect.left + 30, y: rect.top + rect.height / 2 };
+    })()`);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+    const highlight = `getComputedStyle(${child}, "::before")`;
+    assert.equal(await cdp.eval(`${highlight}.left`), "15px");
+    assert.equal(await cdp.eval(`${highlight}.backgroundColor`), "rgb(42, 40, 38)");
+    await cdp.eval(`${child}.querySelector("button").dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }))`);
+    await cdp.waitFor(`${child}.matches(".tree-row-selected")`, "Ctrl selection");
+    assert.equal(await cdp.eval(`${highlight}.backgroundColor`), "rgb(33, 32, 30)");
+    await cdp.eval(`${folder}.click()`);
+    await cdp.waitFor(`!${child}`, "collapse");
+    console.log("[PASS] nested hover, Ctrl selection and collapse");
+  }
+
   assert.deepEqual(cdp.errors, [], `浏览器错误：${cdp.errors.join("\n")}`);
   console.log(JSON.stringify(styles, null, 2));
   console.log("[PASS] 编辑区背景、加粗、下划线与行内代码均使用 demo 对齐色");
@@ -252,7 +300,11 @@ try {
 } catch (error) {
   probeError = error;
 } finally {
-  if (cdp) {
+  if (external) {
+    cdp?.close();
+    if (browserContextId) await external.send("Target.disposeBrowserContext", { browserContextId });
+    external.close();
+  } else if (cdp) {
     await cdp.send("Browser.close").catch(() => {});
     cdp.close();
   }
