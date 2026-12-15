@@ -380,11 +380,18 @@ body {
 }
 
 /* 折叠组占位行 `... [N]`：与普通文件行不同的分组语言（窄行高 + 左侧 2px 强调竖条 + 数量徽标） */
-.tree-node-folded-toggle {
+.sidebar-tree-body {
+  --tree-row-height: 31px;
+}
+.side-mobile .sidebar-tree-body {
+  --tree-row-height: 40px;
+}
+.tree-folder.tree-node-folded-toggle {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px 5px calc(var(--tree-indent) + 8px);
+  min-height: calc(var(--tree-row-height) / 2);
+  padding: 0 8px 0 calc(var(--tree-indent) + 8px);
   cursor: pointer;
   user-select: none;
 }
@@ -419,7 +426,7 @@ body {
 .tree-row, .tree-folder {
   position: relative;
   isolation: isolate;
-  min-height: 31px;
+  min-height: var(--tree-row-height);
   font-size: 12.5px;
   color: var(--text-secondary);
 }

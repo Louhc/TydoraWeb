@@ -266,12 +266,27 @@ try {
   if (process.env.TYDORA_PROBE_TREE === "1") {
     // Local fixture: a top-level folder with a direct child note.
     const toggle = 'document.querySelector("[data-folded-toggle]")';
+    const folder = 'document.querySelector(".tree-folder button[data-is-dir]")';
+    const folderHeight = await cdp.eval(`${folder}.closest(".tree-folder").getBoundingClientRect().height`);
+    const checkFoldHeight = async (state) => {
+      const height = await cdp.eval(`${toggle}.getBoundingClientRect().height`);
+      assert.equal(height, folderHeight / 2, state);
+      console.log(`[PASS] ${state}: ${height}px / folder ${folderHeight}px`);
+    };
     await cdp.eval(`if (!${toggle}.classList.contains("expanded")) ${toggle}.click()`);
     await cdp.waitFor('!!document.querySelector(".tree-folded-group .tree-row")', "folded note");
+    await checkFoldHeight("expanded");
     assert.equal(await cdp.eval(`getComputedStyle(${toggle}, "::before").backgroundColor`), "rgb(33, 32, 30)");
     await cdp.eval(`${toggle}.click()`);
     await cdp.waitFor('!document.querySelector(".tree-folded-group")', "folded group collapse");
-    const folder = 'document.querySelector(".tree-folder button[data-is-dir]")';
+    await checkFoldHeight("collapsed");
+    const foldPoint = await cdp.eval(`(() => {
+      const rect = ${toggle}.getBoundingClientRect();
+      return { x: rect.left + 30, y: rect.top + rect.height / 2 };
+    })()`);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...foldPoint });
+    await cdp.waitFor(`${toggle}.matches(":hover")`, "fold hover");
+    await checkFoldHeight("hover");
     const child = 'document.querySelector(".tree-children .tree-row")';
     await cdp.eval(`if (${folder}.ariaExpanded !== "true") ${folder}.click()`);
     await cdp.waitFor("!!" + child, "nested note");
