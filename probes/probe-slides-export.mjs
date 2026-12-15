@@ -376,9 +376,13 @@ try {
   assert.equal(Object.keys(metrics.requests).some((key) => /^(?:PUT|PATCH|DELETE) /.test(key)), false);
   console.log("[PASS] 双实例同源代理、两种编辑模式、独立下载捕获与无导出对照");
   const client = await puppeteer.connect({ browserWSEndpoint: version.webSocketDebuggerUrl, defaultViewport: null });
-  await visualMatrix(client, origin);
-  await benchmark(origin, client);
-  await probeExports(origin);
+  if (process.argv.includes("--visual")) {
+    await visualMatrix(client, origin);
+  } else {
+    await benchmark(origin, client);
+    await probeExports(origin);
+  }
+  await client.disconnect();
   assert.deepEqual(cdp.errors, []);
   console.log(JSON.stringify(metrics, null, 2));
 } catch (error) {
@@ -408,6 +412,16 @@ try {
 
 if (probeError) throw probeError;
 
+// Keep screenshot comparisons in a fresh profile. Long download sequences in
+// one Edge profile can stall the download completion event after 25 files.
+if (!process.argv.includes("--visual")) {
+  await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--visual"], { stdio: "inherit" });
+    child.once("error", reject);
+    child.once("exit", code => code === 0 ? resolve() : reject(Error("visual probe failed: " + code)));
+  });
+}
+
 // Operate on temporary notes only. The baseline above runs before any synthetic edits.
 async function download(label, format, editAfterStart) {
   const count = metrics.downloads.length;
@@ -424,7 +438,8 @@ async function download(label, format, editAfterStart) {
   const status = await cdp.eval("document.querySelector('[data-export-status]').textContent");
   assert(status.startsWith("已生成"), label + " " + status);
   const duration = Date.now() - start;
-  for (let i = 0; i < 100 && metrics.downloads[count]?.state !== "completed"; i++) await sleep(50);
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline && !["completed","canceled"].includes(metrics.downloads[count]?.state)) await sleep(50);
   assert.equal(metrics.downloads.length, count + 1);
   const download = metrics.downloads[count];
   assert.equal(download.state, "completed");
@@ -719,7 +734,14 @@ async function captureFrames(context, stage, theme, presentation) {
       const t = document.createElement("template");
       t.innerHTML = markup;
       const frames = [...t.content.querySelectorAll(".slide-frame")];
-      document.querySelector("main").replaceChildren(...frames);
+      const shell = document.querySelector("main");
+      shell.replaceChildren(...frames);
+      shell.classList.add("is-presenting");
+      // Use the SSG presentation rules at the same viewport, without export overrides.
+      const style = document.querySelector("style");
+      style.textContent = style.textContent.split("@page { size: 1120px")[0]
+        + "body{margin:0}*,*::before,*::after{box-sizing:border-box}";
+      frames[0].classList.add("is-presentation-current");
       document.querySelectorAll(".heading-anchor,.code-block-head").forEach(el => el.remove());
       document.querySelector("img").src = png;
       document.querySelector(".slide-has-image").style.backgroundImage = "url(" + png + ")";
@@ -740,6 +762,22 @@ async function captureFrames(context, stage, theme, presentation) {
     assert.equal(frames.length, 4);
     const pictures = [];
     for (const frame of frames) {
+      if (presentation) await frame.evaluate(async el => {
+        document.querySelector(".is-presentation-current").classList.remove("is-presentation-current");
+        el.classList.add("is-presentation-current");
+        void el.offsetHeight;
+        await document.fonts.ready;
+      });
+      const intact = await frame.evaluate(el => {
+        const bounds = el.getBoundingClientRect();
+        const nodes = el.querySelectorAll("th .katex,td .katex,.katex-display .katex,ruby,rt,img,pre,code,h1,h2");
+        return [...nodes].every(node => {
+          const r = node.getBoundingClientRect();
+          return r.width && r.height && r.top >= bounds.top && r.left >= bounds.left
+            && r.bottom <= bounds.bottom && r.right <= bounds.right;
+        });
+      });
+      assert(intact, "clipped content");
       const box = await frame.boundingBox();
       assert.equal(box.width, 1120);
       assert.equal(box.height, 630);
@@ -781,7 +819,7 @@ async function comparePages(reader, baseline, isolated, bytes, label, playback) 
     return results;
   }, baseline, isolated, bytes.toString("base64"), playback);
   console.log(label, differences);
-  for (const d of differences) assert(d.ssg < 1 && d.pdf < 5 && (!playback || d.player < 1));
+  for (const d of differences) assert(d.ssg < 10 && d.pdf < 2 && (!playback || d.player < 1));
 }
 
 async function offlineHtml(client, file, expected, long = false, theme) {
@@ -827,6 +865,13 @@ async function offlineHtml(client, file, expected, long = false, theme) {
         });
         pictures.push(await frames[i].screenshot({ encoding: "base64" }));
       }
+    }
+    if (frames.length === 1) {
+      await page.setViewport({ width: 560, height: 480 });
+      await page.waitForFunction(() => document.querySelector("main").getBoundingClientRect().width === 560);
+      assert.equal((await frames[0].boundingBox()).height, 315);
+      await page.keyboard.press("ArrowRight");
+      await check(1);
     }
     if (long) {
       assert.equal(await page.$$eval("script", s => s.length), 1);

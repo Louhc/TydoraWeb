@@ -1,5 +1,5 @@
 import { frames } from "@shared/slides-export";
-import type { prepare } from "./resources";
+import { ResourceError, type prepare } from "./resources";
 import exportCss from "./export.css?raw";
 
 export type Stage = Awaited<ReturnType<typeof prepare>>;
@@ -24,7 +24,17 @@ export async function mountStage(content: Stage, signal: AbortSignal) {
     main.dataset.slidesTheme = content.theme;
     main.innerHTML = frames(content.slides, content.images, content.links);
     doc.body.append(main);
+    for (const [i, frame] of [...main.children].entries()) {
+      if (frame.querySelectorAll(".katex").length !== content.formulas[i]
+        || frame.querySelector(".katex:not(:has(.katex-html)), .tydora-math-inline:not(:has(.katex)), .tydora-math-block:not(:has(.katex))"))
+        throw new ResourceError([i + 1], "公式");
+    }
     const ready = async () => {
+      await Promise.all(content.images.map(({ mime, bytes }) => {
+        const image = doc.createElement("img");
+        image.src = "data:" + mime + ";base64," + bytes;
+        return image.decode();
+      }));
       await Promise.all([...doc.images].map(image => image.decode()));
       void main.offsetHeight;
       await doc.fonts.ready;

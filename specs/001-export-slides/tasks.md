@@ -62,14 +62,14 @@
 
 ### 契约与探针
 
-- [ ] T027 [P] [US2] 在 `tests/slides-ssg.test.mjs` 对比共享渲染与导出结果，覆盖表头、表体、原始 HTML data-latex、独立公式、合法 Hilite → Color → Ruby、畸形错误块和普通文本，区分 MATH_ERROR。
-- [ ] T028 [P] [US2] 在 `probes/probe-slides-export.mjs` 用同尺寸放映截图建立 SC-003 基准，覆盖四布局、lead、compact、双色主题、auto 两态、生成中切换主题、代码换行、字形、背景图及正文图片。
+- [X] T027 [P] [US2] 在 `tests/slides-ssg.test.mjs` 对比共享渲染与导出结果，覆盖表头、表体、原始 HTML data-latex、独立公式、合法 Hilite → Color → Ruby、畸形错误块和普通文本，区分 MATH_ERROR。
+- [X] T028 [P] [US2] 在 `probes/probe-slides-export.mjs` 用同尺寸放映截图建立 SC-003 基准，覆盖四布局、lead、compact、双色主题、auto 两态、生成中切换主题、代码换行、字形、背景图及正文图片。
 
 ### 实现与验收
 
-- [ ] T029 [P] [US2] 在 `web/features/slides/export/stage.ts` 和 `web/features/slides/export/export.css` 对齐 `server/ssg/templates.mjs` 的四布局层级、主题变量、背景、修饰类、表格和代码样式，排除导航、配置及编辑控件。
-- [ ] T030 [P] [US2] 在 `web/features/slides/export/resources.ts` 细化允许列表与字体选择，保留表格内 KaTeX、独立公式、Ruby 组合、代码和图片背景所需属性，检测净化后缺失的公式与字形并定位页码。
-- [ ] T031 [US2] 在 `probes/probe-slides-export.mjs` 断网逐页对照 PDF.js 渲染图、隔离画面与放映基准，双模式核对公式位置、标注、背景、字形及无裁切，记录差异并复查 SC-007。
+- [X] T029 [P] [US2] 在 `web/features/slides/export/stage.ts` 和 `web/features/slides/export/export.css` 对齐 `server/ssg/templates.mjs` 的四布局层级、主题变量、背景、修饰类、表格和代码样式，排除导航、配置及编辑控件。
+- [X] T030 [P] [US2] 在 `web/features/slides/export/resources.ts` 细化允许列表与字体选择，保留表格内 KaTeX、独立公式、Ruby 组合、代码和图片背景所需属性，检测净化后缺失的公式与字形并定位页码。
+- [X] T031 [US2] 在 `probes/probe-slides-export.mjs` 断网逐页对照 PDF.js 渲染图、隔离画面与放映基准，双模式核对公式位置、标注、背景、字形及无裁切，记录差异并复查 SC-007。
 
 独立验收使用四页复杂稿，表格公式在原单元格，所有布局及主题均无多余控件、占位符或内容缺失。
 
@@ -79,16 +79,16 @@
 
 ### 契约与探针
 
-- [ ] T032 [P] [US3] 在 `tests/slides-export.test.mjs` 按 `contracts/export.md` 验证单文件 UTF-8、CSP 位置及最终脚本哈希、内联资源、正文 id/name 隔离、安全链接和无笔记索引。
-- [ ] T033 [P] [US3] 在 `probes/probe-slides-export.mjs` 建立 SC-006 的空目录 file 打开、全新配置、禁缓存与断网请求监听，覆盖单页、三页、长页、宽表、按键重复、首尾、脚本事件和自动刷新。
+- [X] T032 [P] [US3] 在 `tests/slides-export.test.mjs` 按 `contracts/export.md` 验证单文件 UTF-8、CSP 位置及最终脚本哈希、内联资源、正文 id/name 隔离、安全链接和无笔记索引。
+- [X] T033 [P] [US3] 在 `probes/probe-slides-export.mjs` 建立 SC-006 的空目录 file 打开、全新配置、禁缓存与断网请求监听，覆盖单页、三页、长页、宽表、按键重复、首尾、脚本事件和自动刷新。
 
 ### 实现与验收
 
-- [ ] T034 [P] [US3] 在 `web/features/slides/export/player.ts` 实现固定容器内的第一页初始化、页码、左右键及按钮单步导航、忽略长按重复、边界禁用和换页归顶，滚轮仅滚动内容。
-- [ ] T035 [P] [US3] 在 `web/features/slides/export/export.css` 增加限定于播放器的画面外控件、短页等比适配、长页自然高度和宽表横滚样式，隔离 PDF 打印规则。
-- [ ] T036 [US3] 在 `web/features/slides/export/html.ts` 组装净化页面、自包含字体与图片、样式和固定播放器，按最终脚本字节生成 SHA-256 CSP 并置于 head 首部，遵循文件契约禁止外部加载，链接仅主动打开并附 noopener noreferrer，完整性检查后生成 Blob。
-- [ ] T037 [US3] 在 `web/features/toolbar/HeaderBar.tsx` 和 `web/features/slides/export/useSlideExport.ts` 接入「导出独立 HTML」，复用快照、状态和锁，跳过打印请求与纸面溢出检查。
-- [ ] T038 [US3] 在 `probes/probe-slides-export.mjs` 复跑 HTML 的 SC-001 至 SC-003 和 SC-006，分别用按钮与键盘完成 1→2→3→2→1，确认第二页末行可读、无自动跳转和外部请求尝试，打印不可用时仍可下载。
+- [X] T034 [P] [US3] 在 `web/features/slides/export/player.ts` 实现固定容器内的第一页初始化、页码、左右键及按钮单步导航、忽略长按重复、边界禁用和换页归顶，滚轮仅滚动内容。
+- [X] T035 [P] [US3] 在 `web/features/slides/export/export.css` 增加限定于播放器的画面外控件、短页等比适配、长页自然高度和宽表横滚样式，隔离 PDF 打印规则。
+- [X] T036 [US3] 在 `web/features/slides/export/html.ts` 组装净化页面、自包含字体与图片、样式和固定播放器，按最终脚本字节生成 SHA-256 CSP 并置于 head 首部，遵循文件契约禁止外部加载，链接仅主动打开并附 noopener noreferrer，完整性检查后生成 Blob。
+- [X] T037 [US3] 在 `web/features/toolbar/HeaderBar.tsx` 和 `web/features/slides/export/useSlideExport.ts` 接入「导出独立 HTML」，复用快照、状态和锁，跳过打印请求与纸面溢出检查。
+- [X] T038 [US3] 在 `probes/probe-slides-export.mjs` 复跑 HTML 的 SC-001 至 SC-003 和 SC-006，分别用按钮与键盘完成 1→2→3→2→1，确认第二页末行可读、无自动跳转和外部请求尝试，打印不可用时仍可下载。
 
 独立验收只复制 HTML 到未登录设备，核对三页导航、长页末行、公式、图片、字体与链接文字。
 

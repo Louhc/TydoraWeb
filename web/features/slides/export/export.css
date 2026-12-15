@@ -9,22 +9,23 @@ html, body:has(.slides-shell) { margin: 0; height: auto; overflow: visible }
 .slides-export-root .slide {
   width: 1120px; min-height: 630px; margin: 0; box-shadow: none; border: none; border-radius: 0;
 }
-.slides-export-root .slide-content { min-height: 630px }
-.slides-export-root :is(pre, code) { font-family: var(--font-mono) }
+.slides-export-root :is(pre, code) { font-family: var(--font-mono), var(--font-ui) }
+.slides-export-root .slides-prose img { max-height: 327.6px }
 .slides-export-root .slides-prose * { filter: none; text-shadow: none }
+.slides-export-root .slide-content {
+  min-height: 630px;
+  --slides-body-size: 22px;
+  --slides-title-size: 46px;
+  --slides-code-size: 16px;
+  padding: 61px;
+}
+.slides-export-root .slide-class-compact .slide-content { --slides-body-size: 19px }
+.slides-export-root .slides-prose > .tydora-math-block { margin-block: 0.9em }
+.slides-export-root .slides-prose > :is(.table-scroll, .code-block) { margin-block: 0.5em }
+/* Cell padding already separates the text from the row borders. */
+.slides-export-root :is(th, td) > p:first-child { margin-top: 0 }
+.slides-export-root :is(th, td) > p:last-child { margin-bottom: 0 }
 @media print {
-  .slides-export-root .slide-content {
-    --slides-body-size: 22px;
-    --slides-title-size: 46px;
-    --slides-code-size: 16px;
-    padding: 61px;
-  }
-  .slides-export-root .slide-class-compact .slide-content { --slides-body-size: 19px }
-  .slides-export-root .slides-prose > .tydora-math-block { margin-block: 0.9em }
-  .slides-export-root .slides-prose > :is(.table-scroll, .code-block) { margin-block: 0.5em }
-  /* Cell padding already separates the text from the row borders. */
-  .slides-export-root :is(th, td) > p:first-child { margin-top: 0 }
-  .slides-export-root :is(th, td) > p:last-child { margin-bottom: 0 }
   .slide-frame:not(:last-child) { break-after: page }
   .slides-export-root .slide-frame, .slides-export-root .slide { height: 630px }
   .slides-export-root .slides-prose :is(pre, .table-scroll, .katex-display) { overflow: visible }
@@ -32,3 +33,28 @@ html, body:has(.slides-shell) { margin: 0; height: auto; overflow: visible }
 
 /* Preserve source paint order across positioned headings, math and tables. */
 .slides-export-root .slide-content > * { isolation: isolate; position: relative }
+
+body.slides-player:has(.slides-shell) {
+  height: 100vh; height: 100dvh; overflow: hidden;
+  display: grid; grid-template-rows: minmax(0, 1fr) 60px;
+  background: #15161a; color: #f0f1f5;
+}
+.slides-player .slide-content { font-size: var(--slides-body-size) }
+.slides-player .player-view {
+  display: flex; overflow: auto; min-width: 0; overscroll-behavior: contain;
+}
+.slides-player .slides-shell { flex: none; margin: auto }
+.slides-player .slide-frame[hidden] { display: none }
+.slides-player .slide-content > * { flex-shrink: 0 }
+.slides-player .table-scroll { min-width: 0; overflow-x: auto }
+.slides-player nav {
+  display: flex; align-items: center; justify-content: center; gap: 16px;
+  border-top: 1px solid #373941; font-size: 15px;
+}
+.slides-player nav output { min-width: 5em; text-align: center; font-variant-numeric: tabular-nums }
+.slides-player nav button {
+  font: inherit; color: inherit; background: #30323a; padding: 8px 16px;
+  border: 1px solid #484b54; border-radius: 8px; cursor: pointer;
+}
+.slides-player nav button:hover:enabled { background: #454854 }
+.slides-player nav button:disabled { cursor: default; opacity: .45 }

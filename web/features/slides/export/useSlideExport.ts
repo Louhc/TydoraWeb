@@ -20,7 +20,7 @@ export function useSlideExport(store: Draft) {
     };
   }, [store.activeSlug]);
 
-  async function start(format: Format, adapt: Adapter) {
+  async function start(format: Format) {
     if (current.current) return;
     const controller = current.current = new AbortController();
     const job = snapshot(store, format);
@@ -32,9 +32,11 @@ export function useSlideExport(store: Draft) {
       const [deck, { prepare }, { mountStage }] = await Promise.all([
         renderSlides(job.markdown, job.resolvedTheme, signal), import("./resources"), import("./stage"),
       ]);
-      const content = await prepare(deck, signal);
+      const content = await prepare(deck, signal, format);
       const stage = await mountStage(content, signal);
       dispose = stage.dispose;
+      signal.throwIfAborted();
+      const adapt = format === "html" ? (await import("./html")).html : (await import("./pdf")).pdf;
       signal.throwIfAborted();
       const file = await adapt(job, stage, signal);
       signal.throwIfAborted();

@@ -46,13 +46,16 @@ function SlideExport({ draft }: { draft: Draft }) {
     onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
     <button type="button" data-slide-export className="workspace-preview-button" aria-expanded={open}
       disabled={busy || composing} onClick={() => setOpen(!open)}>{busy ? "生成中…" : "导出 ▾"}</button>
-    {open && <div className="absolute right-0 top-full mt-1 p-1 rounded-md shadow-lg bg-[var(--bg-secondary)] z-50">
-      <button type="button" className="workspace-preview-button" data-export-pdf disabled={busy || composing}
-        onClick={() => {
-          setOpen(false);
-          setDismissed(false);
-          void start("pdf", async (...args) => (await import("../slides/export/pdf")).pdf(...args));
-        }}>导出 PDF</button>
+    {open && <div className="absolute right-0 top-full mt-1 p-1 w-max flex flex-col rounded-md shadow-lg bg-[var(--bg-secondary)] z-50">
+      {(["pdf", "html"] as const).map(format => (
+        <button key={format} type="button" className="workspace-preview-button w-full whitespace-nowrap"
+          data-export-pdf={format === "pdf" ? "" : undefined} data-export-html={format === "html" ? "" : undefined}
+          disabled={busy || composing} onClick={() => {
+            setOpen(false);
+            setDismissed(false);
+            void start(format);
+          }}>{format === "pdf" ? "导出 PDF" : "导出独立 HTML"}</button>
+      ))}
     </div>}
     <div role="status" aria-live="polite" data-export-status
       className="absolute top-full mt-2 right-0 w-max max-w-xs text-sm bg-[var(--bg-secondary)] rounded-md shadow-lg z-40">

@@ -98,6 +98,29 @@ async function measure(dimensions) {
   await document.fonts.ready;
   if ([...document.fonts].some(f => f.status === "error")) throw Error();
 
+  // PDF.js can paint Chromium's translucent gradient shading pink. Rasterize
+  // only the decorative overlay, leaving the original image and text separate.
+  const overlays = document.querySelectorAll(".slide-has-image .slide-content");
+  if (overlays.length) {
+    const css = getComputedStyle(overlays[0]).backgroundImage;
+    const stops = [...css.matchAll(/(rgba?\([^)]+\))(?: ([\d.]+)%)?/g)];
+    const canvas = document.createElement("canvas");
+    const w = canvas.width = 1120, h = canvas.height = 630;
+    const ctx = canvas.getContext("2d");
+    const angle = (Number(css.match(/([\d.]+)deg/)?.[1]) - 90) * Math.PI / 180;
+    const x = Math.cos(angle), y = Math.sin(angle);
+    const radius = (w*x + h*y)/2;
+    const gradient = ctx.createLinearGradient(w/2-radius*x, h/2-radius*y, w/2+radius*x, h/2+radius*y);
+    stops.forEach(([, color, percent], i) =>
+      gradient.addColorStop(percent ? Number(percent)/100 : i/(stops.length-1), color));
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, w, h);
+    const overlay = new Image();
+    overlay.src = canvas.toDataURL();
+    await overlay.decode();
+    for (const content of overlays) content.style.backgroundImage = "url(" + overlay.src + ")";
+  }
+
   // Trace the loaded glyph mask at 8x into SVG contours. Only rt loses its text object.
   for (const rt of document.querySelectorAll("ruby > rt")) {
     const style = getComputedStyle(rt);

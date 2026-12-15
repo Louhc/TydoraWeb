@@ -479,3 +479,45 @@ test("Slides publish, full rebuild and unpublish manage real static files throug
     await rm(tmp, { recursive: true, force: true });
   }
 });
+
+test("export preserves SSG math, template errors and ordinary prose, blocking only broken math", async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "slides-parity-"));
+  const server = await startBlogServer({ rootDir: path.join(tmp, "blog"), staticDir: path.join(tmp, "static"),
+    port: 0, noAuth: true, buildId: "dev" });
+  try {
+    const origin = "http://127.0.0.1:" + server.address().port;
+    const render = markdown => fetch(origin + "/api/slides/render", {
+      method: "POST", headers: { origin, "content-type": "application/json", "x-client-version": "dev", "sec-fetch-site": "same-origin" },
+      body: JSON.stringify({ markdown, resolvedTheme: "dark" }),
+    });
+    const md = SLIDE_EXPORT_FIXTURES.three.markdown + '\n\n<table><tr><td><span data-type="inline-math" data-latex="x^3"></span></td></tr></table>'
+      + "\n\n$$\n\\sqrt{x}\n$$\n\n{{Hilite|yellow|{{Color|red|{{Ruby|本体|ほんたい}}}}}} {{Ruby|坏}} 普通文本 data-latex=ok";
+    const response = await render(md);
+    assert.equal(response.status, 200);
+    const { slides } = await response.json();
+    assert.deepEqual(slides, JSON.parse(JSON.stringify(renderSlideDeck(md).slides)));
+    for (const tag of ["th", "td"]) assert.match(slides[1].html, new RegExp("<" + tag + "\\b[^>]*>(?:(?!</" + tag + ">)[\\s\\S])*?class=\"katex\""));
+    const last = slides[2].html;
+    assert.equal(last.match(/class="katex"/g)?.length, 2);
+    assert.match(last, /katex-display/);
+    assert.match(last, /<mark class="md-hilite".*md-color.*<ruby.*<rt>ほんたい/);
+    assert.equal(last.match(/data-template-error/g)?.length, 1);
+    assert.match(last, /普通文本 data-latex=ok/);
+    const bad = await render(SLIDE_EXPORT_FIXTURES.mathError.markdown);
+    assert.equal(bad.status, 422);
+    assert.equal((await bad.json()).diagnostics[0].code, "MATH_ERROR");
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("font selection reports missing glyphs by page before loading any shards", async () => {
+  const { inlineStyles } = await import("../server/dist/shared.mjs");
+  const face = { family: "Noto Sans SC", weight: 400, unicodeRange: "U+0041-005A" };
+  await assert.rejects(inlineStyles({ fonts: [face] }, [{ nodes: ["ABC"] }, { nodes: ["字"] }], "",
+    () => assert.fail("unexpected load"), pages => {
+      assert.deepEqual(pages, [2]);
+      throw Error("missing glyph");
+    }), /missing glyph/);
+});

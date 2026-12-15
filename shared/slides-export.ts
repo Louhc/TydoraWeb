@@ -16,7 +16,7 @@ export const bodyTags = new Set(("p div span h1 h2 h3 h4 h5 h6 ul ol li blockquo
 export function allowedAttr(name: string, value: string, math: boolean) {
   if (name === "data-template-error") return value === "true" || value === "";
   if (name === "class") return !/(?:^| )(?:slides?[- ]|slides?$|katex-mathml|katex-error)/.test(value) && /^[\w -]+$/.test(value) && (math || value.split(" ").every(c =>
-    /^(?:md-[\w-]+|hljs[\w-]*|language-[\w-]+|code-block|table-scroll|tydora-math-[\w-]+|katex(-display)?)$/.test(c)));
+    /^(?:md-[\w-]+|hljs[\w-]*|language-[\w-]+|wiki-link(?:-unresolved)?|code-block|table-scroll|tydora-math-[\w-]+|katex(-display)?)$/.test(c)));
   if (/^(?:colspan|rowspan|start)$/.test(name)) return /^[1-9]\d{0,2}$/.test(value);
   if (name === "alt") return true;
   if (name === "style") return value.split(";").every(part => {
@@ -25,7 +25,7 @@ export function allowedAttr(name: string, value: string, math: boolean) {
     if (!v || extra !== undefined) return false;
     if (/^(color|background-color|--hilite-bg)$/.test(key)) return /^(#[\da-f]{3,8}|rgba?\([\d., ]+\))$/i.test(v);
     if (key === "text-align") return /^(left|center|right)$/.test(v);
-    return math && /^(height|width|min-width|top|left|vertical-align|margin-(right|left)|padding-left|border-bottom-width|position)$/.test(key)
+    return math && /^(height|width|min-width|top|left|vertical-align|margin-(right|left)|padding-left|border-(?:top|bottom|right|left)-width|position)$/.test(key)
       && /^(relative|[-.\d]+(?:em|px|%)?)$/.test(v);
   });
   return math && (/^(width|height|viewBox|x1|x2|y1|y2|stroke-width)$/.test(name) && /^[\d .,%+-]+(?:em|px)?$/.test(value)
@@ -64,10 +64,10 @@ export function frames(slides: PrintSlide[], images: Pixel[], links?: Map<BodyNo
 }
 
 interface Face { family: string; weight: number; style: string; unicodeRange?: string; src: string }
-export interface ExportManifest { version: string; style: string; fonts: Face[] }
+export interface ExportManifest { version: string; style: string; fonts: Face[]; licenses?: { text: string }[] }
 
 export async function inlineStyles(manifest: ExportManifest, slides: PrintSlide[], css: string,
-  load: (src: string, pages: number[]) => Promise<string>) {
+  load: (src: string, pages: number[]) => Promise<string>, missing?: (pages: number[]) => void) {
   const pages = slides.map(slide => {
     const points = new Set<number>();
     let math = false;
@@ -84,16 +84,31 @@ export async function inlineStyles(manifest: ExportManifest, slides: PrintSlide[
     slide.nodes.forEach(visit);
     return { points: [...points], math, code };
   });
-  const faces = await Promise.all(manifest.fonts.map(async face => {
+  const coverage = new Set<number>();
+  const needed = new Set(pages.flatMap(page => page.points));
+  const selected = manifest.fonts.map(face => {
     const ranges = face.unicodeRange?.split(",").map(range => {
       const [a, b = a] = range.trim().slice(2).split("-");
       return [parseInt(a, 16), parseInt(b, 16)];
     });
+    if (missing && ranges && face.family.startsWith("Noto Sans") && face.weight === 400) {
+      for (const [a, b] of ranges) {
+        for (let p = a; p <= b; p++) if (needed.has(p)) coverage.add(p);
+      }
+    }
     const uses = pages.flatMap(({ points, math, code }, i) => {
       if (face.family.startsWith("KaTeX")) return math ? [i + 1] : [];
       if (face.family === "Roboto Mono" && !code) return [];
       return points.some(p => !ranges || ranges.some(([a, b]) => p >= a && p <= b)) ? [i + 1] : [];
     });
+    return { face, uses };
+  });
+  if (missing) {
+    const absent = pages.flatMap(({ points }, i) => points.some(p =>
+      !coverage.has(p) && !/[\s\p{Cf}\uFE00-\uFE0F]/u.test(String.fromCodePoint(p))) ? [i + 1] : []);
+    if (absent.length) missing(absent);
+  }
+  const faces = await Promise.all(selected.map(async ({ face, uses }) => {
     if (!uses.length) return "";
     const data = await load(face.src, uses);
     return '@font-face{font-family:"' + face.family + '";font-weight:' + face.weight + ";font-style:" + face.style
