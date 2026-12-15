@@ -345,6 +345,7 @@ export async function createAuthService({
   rootDir,
   noAuth = false,
   adminTokenFile = "",
+  adminTokenHash = "",
   basePath = "",
   trustedProxies,
   rateLimit = {},
@@ -612,6 +613,9 @@ export async function createAuthService({
     const clean = String(candidate || "").trim();
     if (!clean) return false;
     if (safeTokenEqual(clean, token)) return true;
+    // The demo service can validate the shared admin key without reading prod files.
+    if (noAuth && /^[a-f0-9]{64}$/.test(adminTokenHash) &&
+        safeTokenEqual(crypto.createHash("sha256").update(clean).digest("hex"), adminTokenHash)) return true;
     if (adminTokenFile) {
       try {
         const extra = (await readFile(adminTokenFile, "utf8")).trim();

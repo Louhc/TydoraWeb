@@ -3,6 +3,11 @@
 # 否则回退 git fetch origin main → 依赖有变则 ci → build → 重启 prod + demo → 分别 rebuild。
 set -euo pipefail
 cd /opt/TydoraWeb
+if [[ $(systemctl show tydora-blog.service -p User --value) != tydora-prod ||
+      $(systemctl show tydora-blog-demo.service -p User --value) != tydora-demo ]]; then
+  echo "Complete deploy/migrate-print.sh first" >&2
+  exit 1
+fi
 # postinstall applies the editor patches even when dependency versions stay fixed.
 OLD=$(git ls-tree HEAD -- package-lock.json patches)
 
@@ -24,19 +29,11 @@ if [ "$OLD" != "$NEW" ]; then
   npm ci --no-audit --no-fund
 fi
 
+source deploy/slides-runtime.sh
 npm run build
+preflight_print
 systemctl restart tydora-blog.service tydora-blog-demo.service
-sleep 1
-
-echo "== rebuild prod"
-curl -s -X POST http://127.0.0.1:3082/api/rebuild -H "Authorization: Bearer $(cat /root/blog/token)"; echo
-echo "== rebuild demo"
-curl -s -X POST http://127.0.0.1:3083/api/rebuild; echo
-
-echo "== verify"
-for u in "/" "/edit/" "/demo/" "/demo/edit/"; do
-  printf "%-14s -> %s\n" "$u" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:3081${u}")"
-done
+verify_services
 for pair in "/demo:/demo/" "/demo/edit:/demo/edit/" "/edit:/edit/"; do
   src="${pair%%:*}"
   want="${pair##*:}"
@@ -46,6 +43,4 @@ for pair in "/demo:/demo/" "/demo/edit:/demo/edit/" "/edit:/edit/"; do
     echo "WARN: ${src} redirect still exposes :3081 (${loc}); run deploy/apply-nginx-fix.sh" >&2
   fi
 done
-echo "prod auth: $(curl -s http://127.0.0.1:3081/api/auth/status)"
-echo "demo auth: $(curl -s http://127.0.0.1:3081/demo/api/auth/status)"
 echo "DEPLOY DONE"

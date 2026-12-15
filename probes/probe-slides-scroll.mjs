@@ -409,14 +409,17 @@ try {
   console.log("[PASS] 1440px 紧凑工具栏、Cover 16:9、独立排版、可见导航与不遮挡画布");
   await cdp.capture("cover-dark-1440");
 
-  async function expectPage(page, label) {
+  async function expectPage(page, label, tolerance = 3) {
     await cdp.waitFor(`document.getElementById('slides-page-status')?.textContent === '${page} / 7' && document.getElementById('slide-${page}')?.getAttribute('aria-current') === 'true' && document.getElementById('slides-progress').getAttribute('aria-valuenow') === '${page}'`, label);
-    await cdp.waitFor(`Math.abs(document.getElementById('slide-${page}').getBoundingClientRect().top - document.querySelector('.slides-scroll').getBoundingClientRect().top) <= 3`, `${label} 页面定位`);
+    await cdp.waitFor(`Math.abs(document.getElementById('slide-${page}').getBoundingClientRect().top - document.querySelector('.slides-scroll').getBoundingClientRect().top) <= ${tolerance}`, `${label} 页面定位`);
   }
 
   async function clickNavigation(direction, page, label) {
     await cdp.eval(`document.querySelector('[data-slides-${direction}]').click()`);
-    await expectPage(page, label);
+    await expectPage(page, label, 1);
+    // The page label changes before smooth scrolling finishes. Let the final
+    // scroll event and its animation-frame update run before a scripted jump.
+    await cdp.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
   }
 
   async function jumpToFrame(index, page, label) {

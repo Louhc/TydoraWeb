@@ -69,6 +69,7 @@ export async function startBlogServer(overrides = {}) {
     rootDir: ROOT,
     noAuth: NO_AUTH,
     adminTokenFile: ADMIN_TOKEN_FILE,
+    adminTokenHash: process.env.BLOG_ADMIN_TOKEN_SHA256,
     basePath: BASE,
     trustedProxies: overrides.trustedProxies,
     rateLimit: overrides.rateLimit,

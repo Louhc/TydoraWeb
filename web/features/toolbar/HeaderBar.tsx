@@ -57,9 +57,9 @@ function SlideExport({ draft }: { draft: Draft }) {
           }}>{format === "pdf" ? "导出 PDF" : "导出独立 HTML"}</button>
       ))}
     </div>}
-    <div role="status" aria-live="polite" data-export-status
+    <div role="status" aria-live="polite" aria-atomic="true" data-export-status
       className="absolute top-full mt-2 right-0 w-max max-w-xs text-sm bg-[var(--bg-secondary)] rounded-md shadow-lg z-40">
-      {!open && !dismissed && status && <div className="p-2">{status}
+      {!open && !dismissed && status && <div className="p-2 max-h-[60vh] overflow-auto [overflow-wrap:anywhere]">{status}
         {!busy && <button type="button" className="ml-2" aria-label="关闭导出提示" onClick={() => setDismissed(true)}>×</button>}
       </div>}
     </div>
@@ -201,7 +201,7 @@ export default function HeaderBar({
       </div>
 
       <div className="header-actions flex items-center justify-end gap-1 sm:gap-1.5">
-        {slideDraft && <SlideExport draft={slideDraft} />}
+        {slideDraft && <SlideExport key={slideDraft.activeSlug} draft={slideDraft} />}
         <div className="flex items-center p-0.5 rounded-md bg-[var(--bg-secondary)]" role="group" aria-label="编辑模式">
           <button
             type="button"

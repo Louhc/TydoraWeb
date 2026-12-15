@@ -217,7 +217,13 @@ test("POST slides/render locates invalid config, empty decks, KaTeX failures and
     assert.ok(invalidBody.diagnostics.some((item) => item.line === SLIDE_EXPORT_FIXTURES.invalidConfig.line));
 
     const empty = await renderRequest(harness, { markdown: SLIDE_EXPORT_FIXTURES.emptyDeck.markdown, resolvedTheme: "light" });
-    await diagnostic(empty, "EMPTY_DECK");
+    const body = await diagnostic(empty, "EMPTY_DECK");
+    assert.deepEqual(body.diagnostics.filter(d => d.severity === "error").map(d => d.code), ["EMPTY_DECK"]);
+    assert.deepEqual(body.diagnostics.filter(d => d.code === "EMPTY_SLIDE").map(d => d.line), [5]);
+    const fixture = SLIDE_EXPORT_FIXTURES.emptyPages;
+    const valid = await renderRequest(harness, { markdown: fixture.markdown, resolvedTheme: "light" });
+    assert.equal(valid.status, 200);
+    assert.deepEqual((await valid.json()).warnings.map(d => d.line), fixture.warnings);
 
     const math = await renderRequest(harness, { markdown: SLIDE_EXPORT_FIXTURES.mathError.markdown, resolvedTheme: "light" });
     const mathBody = await diagnostic(math, "MATH_ERROR");
@@ -384,6 +390,10 @@ test("export resources use inert parsing, scoped paths, deduplication and anonym
         if (type === "image/svg+xml") check(images[0].mime === "image/png");
         else check(result.message.includes("1、2"));
       }
+      window.fetch = async () => new Response(null, { status: 404 });
+      const missing = collect({ slides: [{ index: 2, html: '<img src="/assets/missing.png">' }] }).images[0];
+      const failure = await readImage(missing, controller.signal).catch(e => e);
+      check(missing.state === "failed" && failure.code === "RESOURCE_FAILED" && failure.message.includes("第 3 页图片"));
       for (const type of ["font/woff2", "application/octet-stream"]) {
         window.fetch = async () => new Response("wOF2", { headers: { "content-type": type } });
         check(await fontData("assets/fonts/x.woff2", [11], controller.signal) === btoa("wOF2"));
@@ -391,7 +401,7 @@ test("export resources use inert parsing, scoped paths, deduplication and anonym
       for (const [type, body] of [["text/html", "wOF2"], ["application/octet-stream", "invalid"], ["font/woff2", "invalid"]]) {
         window.fetch = async () => new Response(body, { headers: { "content-type": type } });
         await fontData("assets/fonts/x.woff2", [11], controller.signal)
-          .then(() => check(false), e => check(e.message.includes("11")));
+          .then(() => check(false), e => check(e.code === "RESOURCE_FAILED" && e.message.includes("第 11 页字体")));
       }
     });
     assert.deepEqual(requests.filter(url => url.endsWith("/bad")), []);
@@ -447,7 +457,9 @@ test("slides/pdf prints native text and image-only pages, rejects missing text a
     await assert.rejects(verifyPdf(bytes, [{ blocks: [{ text: "证明效率" }], readings: ["日本語"] }, { blocks: [], readings: [] }]),
       { code: "PDF_TEXT_MISMATCH", page: 1 });
     const long = { ...sampleJob, slides: [{ ...sampleJob.slides[0], nodes: Array(100).fill(sampleJob.slides[0].nodes[0]) }] };
-    await diagnostic(await pdfRequest(h, long), "PDF_OVERFLOW");
+    const overflow = await diagnostic(await pdfRequest(h, long), "PDF_OVERFLOW");
+    assert.equal(overflow.diagnostics[0].page, 1);
+    assert.equal((await import("../server/slides/print-pdf.mjs")).activePrints(), 0);
   } finally { await h.close(); }
 });
 
@@ -528,7 +540,8 @@ test("slides/pdf abort and unavailable browser never deliver partial output", as
     if (original) process.env.TYDORA_SLIDES_BROWSER = original;
     else delete process.env.TYDORA_SLIDES_BROWSER;
     const { printPdf, activePrints } = await import("../server/slides/print-pdf.mjs");
-    await assert.rejects(printPdf(sampleJob, { timeout: 1 }), { status: 504 });
+    await assert.rejects(printPdf(sampleJob, { timeout: 1 }), { status: 504, code: "PRINT_TIMEOUT" });
+    assert.equal(activePrints(), 0);
     const controller = new AbortController();
     const pending = pdfRequest(h, sampleJob, { signal: controller.signal });
     await new Promise(resolve => setTimeout(resolve, 100));

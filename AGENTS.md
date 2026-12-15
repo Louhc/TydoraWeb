@@ -76,6 +76,8 @@ prod 与 demo 共用服务器唯一代码克隆 `/opt/TydoraWeb` 与同一份 `w
 | prod | `tydora-blog.service` | `127.0.0.1:3082` | `/`、`/edit/` | `/root/blog` | `/var/www/blog` | 单用户 Token |
 | demo | `tydora-blog-demo.service` | `127.0.0.1:3083` | `/demo/`、`/demo/edit/` | `/root/blog-demo` | `/var/www/demo/blog` | `BLOG_NO_AUTH=1` 免登录 |
 
+上表为首次迁移前的目录。完成 `deploy/migrate-print.sh` 后，prod 和 demo 分别使用 `tydora-prod`、`tydora-demo`，数据根改为 `/var/lib/tydora/prod`、`/var/lib/tydora/demo`。以 systemd 有效配置核实当前阶段，禁止向已停用的旧库写入。首次迁移与回退见 `specs/001-export-slides/quickstart.md`，仍须遵循上文授权及备份要求。
+
 ### 推送与部署步骤（代理与直连严格分离）
 
 1. 核对范围并完成本地验证：`git status`、`npm run typecheck`、`npm run build` 及浏览器实测。
@@ -88,7 +90,7 @@ prod 与 demo 共用服务器唯一代码克隆 `/opt/TydoraWeb` 与同一份 `w
    powershell -NoProfile -ExecutionPolicy Bypass -File deploy\deploy.ps1
    ```
    （非 Windows 环境使用 `deploy/deploy.sh`；远端由 `deploy/deploy-remote.sh` 拉取 `origin/main`、构建、重启双服务并触发双实例静态重建。）
-4. **验收门禁**：确认脚本输出四条路由 HTTP 200、两次静态重建成功、prod 鉴权生效、demo 免登录及 `DEPLOY DONE`；任一项失败不得宣告部署成功。
+4. **验收门禁**：重启前两个服务账号均须通过固定版 Chrome 沙箱打印预检。重启后核实四条路由 HTTP 200、两次静态重建成功、prod 鉴权生效、demo 免登录、两个实例 PDF 实测通过及 `DEPLOY DONE`。任一项失败不得宣告部署成功。
 
 ### 已知环境坑
 

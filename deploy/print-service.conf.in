@@ -1,0 +1,11 @@
+[Service]
+User=tydora-@NAME@
+Group=tydora-@NAME@
+WorkingDirectory=/opt/TydoraWeb
+RuntimeDirectory=tydora-@NAME@
+RuntimeDirectoryMode=0700
+Environment=HOME=/run/tydora-@NAME@
+Environment=TMPDIR=/run/tydora-@NAME@
+Environment=BLOG_ROOT=/var/lib/tydora/@NAME@
+Environment=BLOG_STATIC=@STATIC@
+UnsetEnvironment=BLOG_ADMIN_TOKEN_FILE TYDORA_SLIDES_BROWSER

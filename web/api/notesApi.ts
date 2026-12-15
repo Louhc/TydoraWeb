@@ -653,9 +653,10 @@ async function slideRequest(route: "render" | "pdf", body: unknown, signal: Abor
     401: "请重新登录后重试", 413: "文件过大，请压缩图片或拆分讲稿", 426: "请刷新页面后重试",
     429: "操作频繁，请稍后重试", 503: "打印服务暂不可用，请稍后重试", 504: "打印超时，请稍后重试",
   };
-  throw new ApiError(res.status, diagnostics.filter(d => d.severity === "error").map(d =>
+  const errors = diagnostics.filter(d => d.severity === "error");
+  throw new ApiError(res.status, errors.map(d =>
     (d.page ? "第 " + d.page + " 页" : d.line ? "第 " + d.line + " 行" : "") + d.reason + d.remedy
-  ).join("；") || messages[res.status] || "导出请求失败，请检查稿件后重试", { code: diagnostics[0]?.code });
+  ).join("；") || messages[res.status] || "导出请求失败，请检查稿件后重试", { code: errors[0]?.code });
 }
 
 export async function renderSlides(markdown: string, resolvedTheme: RenderedDeck["theme"], signal: AbortSignal) {

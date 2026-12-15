@@ -11,6 +11,7 @@ import puppeteer from "puppeteer-core";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Browser, computeExecutablePath, detectBrowserPlatform } from "@puppeteer/browsers";
 import { startBlogServer } from "../server/index.mjs";
+import { activePrints } from "../server/slides/print-pdf.mjs";
 import { SLIDE_EXPORT_FIXTURES } from "../tests/fixtures/slides-export.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -19,6 +20,11 @@ const BROWSER_PATHS = [
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
 ];
+let fault;
+let writes = 0;
+let prodImages = 0;
+let redirects = 0;
+const requests = [];
 let blockPrinting = false;
 let printAttempts = 0;
 let probeImage;
@@ -127,10 +133,28 @@ class CDP {
 
 function createPathProxy(targets) {
   return http.createServer((req, res) => {
+    if (/\/slides\/(pdf|render)$/.test(req.url)) {
+      const start = Date.now();
+      const entry = { route: req.url.split("/").pop() };
+      requests.push(entry);
+      res.on("finish", () => Object.assign(entry, { ms: Date.now() - start, status: res.statusCode }));
+    } else if (req.method !== "GET" && req.url.includes("/api/notes")) writes++;
+    if (fault === "font" && req.url.endsWith(".woff2")) return res.writeHead(404).end();
+    if (fault && req.url.endsWith("/slides/pdf")) {
+      if (fault === "text") return res.writeHead(422).end(JSON.stringify({ diagnostics: [{
+        code: "PDF_TEXT_MISMATCH", page: 1, severity: "error", reason: "文字校验失败。", remedy: "请检查字形与排版后重试。",
+      }] }));
+      if (typeof fault === "number") return res.writeHead(fault).end();
+    }
     if (blockPrinting && req.url.endsWith("/slides/pdf")) {
       printAttempts++;
       res.writeHead(503);
       return res.end();
+    }
+    if (req.url === "/assets/shared.png") prodImages++;
+    if (req.url === "/demo/assets/redirect.png") {
+      redirects++;
+      return res.writeHead(302, { location: "/assets/shared.png" }).end();
     }
     if (req.url.endsWith("/assets/probe.png")) {
       res.writeHead(200, { "content-type": "image/png" });
@@ -376,7 +400,15 @@ try {
   assert.equal(Object.keys(metrics.requests).some((key) => /^(?:PUT|PATCH|DELETE) /.test(key)), false);
   console.log("[PASS] 双实例同源代理、两种编辑模式、独立下载捕获与无导出对照");
   const client = await puppeteer.connect({ browserWSEndpoint: version.webSocketDebuggerUrl, defaultViewport: null });
-  if (process.argv.includes("--visual")) {
+  if (process.argv.includes("--isolation")) {
+    await isolationMatrix(client, origin, token);
+  } else if (process.argv.includes("--faults")) {
+    await faultMatrix();
+  } else if (process.argv.includes("--controls")) {
+    for (const mode of ["source", "wysiwyg"]) {
+      for (const format of ["html", "pdf"]) await compareUndo(origin, mode, format);
+    }
+  } else if (process.argv.includes("--visual")) {
     await visualMatrix(client, origin);
   } else {
     await benchmark(origin, client);
@@ -404,7 +436,7 @@ try {
       await fs.promises.rm(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
       break;
     } catch (error) {
-      if (attempt === 19) console.error(`Temporary cleanup failed: ${error.message}`);
+      if (attempt === 19) throw error;
       else await sleep(250);
     }
   }
@@ -412,13 +444,13 @@ try {
 
 if (probeError) throw probeError;
 
-// Keep screenshot comparisons in a fresh profile. Long download sequences in
-// one Edge profile can stall the download completion event after 25 files.
-if (!process.argv.includes("--visual")) {
+// Use independent profiles so earlier downloads and editor histories cannot
+// stall later CDP sessions or affect the undo controls.
+if (process.argv.length === 2) for (const suite of ["--controls", "--faults", "--isolation", "--visual"]) {
   await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--visual"], { stdio: "inherit" });
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), suite], { stdio: "inherit" });
     child.once("error", reject);
-    child.once("exit", code => code === 0 ? resolve() : reject(Error("visual probe failed: " + code)));
+    child.once("exit", code => code === 0 ? resolve() : reject(Error(suite + " probe failed: " + code)));
   });
 }
 
@@ -428,11 +460,7 @@ async function download(label, format, editAfterStart) {
   const title = await cdp.eval("document.querySelector('[data-display-title]').textContent.trim()");
   const untouched = "document.querySelector('.ProseMirror')?.editor?.storage.markdown.getMarkdown() ?? document.querySelector('.cm-content').innerText";
   const before = await cdp.eval(untouched);
-  await cdp.eval("document.querySelector('[data-slide-export]').click()");
-  const item = "document.querySelector('[data-export-" + format + "]')";
-  await cdp.waitFor("!!" + item, format + " menu");
-  const start = Date.now();
-  await cdp.eval(item + ".click()");
+  const start = await beginExport(format);
   if (editAfterStart) await editAfterStart();
   await cdp.waitFor("!document.querySelector('[data-slide-export]').disabled", "export result", 65000);
   const status = await cdp.eval("document.querySelector('[data-export-status]').textContent");
@@ -911,4 +939,245 @@ async function offlineHtml(client, file, expected, long = false, theme) {
     console.log("[HTML]", expected.length, file.duration, long ? "navigation OK" : "", "external requests 0");
     return pictures;
   } finally { await context.close(); }
+}
+
+async function beginExport(format, race = false) {
+  await cdp.eval("document.querySelector('[data-slide-export]').click()");
+  await cdp.waitFor("!!document.querySelector('[data-export-pdf]')", "format menu");
+  const start = Date.now();
+  await cdp.eval(`(() => {
+    const items = [...document.querySelectorAll('[data-export-pdf],[data-export-html]')];
+    document.querySelector('[data-export-${format}]').click();
+    if (${race}) items.forEach(item => item.click());
+  })()`);
+  return start;
+}
+
+async function editorState() {
+  return cdp.eval(`(() => {
+    const e = document.querySelector('.ProseMirror')?.editor;
+    const state = e?.state ?? document.querySelector('.cm-content').cmTile.root.view.state;
+    const {anchor, head} = e ? state.selection : state.selection.main;
+    return [!!e, anchor, head, e ? e.storage.markdown.getMarkdown() : state.doc.toString()];
+  })()`);
+}
+
+async function expectFailure(format, pattern, simulation) {
+  const before = await editorState();
+  const count = metrics.downloads.length;
+  fault = simulation;
+  try {
+    await beginExport(format, true);
+    await cdp.waitFor("!document.querySelector('[data-slide-export]').disabled", "failure", 65000);
+    const status = await cdp.eval("document.querySelector('[data-export-status]').textContent");
+    assert.match(status, pattern);
+    assert.equal(metrics.downloads.length, count);
+    assert.deepEqual(await editorState(), before);
+    assert.equal(await cdp.eval("document.querySelectorAll('iframe[inert]').length"), 0);
+    assert.equal(activePrints(), 0);
+    console.log("[recoverable]", format, pattern.source, "downloads 0");
+  } finally { fault = undefined; }
+}
+
+async function setDraft(md, mode) {
+  if (await cdp.eval("!!document.querySelector('.ProseMirror')")) await cdp.switchMode("source");
+  await replaceSource(md);
+  if (mode === "wysiwyg") await cdp.switchMode(mode);
+}
+
+async function compareUndo(origin, mode, format) {
+  const results = [];
+  for (const run of [false, true]) {
+    const slug = "undo-" + mode + "-" + format + "-" + Number(run);
+    const response = await fetch(origin + "/demo/api/notes", { method: "POST",
+      headers: { "content-type": "application/json", "x-client-version": "dev" },
+      body: JSON.stringify({ slug, title: slug, md: SLIDE_EXPORT_FIXTURES.single.markdown }) });
+    assert.equal(response.status, 201);
+    await cdp.send("Page.navigate", { url: origin + "/demo/edit/?file=" + slug });
+    await cdp.waitFor("location.search.includes('" + slug + "') && !!document.querySelector('[data-slide-export]') && !!document.querySelector('.cm-content,.ProseMirror')", "undo copy");
+    await sleep(350);
+    if ((await editorState())[0] !== (mode === "wysiwyg")) await cdp.switchMode(mode);
+    if (mode === "wysiwyg") {
+      assert(await cdp.eval("document.querySelector('.ProseMirror').editor.chain().focus('end').insertContent('UndoMarker').run()"));
+    } else {
+      await cdp.eval("document.querySelector('.cm-content').focus()");
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "End", windowsVirtualKeyCode: 35, modifiers: 2 });
+      await cdp.send("Input.insertText", { text: "UndoMarker" });
+    }
+    await sleep(1600);
+    const before = await editorState();
+    assert(before[3].includes("UndoMarker"));
+    const hashes = await vaultHashes(demoRoot);
+    const startWrites = writes;
+    if (run) await download(slug, format);
+    else await sleep(1000);
+    assert.deepEqual(await editorState(), before);
+    assert.equal(hashDifference(hashes, await vaultHashes(demoRoot)), 0);
+    assert.equal(writes, startWrites);
+    if (mode === "wysiwyg") {
+      assert(await cdp.eval("document.querySelector('.ProseMirror').editor.commands.undo()"));
+    } else {
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: 2 });
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90 });
+    }
+    await sleep(150);
+    const after = await editorState();
+    assert(!after[3].includes("UndoMarker"));
+    results.push([before, after]);
+  }
+  assert.deepEqual(results[0], results[1]);
+  console.log("[control]", mode, format, "UTF-8 diff 0, selection/undo equal, writes/vault diff 0");
+}
+
+async function faultMatrix() {
+  const f = SLIDE_EXPORT_FIXTURES;
+  const good = f.single.markdown;
+  await cdp.eval(`(() => {
+    const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
+    const schedule = window.setTimeout;
+    window.urls = new Set();
+    URL.createObjectURL = blob => {
+      const url = create(blob);
+      if (/^(application\\/pdf|text\\/html)/.test(blob.type)) urls.add(url);
+      return url;
+    };
+    URL.revokeObjectURL = url => { urls.delete(url); revoke(url); };
+    window.setTimeout = (fn, ms, ...args) => schedule(fn, ms === 60000 && urls.size ? 500 : ms, ...args);
+  })()`);
+  const missing = f.three.markdown + "\n\n![missing](/assets/missing.png)";
+  const part = "长页\n\n".repeat(6);
+  const long = good + "\n\n" + part.repeat(4);
+  probeImage = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+  for (const mode of ["source", "wysiwyg"]) {
+    console.log("[mode]", mode);
+    for (const [md, pattern, simulation] of [
+      [f.emptyDeck.markdown, /没有可导出/], [f.invalidConfig.markdown, null],
+      [missing, /第 3 页图片/], [good, /字体无法读取/, "font"],
+    ]) {
+      await setDraft(md, mode);
+      const expected = pattern ?? new RegExp("第 " + (await editorState())[3].split("layout: diagonal")[0].split("\n").length + " 行");
+      for (const format of ["pdf", "html"]) await expectFailure(format, expected, simulation);
+      if (md === missing) {
+        await setDraft(md.replace("missing.png", "probe.png"), mode);
+        for (const format of ["pdf", "html"]) await download("repaired image", format);
+      }
+    }
+    await setDraft(long, mode);
+    await expectFailure("pdf", /第 1 页内容超出/);
+    await download("long", "html");
+    await setDraft(good + "\n\n" + Array(4).fill(part).join("---\n\n"), mode);
+    await downloadPdf("split", Array(4).fill(["长页"]));
+    await setDraft(good, mode);
+    for (const [simulation, pattern] of [[503, /暂不可用/], [504, /打印超时/], ["text", /文字校验失败/]]) {
+      await expectFailure("pdf", pattern, simulation);
+    }
+    const start = requests.length;
+    await downloadPdf("recovered", [["证明效率"]]);
+    assert.deepEqual(requests.slice(start).map(r => r.route), ["render", "pdf"]);
+    assert.equal(activePrints(), 0);
+    console.log("[recovered]", mode, requests.slice(start), "active prints", activePrints());
+    await setDraft(good, "source");
+    delayRender = true;
+    const count = metrics.downloads.length;
+    await beginExport("html", true);
+    await replaceSource("ordinary text");
+    await cdp.waitFor("!document.querySelector('[data-slide-export]')", "unmounted");
+    delayRender = false;
+    await replaceSource(good);
+    await download("new job", "html");
+    await sleep(700);
+    assert.equal(await cdp.eval("urls.size"), 0);
+    assert.equal(metrics.downloads.length, count + 1);
+  }
+}
+
+async function isolationMatrix(client, origin, token) {
+  for (const route of ["render", "pdf"]) {
+    const res = await fetch(origin + "/api/slides/" + route, { method: "POST",
+      headers: { origin, "content-type": "application/json", "x-client-version": "dev" }, body: "{}" });
+    assert.equal(res.status, 401);
+  }
+  const forbidden = [token, "Bearer ", "tydora-blog-token", origin, "/assets/shared.png"];
+  for (const [name, color] of [["prod", "red"], ["demo", "blue"]]) {
+    const marker = crypto.randomUUID();
+    forbidden.push(marker);
+    const res = await fetch(origin + (name === "demo" ? "/demo" : "") + "/api/notes", {
+      method: "POST", headers: { "content-type": "application/json", "x-client-version": "dev",
+        ...(name === "prod" ? { authorization: "Bearer " + token } : {}) },
+      body: JSON.stringify({ slug: "hidden", title: marker, md: marker }),
+    });
+    assert.equal(res.status, 201);
+    const png = await cdp.eval("(() => { const c = document.createElement('canvas'); const ctx = c.getContext('2d');" +
+      "ctx.fillStyle = '" + color + "'; ctx.fillRect(0,0,300,150); return c.toDataURL().split(',')[1]; })()");
+    fs.writeFileSync(path.join(tmp, name + "-static", "assets", "shared.png"), Buffer.from(png, "base64"));
+    if (name === "prod") forbidden.push(png);
+  }
+  const templates = SLIDE_EXPORT_FIXTURES.single.markdown +
+    "\n\n{{Hilite|yellow|{{Color|red|{{Ruby|漢字|かんじ}}}}}}\n\n{{Ruby|bad}}\n\n普通文本 {x}";
+  for (const mode of ["source", "wysiwyg"]) {
+    await setDraft(templates, mode);
+    const file = await download("templates", "html");
+    const markup = file.bytes.toString().split("<main").pop().split("</main>")[0];
+    assert.equal((markup.match(/data-template-error/g) || []).length, 1);
+    assert(/<mark[^>]*>.*md-color.*<ruby[^>]*>漢字.*<rt>かんじ<\/rt>/.test(markup), "nested Ruby");
+    assert(markup.includes("普通文本 {x}") && markup.includes("{{Ruby|bad}}"));
+    console.log("[templates]", mode, "nested ruby, one error, ordinary text");
+  }
+  await cdp.switchMode("source");
+  const draft = src => SLIDE_EXPORT_FIXTURES.single.markdown + '\n\n<img src="' + src + '">';
+  for (const src of [origin + "/assets/shared.png", "/demo/assets/../../assets/shared.png", "/assets/redirect.png"]) {
+    await replaceSource(draft(src));
+    for (const format of ["html", "pdf"]) await expectFailure(format, /第 1 页图片/);
+  }
+  assert.equal(redirects, 2);
+  assert.equal(prodImages, 0);
+  await replaceSource(draft("/assets/shared.png"));
+  const html = (await download("isolated", "html")).bytes.toString();
+  const pdf = (await download("isolated", "pdf")).bytes;
+  function clean(data) {
+    for (const secret of forbidden) assert(!data.includes(secret), "private value in artifact");
+  }
+  clean(html);
+  clean(pdf);
+  for (const match of html.matchAll(/data:[^,;"']+;base64,([\w+/=]+)/g)) clean(Buffer.from(match[1], "base64"));
+  const page = await client.newPage();
+  try {
+    await page.goto(origin + "/reader");
+    await page.waitForFunction(() => !!window.pdf);
+    await page.setOfflineMode(true);
+    const result = await page.evaluate(async (source, bytes) => {
+      const doc = await window.pdf.getDocument({ data: Uint8Array.from(atob(bytes), c => c.charCodeAt(0)) }).promise;
+      const slide = await doc.getPage(1);
+      const canvas = document.createElement("canvas");
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const viewport = slide.getViewport({ scale: 1 });
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      function pixels() {
+        const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let red = 0, blue = 0;
+        for (let i = 0; i < rgba.length; i += 4) {
+          if (rgba[i] > 220 && rgba[i+1] < 30 && rgba[i+2] < 30) red++;
+          if (rgba[i+2] > 220 && rgba[i+1] < 30 && rgba[i] < 30) blue++;
+        }
+        return { red, blue };
+      }
+      await slide.render({ canvasContext: ctx, viewport }).promise;
+      const pdfPixels = pixels();
+      const image = new Image();
+      const template = document.createElement("template");
+      template.innerHTML = source;
+      image.src = template.content.querySelector("img").getAttribute("src");
+      await image.decode();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, 0, 0);
+      const metadata = await doc.getMetadata();
+      return { pdfPixels, htmlPixels: pixels(), metadata: JSON.stringify([metadata.info,
+        metadata.metadata?.getRaw(), await slide.getTextContent(), await slide.getAnnotations()]) };
+    }, html, pdf.toString("base64"));
+    clean(result.metadata);
+    for (const p of [result.pdfPixels, result.htmlPixels]) assert(p.red === 0 && p.blue > 100);
+    assert.equal(prodImages, 0);
+    console.log("[SC-005] denied 2, redirects", redirects, "prod requests", prodImages, result.pdfPixels, result.htmlPixels);
+  } finally { await page.close(); }
 }

@@ -98,22 +98,28 @@
 
 ### 契约与探针
 
-- [ ] T039 [P] [US4] 在 `tests/slides-export.test.mjs` 验证空页告警与空稿阻断优先级、配置行号、第三页缺图、字体失败、数学错误、PDF_OVERFLOW、PDF_TEXT_MISMATCH、超时及浏览器不可用的诊断和清理。
-- [ ] T040 [P] [US4] 在 `probes/probe-slides-export.mjs` 按 SC-004 交叉双模式和双格式，加入两格式抢占、卸载、迟到响应、原会话修复重试及无导出对照，独立副本核对撤销。
+- [X] T039 [P] [US4] 在 `tests/slides-export.test.mjs` 验证空页告警与空稿阻断优先级、配置行号、第三页缺图、字体失败、数学错误、PDF_OVERFLOW、PDF_TEXT_MISMATCH、超时及浏览器不可用的诊断和清理。
+- [X] T040 [P] [US4] 在 `probes/probe-slides-export.mjs` 按 SC-004 交叉双模式和双格式，加入两格式抢占、卸载、迟到响应、原会话修复重试及无导出对照，独立副本核对撤销。
 
 ### 实现与验收
 
-- [ ] T041 [P] [US4] 在 `web/features/slides/export/useSlideExport.ts` 统一分阶段诊断、空页行号汇总与重试采样，确保重复点击仅生成一次，失败无下载，取消不污染新任务，验证锁与 URL 释放时机。
-- [ ] T042 [P] [US4] 在 `web/features/toolbar/HeaderBar.tsx` 显示辅助技术可读状态、文件名、告警、源行或页码、原因和修复建议，生成时两项禁用，完成后恢复，避免声称已写入磁盘。
-- [ ] T043 [US4] 在 `probes/probe-slides-export.mjs` 执行故障与恢复矩阵，验证长页仅阻断 PDF，宽表可横滚，失败下载数为零，重试成功；对照 UTF-8 字节、选区、模式、撤销、写请求和临时库哈希，记录两次请求耗时与打印清理结果。
+- [X] T041 [P] [US4] 在 `web/features/slides/export/useSlideExport.ts` 统一分阶段诊断、空页行号汇总与重试采样，确保重复点击仅生成一次，失败无下载，取消不污染新任务，验证锁与 URL 释放时机。
+- [X] T042 [P] [US4] 在 `web/features/toolbar/HeaderBar.tsx` 显示辅助技术可读状态、文件名、告警、源行或页码、原因和修复建议，生成时两项禁用，完成后恢复，避免声称已写入磁盘。
+- [X] T043 [US4] 在 `probes/probe-slides-export.mjs` 执行故障与恢复矩阵，验证长页仅阻断 PDF，宽表可横滚，失败下载数为零，重试成功；对照 UTF-8 字节、选区、模式、撤销、写请求和临时库哈希，记录两次请求耗时与打印清理结果。
 
 独立验收依次替换第三页失效图片、拆分溢出页、恢复打印服务，每次仅修正对应问题后重试，编辑状态不变。
 
 ## Phase 7 · 跨格式验收与收尾
 
-- [ ] T044 [P] 在 `probes/probe-slides-export.mjs` 执行 SC-005，临时 prod/demo 共用构建并使用同名异色图与独立隐藏标记，核对未登录拒绝、越界和重定向零生产资源请求，检查 HTML 源码、解码资源、PDF 元数据及像素无串库、凭据或隐藏配置。
-- [ ] T045 [P] 在 `specs/001-export-slides/quickstart.md` 补齐 Ruby 整句视觉、复制和搜索步骤、环境版本、临时服务配置及故障复现命令，说明生成需连接当前实例、文件可离线使用。
+- [X] T044 [P] 在 `probes/probe-slides-export.mjs` 执行 SC-005，临时 prod/demo 共用构建并使用同名异色图与独立隐藏标记，核对未登录拒绝、越界和重定向零生产资源请求，检查 HTML 源码、解码资源、PDF 元数据及像素无串库、凭据或隐藏配置。
+- [X] T045 [P] 在 `specs/001-export-slides/quickstart.md` 补齐 Ruby 整句视觉、复制和搜索步骤、环境版本、临时服务配置及故障复现命令，说明生成需连接当前实例、文件可离线使用。
 - [ ] T046 按 `specs/001-export-slides/quickstart.md` 运行 npm run typecheck、npm run build、npm test 及 `probes/probe-slides-editor.mjs`、`probes/probe-slides-presentation.mjs`、`probes/probe-slides-scroll.mjs`、`probes/probe-slides-export.mjs`，完成浏览器实测。逐项记录 SC-001 至 SC-007 预期与实际、十次耗时和零字节差异，失败修复后复测，检查临时数据清理与最终差异。
+
+## Phase 8 · Linux 双实例打印部署
+
+- [X] T047 增加服务账号迁移的只读清单、备份校验、systemd 配置和回退流程，保留 demo 管理验证并隔离生产目录。
+- [X] T048 复用 T019，接入固定 Chrome、双账号预检、静态重建和真实 PDF 接口门禁，补充失败测试与操作说明。
+- [ ] T049 经独立授权后执行服务器切换，记录双实例预检、四路由、鉴权、重建与 PDF 实测结果。
 
 ## 依赖与执行顺序
 

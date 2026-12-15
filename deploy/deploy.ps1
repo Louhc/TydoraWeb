@@ -8,13 +8,16 @@ $bundle = Join-Path $env:TEMP "tydora-main.bundle"
 Push-Location $repo
 try {
   git bundle create $bundle main
+  if ($LASTEXITCODE) { throw "git bundle failed" }
 } finally {
   Pop-Location
 }
 
 try {
   scp -i $key -o BatchMode=yes $bundle "$here\deploy-remote.sh" root@120.77.70.138:/root/upload/
+  if ($LASTEXITCODE) { throw "Deployment upload failed" }
   ssh -i $key -o BatchMode=yes root@120.77.70.138 "bash /root/upload/deploy-remote.sh"
+  if ($LASTEXITCODE) { throw "Remote deployment failed" }
 } finally {
   Remove-Item -Force -ErrorAction SilentlyContinue $bundle
 }
