@@ -32,6 +32,7 @@ export function imageURL(raw: string) {
 export function collect(deck: RenderedDeck) {
   const byUrl = new Map<string, Resource>();
   const links = new Map<BodyNode, string>();
+  const formulas: number[] = [];
   const rejected = new Set<number>();
   const slides: PrintSlide[] = deck.slides.map(({ index, layout, className, background, html }) => {
     const page = index + 1;
@@ -47,6 +48,7 @@ export function collect(deck: RenderedDeck) {
     }
     const template = document.createElement("template");
     template.innerHTML = html;
+    formulas.push(template.content.querySelectorAll(".katex").length);
     function rebuild(parent: Node, math = false): BodyNode[] {
       const result: BodyNode[] = [];
       for (const child of parent.childNodes) {
@@ -81,7 +83,7 @@ export function collect(deck: RenderedDeck) {
       background: background && /^(?:\/|https?:)/i.test(background) ? register(background, "background") : background };
   });
   if (rejected.size) throw new ResourceError([...rejected]);
-  return { slides, images: [...byUrl.values()], links };
+  return { formulas, slides, images: [...byUrl.values()], links };
 }
 
 async function local(path: string, signal: AbortSignal) {
@@ -164,12 +166,14 @@ export async function fontData(src: string, pages: number[], signal: AbortSignal
   try {
     if (!/^assets\/fonts\/[\w.-]+\.woff2$/.test(src)) throw Error();
     const blob = await (await local(BLOG_FRONTEND_URL + "edit/" + src, signal)).blob();
-    if (blob.type !== "font/woff2" || await blob.slice(0, 4).text() !== "wOF2") throw Error();
+    // Nginx without a woff2 mapping serves these same-origin assets as binary.
+    if (blob.type !== "font/woff2" && blob.type !== "application/octet-stream") throw Error();
+    if (await blob.slice(0, 4).text() !== "wOF2") throw Error();
     return await base64(blob);
   } catch { throw new ResourceError(pages, "字体"); }
 }
 
-export async function prepare(deck: RenderedDeck, parent: AbortSignal) {
+export async function prepare(deck: RenderedDeck, parent: AbortSignal, format: "html" | "pdf") {
   const signal = AbortSignal.any([parent, AbortSignal.timeout(20000)]);
   const content = collect(deck);
   const root = BLOG_FRONTEND_URL + "edit/";
@@ -177,10 +181,14 @@ export async function prepare(deck: RenderedDeck, parent: AbortSignal) {
   if (manifest.version !== CLIENT_BUILD_ID || !/^assets\/slides-export-[\w-]+\.css$/.test(manifest.style))
     throw new ResourceError(deck.slides.map(s => s.index + 1), "样式");
   const css = await (await local(root + manifest.style, signal)).text();
+  // Include navigation glyphs even when the slides contain only images.
+  const fontSlides = format === "html" ? content.slides.map((slide, i) =>
+    i === 0 ? { ...slide, nodes: [...slide.nodes, "上一页下一页0123456789 /"] } : slide) : content.slides;
   const [styles] = await Promise.all([
-    inlineStyles(manifest, content.slides, css, (src, pages) => fontData(src, pages, signal)),
+    inlineStyles(manifest, fontSlides, css, (src, pages) => fontData(src, pages, signal),
+      pages => { throw new ResourceError(pages, "字形"); }),
     ...content.images.map(resource => readImage(resource, signal)),
   ]);
   signal.throwIfAborted();
-  return { ...content, theme: deck.theme, styles };
+  return { ...content, theme: deck.theme, styles, licenses: manifest.licenses };
 }

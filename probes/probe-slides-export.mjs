@@ -5,8 +5,10 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { renderSlideDeck } from "../server/ssg/render-slides.mjs";
+import { renderSlidesArticlePage } from "../server/ssg/templates.mjs";
 import puppeteer from "puppeteer-core";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Browser, computeExecutablePath, detectBrowserPlatform } from "@puppeteer/browsers";
 import { startBlogServer } from "../server/index.mjs";
 import { SLIDE_EXPORT_FIXTURES } from "../tests/fixtures/slides-export.mjs";
@@ -17,6 +19,9 @@ const BROWSER_PATHS = [
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
 ];
+let blockPrinting = false;
+let printAttempts = 0;
+let probeImage;
 let delayRender = false;
 const metrics = {
   pdf: [],
@@ -122,6 +127,15 @@ class CDP {
 
 function createPathProxy(targets) {
   return http.createServer((req, res) => {
+    if (blockPrinting && req.url.endsWith("/slides/pdf")) {
+      printAttempts++;
+      res.writeHead(503);
+      return res.end();
+    }
+    if (req.url.endsWith("/assets/probe.png")) {
+      res.writeHead(200, { "content-type": "image/png" });
+      return res.end(probeImage);
+    }
     if (req.url === "/reader") {
       res.writeHead(200, { "content-type": "text/html" });
       return res.end('<!doctype html><style>body{margin:0}.textLayer{position:absolute;inset:0;line-height:1}.textLayer span{position:absolute;white-space:pre;transform-origin:0 0}</style><body><script type="module">import * as pdf from "/pdf.mjs";import "/pdf.worker.mjs";pdf.GlobalWorkerOptions.workerSrc="/pdf.worker.mjs";window.viewer=await import("/viewer.mjs");window.pdf=pdf;</script>');
@@ -143,6 +157,10 @@ function createPathProxy(targets) {
       method: req.method,
       headers: req.headers,
     }, (response) => {
+      // Exercise the deployed nginx fallback MIME on demo and standard WOFF2 on prod.
+      if (req.url.startsWith("/demo/edit/assets/fonts/") && req.url.endsWith(".woff2")) {
+        response.headers["content-type"] = "application/octet-stream";
+      }
       res.writeHead(response.statusCode || 500, response.headers);
       if (req.url.endsWith("/slides/render") && delayRender) setTimeout(() => response.pipe(res), 600);
       else response.pipe(res);
@@ -357,7 +375,9 @@ try {
   assert.equal(metrics.exportControls, 0);
   assert.equal(Object.keys(metrics.requests).some((key) => /^(?:PUT|PATCH|DELETE) /.test(key)), false);
   console.log("[PASS] 双实例同源代理、两种编辑模式、独立下载捕获与无导出对照");
-  await benchmark(origin);
+  const client = await puppeteer.connect({ browserWSEndpoint: version.webSocketDebuggerUrl, defaultViewport: null });
+  await visualMatrix(client, origin);
+  await benchmark(origin, client);
   await probeExports(origin);
   assert.deepEqual(cdp.errors, []);
   console.log(JSON.stringify(metrics, null, 2));
@@ -389,15 +409,16 @@ try {
 if (probeError) throw probeError;
 
 // Operate on temporary notes only. The baseline above runs before any synthetic edits.
-async function downloadPdf(label, expected, editAfterStart) {
+async function download(label, format, editAfterStart) {
   const count = metrics.downloads.length;
   const title = await cdp.eval("document.querySelector('[data-display-title]').textContent.trim()");
   const untouched = "document.querySelector('.ProseMirror')?.editor?.storage.markdown.getMarkdown() ?? document.querySelector('.cm-content').innerText";
   const before = await cdp.eval(untouched);
   await cdp.eval("document.querySelector('[data-slide-export]').click()");
-  await cdp.waitFor("!!document.querySelector('[data-export-pdf]')", "PDF menu");
+  const item = "document.querySelector('[data-export-" + format + "]')";
+  await cdp.waitFor("!!" + item, format + " menu");
   const start = Date.now();
-  await cdp.eval("document.querySelector('[data-export-pdf]').click()");
+  await cdp.eval(item + ".click()");
   if (editAfterStart) await editAfterStart();
   await cdp.waitFor("!document.querySelector('[data-slide-export]').disabled", "export result", 65000);
   const status = await cdp.eval("document.querySelector('[data-export-status]').textContent");
@@ -407,12 +428,17 @@ async function downloadPdf(label, expected, editAfterStart) {
   assert.equal(metrics.downloads.length, count + 1);
   const download = metrics.downloads[count];
   assert.equal(download.state, "completed");
-  assert.equal(download.name, title + ".pdf");
+  assert.equal(download.name, title + "." + format);
   if (!editAfterStart) assert.equal(await cdp.eval(untouched), before, "export changed the editor");
-  assert.match(download.name, /^[^\\/:*?"<>|]+\.pdf$/);
+  assert.match(download.name, /^[^\\/:*?"<>|]+\.(pdf|html)$/);
   const filename = path.join(downloadDir, path.basename(download.name));
   const bytes = await fs.promises.readFile(filename);
   await fs.promises.unlink(filename);
+  return { bytes, duration, status };
+}
+
+async function downloadPdf(label, expected, editAfterStart) {
+  const { bytes, duration, status } = await download(label, "pdf", editAfterStart);
   const { getDocument, OPS } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const task = getDocument({ data: Uint8Array.from(bytes), isEvalSupported: false });
   try {
@@ -427,7 +453,7 @@ async function downloadPdf(label, expected, editAfterStart) {
       assert(!text.includes("后续编辑") && !text.includes("かんじ"));
       const { fnArray } = await page.getOperatorList();
       assert(fnArray.includes(OPS.showText));
-      assert(!fnArray.some(op => [OPS.paintImageXObject, OPS.paintInlineImageXObject].includes(op)));
+      if (!label.startsWith("visual")) assert(!fnArray.some(op => [OPS.paintImageXObject, OPS.paintInlineImageXObject].includes(op)));
     }
     metrics.pdf.push({ label, expected: expected.length, actual: pdf.numPages, duration });
     console.log("[PDF]", label, pdf.numPages, duration);
@@ -569,7 +595,7 @@ async function offlineReader(bytes, mode) {
   }
 }
 
-async function benchmark(origin) {
+async function benchmark(origin, client) {
   const demo = origin + "/demo";
   const { twenty, single, emptyPages, fenced } = SLIDE_EXPORT_FIXTURES;
   for (const [slug, md] of [["bench", twenty.markdown], ["normal", "ordinary article"], ["paper", "---\ntype: paper\n---\n# Paper"]]) {
@@ -589,12 +615,255 @@ async function benchmark(origin) {
   for (let i = 1; i <= 5; i++) {
     const {duration} = await downloadPdf("twenty-" + i, expected(twenty));
     assert(duration <= 10000, "20-page deadline");
+    const result = await download("twenty-" + i, "html");
+    assert(result.duration <= 10000);
+    await offlineHtml(client, result, expected(twenty));
   }
   await cdp.switchMode("source");
   for (const [label, fixture] of Object.entries({single, emptyPages, fenced})) {
     await replaceSource(fixture.markdown);
     const {status} = await downloadPdf(label, expected(fixture));
+    await offlineHtml(client, await download(label, "html"), expected(fixture));
     if (fixture.warnings.length) assert(status.includes(fixture.warnings.join("、")));
   }
+  const long = SLIDE_EXPORT_FIXTURES.three.markdown.replace("## 第二页",
+    "## 第二页\n\n" + "滚动内容\n\n".repeat(36) + "| " + "width".repeat(100) + " |\n| --- |\n| large |\n\n末行可见\n\n"
+    + '<script>window.tainted=true</script>\n<meta http-equiv="refresh" content="0;url=https://example.org">\n'
+    + '<p onclick="window.tainted=true">点击</p>\n\n[读者链接](https://example.org/read)\n');
+  await replaceSource(long);
+  blockPrinting = true;
+  await offlineHtml(client, await download("long", "html"), [["开场"],["第二页","末行可见"],["结尾"]], true);
+  assert.equal(printAttempts, 0);
+  blockPrinting = false;
   await cdp.switchMode("wysiwyg");
+}
+
+async function visualMatrix(client, origin) {
+  const base = origin + "/demo";
+  probeImage = Buffer.from(await cdp.eval(`(() => {
+    const c = document.createElement('canvas');
+    c.width = 120; c.height = 68;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#008899'; ctx.fillRect(0,0,120,68);
+    ctx.fillStyle = '#ff9933'; ctx.fillRect(60,0,60,68);
+    return c.toDataURL().split(',')[1];
+  })()`), "base64");
+  const source = SLIDE_EXPORT_FIXTURES.fourLayouts.markdown
+    .replace("# 封面", "# 封面\n\n{{Hilite|yellow|{{Color|red|{{Ruby|漢字|かんじ}}}}}} 中文")
+    .replace('"#101827"', '"/assets/probe.png"')
+    .replace("## 居中", "## 居中\n\n![图片](/assets/probe.png)")
+    .replace('"#334155"', '"#708090"')
+    .replace("## 章节", "## 章节\n\n```js\nconst n = 42;\nconsole.log(n);\n```")
+    + '\n\n| $x$ | 标题 |\n| --- | --- |\n| $x^2$ | 日本語 |\n\n'
+    + '<table><tr><td><span data-type="inline-math" data-latex="y^3"></span></td></tr></table>\n\n$$\n\\sqrt{x}\n$$';
+  const response = await fetch(base + "/api/notes", { method: "POST",
+    headers: { "content-type": "application/json", "x-client-version": "dev" },
+    body: JSON.stringify({ slug: "visual", title: "visual", md: source }) });
+  assert.equal(response.status, 201);
+  await cdp.send("Page.navigate", { url: base + "/edit/?file=visual" });
+  await cdp.waitFor("document.querySelector('.ProseMirror')?.editor?.storage.markdown.getMarkdown().includes('封面')", "visual");
+  await cdp.switchMode("source");
+  await cdp.eval(`(() => {
+    const remove = HTMLIFrameElement.prototype.remove;
+    HTMLIFrameElement.prototype.remove = function() {
+      if (this.contentDocument?.querySelector('.slides-export-root'))
+        window.sample = this.contentDocument.documentElement.outerHTML;
+      remove.call(this);
+    };
+  })()`);
+  const context = await client.createBrowserContext();
+  try {
+    const reader = await context.newPage();
+    await reader.setViewport({ width: 1120, height: 630 });
+    await reader.goto(origin + "/reader");
+    await reader.waitForFunction(() => window.pdf);
+    await reader.setOfflineMode(true);
+    for (const [theme, current, mode] of [["light","dark","source"], ["dark","light","wysiwyg"],
+      ["auto","light","source"], ["auto","dark","wysiwyg"]]) {
+      const markdown = source.replace("theme: light", "theme: " + theme);
+      await replaceSource(markdown);
+      if (mode === "wysiwyg") await cdp.switchMode(mode);
+      const resolved = theme === "auto" ? current : theme;
+      const setTheme = dark => cdp.eval("document.documentElement.dataset.theme=" + JSON.stringify(dark ? "dark" : "white"));
+      await setTheme(current === "dark");
+      delayRender = true;
+      const label = "visual-" + theme + "-" + current;
+      const { bytes } = await downloadPdf(label, [["封面","漢字"],["居中"],["章节","const n"],["普通","日本語"]],
+        () => setTheme(current !== "dark"));
+      delayRender = false;
+      const stage = await cdp.eval("window.sample");
+      const { slides, meta } = renderSlideDeck(markdown);
+      const html = renderSlidesArticlePage({ post: { slug: "visual", title: "visual", slides, slidesMeta: meta,
+        tags: [], updated: 1 }, hasMath: true, searchIndex: [], basePath: "", assetVersion: "dev" });
+      const baseline = await captureFrames(context, stage, resolved, html);
+      const isolated = await captureFrames(context, stage, resolved);
+      await setTheme(current === "dark");
+      delayRender = true;
+      const file = await download(label, "html", () => setTheme(current !== "dark"));
+      delayRender = false;
+      const playback = await offlineHtml(client, file, [["封面"],["居中"],["章节"],["普通"]], false, resolved);
+      await comparePages(reader, baseline, isolated, bytes, label, playback);
+      if (mode === "wysiwyg") await cdp.switchMode("source");
+    }
+  } finally { await context.close(); }
+}
+
+async function captureFrames(context, stage, theme, presentation) {
+  const page = await context.newPage();
+  try {
+    await page.setViewport({ width: 1120, height: 630 });
+    await page.setOfflineMode(true);
+    await page.setContent("<!doctype html>" + stage);
+    if (presentation) await page.evaluate((markup, png) => {
+      // Reuse the public template's actual frames, normalizing only assets and non-content UI.
+      const t = document.createElement("template");
+      t.innerHTML = markup;
+      const frames = [...t.content.querySelectorAll(".slide-frame")];
+      document.querySelector("main").replaceChildren(...frames);
+      document.querySelectorAll(".heading-anchor,.code-block-head").forEach(el => el.remove());
+      document.querySelector("img").src = png;
+      document.querySelector(".slide-has-image").style.backgroundImage = "url(" + png + ")";
+      frames[2].firstElementChild.style.backgroundColor = "#708090";
+    }, presentation, "data:image/png;base64," + probeImage.toString("base64"));
+    await page.evaluate(async () => {
+      await Promise.all([...document.images].map(i => i.decode()));
+      await document.fonts.ready;
+    });
+    assert.equal(await page.$eval("main", el => el.dataset.slidesTheme), theme);
+    assert.equal(await page.$$eval("button,nav,aside,.heading-anchor,.code-block-head,[data-template-error]", els => els.length), 0);
+    for (const selector of [".slide-layout-cover mark .md-color ruby rt", ".slide-layout-center.slide-class-lead.slide-has-image img",
+      ".slide-layout-section.slide-class-compact pre", ".slide-layout-default th .katex", "td .katex", ".katex-display svg"])
+      assert(await page.$(selector), selector);
+    assert.equal(await page.$$eval(".katex", els => els.length), 4);
+    assert.equal(await page.$eval("pre", el => el.innerText.trim().split("\n").length), 2);
+    const frames = await page.$$(".slide-frame");
+    assert.equal(frames.length, 4);
+    const pictures = [];
+    for (const frame of frames) {
+      const box = await frame.boundingBox();
+      assert.equal(box.width, 1120);
+      assert.equal(box.height, 630);
+      pictures.push(await frame.screenshot({ encoding: "base64" }));
+    }
+    return pictures;
+  } finally { await page.close(); }
+}
+
+async function comparePages(reader, baseline, isolated, bytes, label, playback) {
+  const differences = await reader.evaluate(async (reference, actual, data, html) => {
+    const doc = await pdf.getDocument({data: Uint8Array.from(atob(data), c => c.charCodeAt(0)), isEvalSupported:false}).promise;
+    const canvas = document.createElement("canvas");
+    canvas.width = 1120; canvas.height = 630;
+    const ctx = canvas.getContext("2d", {willReadFrequently:true});
+    const pixels = () => ctx.getImageData(0,0,1120,630).data;
+    const read = async src => {
+      const img = new Image();
+      img.src = "data:image/png;base64," + src;
+      await img.decode();
+      ctx.drawImage(img,0,0);
+      return pixels();
+    };
+    const results = [];
+    for (let i = 0; i < reference.length; i++) {
+      const stage = await read(actual[i]);
+      const difference = img => {
+        let sum = 0;
+        for (let j = 0; j < stage.length; j++) sum += Math.abs(img[j]-stage[j]);
+        return +(sum / (1120*630*3)).toFixed(3);
+      };
+      const ssg = difference(await read(reference[i]));
+      const player = html && difference(await read(html[i]));
+      const page = await doc.getPage(i+1);
+      await page.render({canvasContext:ctx,viewport:page.getViewport({scale:4/3})}).promise;
+      results.push({ssg, pdf:difference(pixels()), player});
+    }
+    await doc.destroy();
+    return results;
+  }, baseline, isolated, bytes.toString("base64"), playback);
+  console.log(label, differences);
+  for (const d of differences) assert(d.ssg < 1 && d.pdf < 5 && (!playback || d.player < 1));
+}
+
+async function offlineHtml(client, file, expected, long = false, theme) {
+  const directory = fs.mkdtempSync(path.join(tmp, "offline-"));
+  const filename = path.join(directory, "slides.html");
+  fs.writeFileSync(filename, file.bytes);
+  const url = pathToFileURL(filename).href;
+  const context = await client.createBrowserContext();
+  try {
+    const page = await context.newPage();
+    await page.setViewport({ width: 1120, height: 690 });
+    await page.setCacheEnabled(false);
+    await page.setOfflineMode(true);
+    const failures = [];
+    page.on("request", r => {
+      if (r.url() !== url && !r.url().startsWith("data:")) failures.push(r.resourceType());
+    });
+    page.on("pageerror", e => failures.push(e.message));
+    page.on("console", msg => { if (msg.type() === "error") failures.push(msg.text().slice(0,100)); });
+    await page.goto(url);
+    const frames = await page.$$("main > .slide-frame");
+    assert.equal(frames.length, expected.length);
+    const check = async n => {
+      const state = await page.evaluate(() => [
+        document.querySelector("output").textContent,
+        ...Array.from(document.querySelectorAll("nav button"), b => b.disabled),
+        ...Array.from(document.querySelectorAll("main > section"), (s,i) => s.offsetHeight ? i+1 : 0).filter(Boolean),
+      ]);
+      assert.deepEqual(state, [n + " / " + frames.length, n === 1, n === frames.length, n]);
+    };
+    const pictures = [];
+    await check(1);
+    for (let i = 0; i < frames.length; i++) {
+      const text = await frames[i].evaluate(el => el.textContent);
+      for (const part of expected[i]) assert(text.includes(part), part);
+      if (theme) {
+        if (i) await page.keyboard.press("ArrowRight");
+        await check(i+1);
+        assert.equal(await page.$eval("main", el => el.dataset.slidesTheme), theme);
+        await page.evaluate(async () => {
+          await Promise.all([...document.images].map(img => img.decode()));
+          await document.fonts.ready;
+        });
+        pictures.push(await frames[i].screenshot({ encoding: "base64" }));
+      }
+    }
+    if (long) {
+      assert.equal(await page.$$eval("script", s => s.length), 1);
+      assert.equal(await page.$$eval("[onclick],meta[http-equiv=refresh]", s => s.length), 0);
+      for (const keyboard of [false, true]) {
+        await page.keyboard.press("ArrowLeft");
+        await check(1);
+        for (const n of [2,3,2,1]) {
+          const forward = n === 3 || n === 2 && await page.$eval("nav button", b => b.disabled);
+          if (keyboard) await page.keyboard.press(forward ? "ArrowRight" : "ArrowLeft");
+          else await page.click(forward ? "nav button:last-child" : "nav button:first-child");
+          await check(n);
+          if (n === 3) await page.keyboard.press("ArrowRight");
+          if (n === 2) {
+            const result = await page.evaluate(() => {
+              document.dispatchEvent(new KeyboardEvent("keydown", { key:"ArrowRight", repeat:true, bubbles:true }));
+              const view = document.querySelector(".player-view");
+              const top = view.scrollTop;
+              const table = document.querySelector(".table-scroll");
+              table.scrollLeft = 100;
+              view.scrollTop = view.scrollHeight;
+              const line = [...document.querySelectorAll("p")].find(p => p.textContent === "末行可见").getBoundingClientRect();
+              return [top, table.scrollLeft > 0, view.scrollTop > 0, line.top > 0 && line.bottom <= view.getBoundingClientRect().bottom];
+            });
+            assert.deepEqual(result,[0,true,true,true]);
+            await page.mouse.move(500,300);
+            await page.mouse.wheel({deltaY:200});
+            await sleep(80);
+          }
+          await check(n);
+        }
+      }
+      assert.equal(await page.evaluate(() => !!window.tainted), false);
+    }
+    assert.equal(page.url(), url);
+    assert.deepEqual(failures, []);
+    console.log("[HTML]", expected.length, file.duration, long ? "navigation OK" : "", "external requests 0");
+    return pictures;
+  } finally { await context.close(); }
 }

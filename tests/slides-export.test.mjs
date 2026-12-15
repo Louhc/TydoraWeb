@@ -384,7 +384,15 @@ test("export resources use inert parsing, scoped paths, deduplication and anonym
         if (type === "image/svg+xml") check(images[0].mime === "image/png");
         else check(result.message.includes("1、2"));
       }
-      await fontData("assets/fonts/x.woff2", [2], controller.signal).then(() => check(false), e => check(e.message.includes("2")));
+      for (const type of ["font/woff2", "application/octet-stream"]) {
+        window.fetch = async () => new Response("wOF2", { headers: { "content-type": type } });
+        check(await fontData("assets/fonts/x.woff2", [11], controller.signal) === btoa("wOF2"));
+      }
+      for (const [type, body] of [["text/html", "wOF2"], ["application/octet-stream", "invalid"], ["font/woff2", "invalid"]]) {
+        window.fetch = async () => new Response(body, { headers: { "content-type": type } });
+        await fontData("assets/fonts/x.woff2", [11], controller.signal)
+          .then(() => check(false), e => check(e.message.includes("11")));
+      }
     });
     assert.deepEqual(requests.filter(url => url.endsWith("/bad")), []);
   } finally { await browser.close(); }
@@ -596,4 +604,51 @@ test("external worker reads anonymous CORS only and never follows redirects", as
       await new Promise(resolve => server.close(resolve));
     }
   }
+});
+
+test("single-file slides seal the final player bytes and isolate untrusted prose", async () => {
+  const { build } = await import("esbuild");
+  const { launchBrowser } = await import("../server/slides/browser.mjs");
+  const bundle = await build({ stdin: { contents: 'export {collect} from "./resources";export {html} from "./html";',
+    resolveDir: path.resolve("web/features/slides/export") }, bundle: true, format: "iife", globalName: "api",
+    define: { "import.meta.url": "location.href" }, write: false });
+  const browser = await launchBrowser({ timeout: 10000 });
+  try {
+    const page = await browser.newPage();
+    await page.setRequestInterception(true);
+    page.on("request", request => void request.respond({ contentType: "text/html", body: "" }));
+    await page.goto("http://localhost/demo/edit/");
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    const text = await page.evaluate(async () => {
+      const content = api.collect({ slides: [{ index: 0, layout: "cover",
+        html: '<p id="root" name="player">日本語 &amp; 中文</p><img src="/assets/x" onerror="bad()">'
+          + '<a href="https://example.org/read">读</a><a href="/?token=secret">unsafe</a>'
+          + '<form>private-index</form><script>bad()</script>' }] });
+      const doc = document.implementation.createHTMLDocument();
+      const main = doc.createElement("main");
+      main.className = "slides-shell";
+      main.dataset.slidesTheme = "light";
+      const style = doc.createElement("style");
+      style.textContent = "@font-face{src:url(data:font/woff2;base64,d09GMg==)}";
+      doc.head.append(style);
+      doc.body.append(main);
+      Object.assign(content.images[0], { state: "ready", mime: "image/png", bytes: "AA==" });
+      const { blob } = await api.html({ format: "html", slug: "test", displayTitle: "</title><script>bad()</script>" },
+        { doc, content: { ...content, theme: "light" } }, new AbortController().signal);
+      return new TextDecoder("utf-8", { fatal: true }).decode(await blob.arrayBuffer());
+    });
+    assert.match(text, /<head><meta http-equiv="Content-Security-Policy"/);
+    assert.match(text, /<meta charset="utf-8"/);
+    const scripts = [...text.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    assert.equal(scripts.length, 1);
+    const digest = crypto.createHash("sha256").update(scripts[0][1]).digest("base64");
+    assert(text.includes("script-src 'sha256-" + digest + "'"));
+    for (const name of ["default-src","base-uri","connect-src","frame-src","object-src","form-action"])
+      assert(text.includes(name + " 'none'"));
+    assert.match(text, /日本語 &amp; 中文/);
+    assert.match(text, /href="https:\/\/example.org\/read" rel="noopener noreferrer" target="_blank"/);
+    assert.match(text, /src="data:image\/png;base64,/);
+    assert.match(text, /url\(data:font\/woff2;base64,/);
+    assert.doesNotMatch(text, /onerror|private-index|secret|id="root"|name="player"|\/assets\/x/);
+  } finally { await browser.close(); }
 });
