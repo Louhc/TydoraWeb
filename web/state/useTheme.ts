@@ -10,7 +10,7 @@ export const THEME_OPTIONS: ReadonlyArray<{
   accent: string;
   desc: string;
 }> = [
-  { id: "black-yellow", label: "黑黄", isDark: true, bg: "#272729", accent: "#f6d679", desc: "深灰底 · 暖金强调" },
+  { id: "black-yellow", label: "黑黄", isDark: true, bg: "#1c1b1a", accent: "#f4cb69", desc: "暖灰底 · 琥珀强调" },
   { id: "dark", label: "暗夜", isDark: true, bg: "#1e1e2e", accent: "#89b4fa", desc: "夜色底 · 蔚蓝强调" },
   { id: "white", label: "浅白", isDark: false, bg: "#ffffff", accent: "#2563eb", desc: "纯白纸面 · 清爽蓝" },
 ];

@@ -1,0 +1,25 @@
+[Unit]
+Description=Tydora shared Slides PDF printer
+After=local-fs.target
+
+[Service]
+User=tydora-print
+Group=tydora-print
+WorkingDirectory=/opt/TydoraWeb
+RuntimeDirectory=tydora-print
+RuntimeDirectoryMode=0750
+UMask=0077
+ExecStartPre=/usr/bin/install -d -m 0700 /run/tydora-print/private
+Environment=HOME=/run/tydora-print/private TMPDIR=/run/tydora-print/private
+UnsetEnvironment=TYDORA_SLIDES_BROWSER
+ExecStart=/usr/local/bin/node server/slides/print-worker.mjs
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=45
+KillMode=mixed
+PrivateTmp=true
+ProtectHome=true
+InaccessiblePaths=-/var/lib/tydora -/var/www/blog -/var/www/demo/blog
+
+[Install]
+WantedBy=multi-user.target

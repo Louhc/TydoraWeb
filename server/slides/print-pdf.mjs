@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { launchBrowser } from "./browser.mjs";
 import { allowedAttr, bodyTags, frames, inlineStyles, isValidSlideBackground,
   SLIDE_LAYOUTS, SLIDE_CLASS_NAMES } from "../dist/shared.mjs";
@@ -68,18 +68,96 @@ export function validatePrintJob(job) {
   return dimensions;
 }
 
-async function stylesFor(slides, buildId) {
-  const manifest = JSON.parse(await readFile(new URL("slides-export-manifest.json", dist), "utf8"));
-  if (buildId && buildId !== "dev" && manifest.version !== buildId) throw failure(503, "PRINT_VERSION");
-  const [base, overrides] = await Promise.all([
-    readFile(new URL(manifest.style, dist), "utf8"),
-    readFile(new URL("../../web/features/slides/export/export.css", import.meta.url), "utf8"),
-  ]);
-  return inlineStyles(manifest, slides, base + "\n" + overrides, async src => {
-    const data = await readFile(new URL(src, dist));
-    if (data.toString("ascii", 0, 4) !== "wOF2") throw failure(503, "PRINT_FONT");
-    return data.toString("base64");
-  });
+const manifestUrl = new URL("slides-export-manifest.json", dist);
+const overridesUrl = new URL("../../web/features/slides/export/export.css", import.meta.url);
+
+// Owned by the local API or the shared print worker. Never retain a page, request, rendered CSS or document.
+export function createPrintRuntime(launch = launchBrowser, idleMs = 120_000) {
+  let browser, idle, assets;
+  async function close() {
+    clearTimeout(idle);
+    const previous = browser;
+    browser = undefined;
+    if (previous) await previous.close().catch(() => previous.process()?.kill());
+  }
+  async function withBrowser(signal, timeout, work) {
+    clearTimeout(idle);
+    const stop = () => browser?.process()?.kill();
+    signal.addEventListener("abort", stop, { once: true });
+    let reusable = false;
+    try {
+      signal.throwIfAborted();
+      if (browser && !browser.connected) await close();
+      const warm = !!browser;
+      if (!browser) {
+        // Puppeteer retains launch signals until browser exit. Detach the request after launch.
+        const startup = new AbortController();
+        const abort = () => startup.abort();
+        signal.throwIfAborted();
+        signal.addEventListener("abort", abort, { once: true });
+        try {
+          browser = await launch({ timeout, signal: startup.signal, args: [
+            "--disable-background-networking", "--disable-extensions", "--disable-sync",
+            "--disk-cache-size=1", "--js-flags=--max-old-space-size=256", "--host-resolver-rules=MAP * ~NOTFOUND",
+          ] });
+        } finally { signal.removeEventListener("abort", abort); }
+      }
+      signal.throwIfAborted();
+      const context = await browser.createBrowserContext();
+      try {
+        const result = await work(context, browser, warm);
+        reusable = true;
+        return result;
+      } catch (error) {
+        reusable = error.status === 422;
+        throw error;
+      } finally {
+        try { await context.close(); } catch { reusable = false; }
+      }
+    } finally {
+      signal.removeEventListener("abort", stop);
+      if (!reusable || signal.aborted || !browser?.connected || !idleMs) await close();
+      else if (Number.isFinite(idleMs)) idle = setTimeout(close, idleMs).unref();
+    }
+  }
+
+  async function stylesFor(slides, buildId) {
+    const files = [manifestUrl, overridesUrl];
+    const stats = await Promise.all(files.map(file => stat(file)));
+    const key = stats.map(meta => [meta.ino, meta.size, meta.mtimeMs, meta.ctimeMs].join(":")).join("/");
+    if (assets?.key !== key || (buildId === "dev" && assets.baseTime !== (await stat(assets.baseUrl)).mtimeMs)) {
+      const manifest = JSON.parse(await readFile(manifestUrl, "utf8"));
+      const baseUrl = new URL(manifest.style, dist);
+      const [base, overrides, baseMeta] = await Promise.all([
+        readFile(baseUrl, "utf8"), readFile(overridesUrl, "utf8"), stat(baseUrl),
+      ]);
+      assets = { key, baseUrl, baseTime: baseMeta.mtimeMs, manifest, css: base + "\n" + overrides, fonts: new Map(), size: 0 };
+    }
+    const cache = assets;
+    if (buildId && buildId !== "dev" && cache.manifest.version !== buildId) throw failure(503, "PRINT_VERSION");
+    const missing = pages => { throw failure(422, "PDF_FONT", pages[0]); };
+    return inlineStyles(cache.manifest, slides, cache.css, async (src, pages) => {
+      if (cache.fonts.has(src)) return cache.fonts.get(src);
+      const data = await readFile(new URL(src, dist)).catch(() => missing(pages));
+      if (data.toString("ascii", 0, 4) !== "wOF2") missing(pages);
+      const encoded = data.toString("base64");
+      if (cache.size + encoded.length <= 32 * 1024 * 1024) {
+        cache.fonts.set(src, encoded);
+        cache.size += encoded.length;
+      }
+      return encoded;
+    }, missing);
+  }
+  async function healthy() {
+    if (!browser?.connected) return false;
+    try {
+      await browser.version();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return { withBrowser, stylesFor, close, healthy };
 }
 
 // Executed by CDP only. Reader-supplied scripts and external requests remain disabled.
@@ -260,40 +338,46 @@ export async function verifyPdf(bytes, expected) {
   } finally { await task.destroy(); }
 }
 
-export async function printPdf(job, { signal, instance = "default", timeout = 30000, buildId, requiredVersion } = {}) {
+export async function printPdf(job, { signal, instance = "default", timeout = 30000, buildId, requiredVersion, runtime = createPrintRuntime(launchBrowser, 0), timings = {} } = {}) {
   const dimensions = validatePrintJob(job);
   if (active.has(instance) || process.getuid?.() === 0) throw failure(503, "PRINT_UNAVAILABLE");
   active.add(instance);
   const deadline = AbortSignal.timeout(timeout);
   const cancel = signal ? AbortSignal.any([signal, deadline]) : deadline;
-  let browser, context;
-  const stop = () => browser?.process()?.kill();
-  cancel.addEventListener("abort", stop, { once: true });
+  const start = performance.now();
   try {
     cancel.throwIfAborted();
-    const styles = await stylesFor(job.slides, buildId);
-    cancel.throwIfAborted();
-    browser = await launchBrowser({ timeout, signal: cancel, args: ["--disable-background-networking", "--disable-extensions", "--disable-sync",
-        "--disk-cache-size=1", "--js-flags=--max-old-space-size=256", "--host-resolver-rules=MAP * ~NOTFOUND"] });
-    cancel.throwIfAborted();
-    if (requiredVersion && (await browser.version()).split("/")[1] !== requiredVersion) throw failure(503, "PRINT_VERSION");
-    context = await browser.createBrowserContext();
-    const page = await context.newPage();
-    await page.setViewport({ width: 1120, height: 630 });
-    await page.setJavaScriptEnabled(false);
-    await page.setOfflineMode(true);
-    await page.setRequestInterception(true);
-    page.on("request", req => void (req.url().startsWith("data:") ? req.continue() : req.abort()).catch(() => {}));
-    await page.emulateMediaType("print");
-    await page.setContent('<!doctype html><html data-theme="' + (job.theme === "light" ? "white" : "dark")
-      + '"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; style-src \'unsafe-inline\'; base-uri \'none\'"><style>'
-      + styles + '</style></head><body class="slides-export-root"><main class="slides-shell" data-slides-theme="'
-      + job.theme + '">' + frames(job.slides, job.images) + "</main></body></html>");
-    const overflow = await page.evaluate(measure, dimensions);
-    if (overflow) throw failure(422, "PDF_OVERFLOW", overflow);
-    const bytes = await page.pdf({ preferCSSPageSize: true, printBackground: true, scale: 1,
-      displayHeaderFooter: false, tagged: false, timeout });
-    await verifyPdf(bytes, job.slides.map(expectedBlocks));
+    const styles = await runtime.stylesFor(job.slides, buildId);
+    const styled = performance.now();
+    timings.styles = styled - start;
+    const bytes = await runtime.withBrowser(cancel, timeout, async (context, browser, warm) => {
+      timings[warm ? "warm" : "cold"] = performance.now() - styled;
+      if (requiredVersion && (await browser.version()).split("/")[1] !== requiredVersion) throw failure(503, "PRINT_VERSION");
+      const layout = performance.now();
+      const page = await context.newPage();
+      await page.setViewport({ width: 1120, height: 630 });
+      await page.setJavaScriptEnabled(false);
+      await page.setOfflineMode(true);
+      await page.setRequestInterception(true);
+      page.on("request", req => void (req.url().startsWith("data:") ? req.continue() : req.abort()).catch(() => {}));
+      await page.emulateMediaType("print");
+      await page.setContent('<!doctype html><html data-theme="' + (job.theme === "light" ? "white" : "dark")
+        + '"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; style-src \'unsafe-inline\'; base-uri \'none\'"><style>'
+        + styles + '</style></head><body class="slides-export-root"><main class="slides-shell" data-slides-theme="'
+        + job.theme + '">' + frames(job.slides, job.images) + "</main></body></html>");
+      const overflow = await page.evaluate(measure, dimensions);
+      if (overflow) throw failure(422, "PDF_OVERFLOW", overflow);
+      const printing = performance.now();
+      timings.layout = printing - layout;
+      const bytes = await page.pdf({ preferCSSPageSize: true, printBackground: true, scale: 1,
+        displayHeaderFooter: false, tagged: false, timeout });
+      const verifying = performance.now();
+      timings.print = verifying - printing;
+      await verifyPdf(bytes, job.slides.map(expectedBlocks));
+      cancel.throwIfAborted();
+      timings.verify = performance.now() - verifying;
+      return bytes;
+    });
     cancel.throwIfAborted();
     return bytes;
   } catch (err) {
@@ -302,9 +386,7 @@ export async function printPdf(job, { signal, instance = "default", timeout = 30
     if (err.status) throw err;
     throw failure(503, "PRINT_UNAVAILABLE");
   } finally {
-    cancel.removeEventListener("abort", stop);
-    await context?.close().catch(() => {});
-    await browser?.close().catch(stop);
+    timings.total = performance.now() - start;
     active.delete(instance);
   }
 }

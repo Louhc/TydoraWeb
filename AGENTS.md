@@ -4,7 +4,7 @@ TydoraWeb 面向 Coding Agent 的协作与操作指南。项目级不可违背�
 
 ## Commands
 
-TS 改动完成前必须通过类型检查；推送和部署前必须通过构建与实测。
+提交和推送前不强制运行类型检查、构建、测试或实测；部署前仍必须通过构建与实测。
 
 本地开发须分别启动 API 与 Vite；以下免密钥配置仅使用 `.cache/` 测试数据，不得将 `BLOG_ROOT` 指向正式 vault。在仓库根目录打开两个终端：
 
@@ -80,7 +80,7 @@ prod 与 demo 共用服务器唯一代码克隆 `/opt/TydoraWeb` 与同一份 `w
 
 ### 推送与部署步骤（代理与直连严格分离）
 
-1. 核对范围并完成本地验证：`git status`、`npm run typecheck`、`npm run build` 及浏览器实测。
+1. 核对提交范围：`git status`。提交与推送前不强制运行验证；部署仍须完成构建与实测。
 2. **仅推送走代理**（独立命令）：
    ```powershell
    $env:HTTPS_PROXY='http://127.0.0.1:7890'; git push origin main

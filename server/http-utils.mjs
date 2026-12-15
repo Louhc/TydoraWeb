@@ -31,7 +31,7 @@ export const BLOG_HTML_CSP =
 
 /** 编辑器工作台 CSP（允许 blob: 用于导出/预览与 data: 字体） */
 export const EDITOR_HTML_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http: data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http: data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 
 /** 图片/静态资产沙盒 CSP（防直开历史 SVG 执行脚本） */
 export const ASSET_SANDBOX_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";

@@ -1,0 +1,1050 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Wallet — 编辑器视觉重设计 Demo</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --canvas: #1c1b1a;
+      --sidebar: #161514;
+      --elevated: #21201e;
+      --elevated-hover: #2a2826;
+      --border: #2b2927;
+      --border-strong: #3b3834;
+      --accent: #f4cb69;
+      --accent-hover: #f8d784;
+      --accent-ink: #1a1815;
+      --text: #eae6df;
+      --text-soft: #d8d3cb;
+      --secondary: #9c968e;
+      --muted: #6b6660;
+      --green: #4cc38a;
+      --red: #e56b6f;
+      --purple: #d6b4e8;
+      --radius: 10px;
+      --font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; }
+    body {
+      overflow: hidden;
+      background: var(--canvas);
+      color: var(--text);
+      font: 13px/1.5 var(--font);
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select { font: inherit; }
+    button { color: inherit; }
+    button, select, input[type="color"] { cursor: pointer; }
+    button { border: 0; }
+    input, select { color: var(--text); }
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid rgba(244, 203, 105, .7);
+      outline-offset: 2px;
+    }
+    .icon { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+    .icon.small { width: 13px; height: 13px; }
+    .muted { color: var(--muted); }
+    .mono { font-family: var(--mono); }
+    .divider { width: 1px; height: 16px; background: var(--border); margin: 0 3px; flex: none; }
+    .hidden { display: none !important; }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #34312e; border-radius: 10px; }
+    ::-webkit-scrollbar-thumb:hover { background: #4a4540; }
+
+    .app {
+      display: grid;
+      grid-template-columns: 232px minmax(0, 1fr) 308px;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      transition: grid-template-columns .2s ease;
+    }
+    .app.left-collapsed { grid-template-columns: 0 minmax(0, 1fr) 308px; }
+    .app.right-collapsed { grid-template-columns: 232px minmax(0, 1fr) 0; }
+    .app.left-collapsed.right-collapsed { grid-template-columns: 0 minmax(0, 1fr) 0; }
+
+    .left-sidebar, .right-sidebar, .workspace { min-width: 0; min-height: 0; }
+    .left-sidebar {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--sidebar);
+      border-right: 1px solid var(--border);
+    }
+    .left-top { display: flex; gap: 7px; padding: 10px; border-bottom: 1px solid rgba(43,41,39,.7); }
+    .search-box { position: relative; flex: 1; min-width: 0; }
+    .search-box .icon { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+    .field {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--elevated);
+      padding: 7px 9px;
+      font-size: 12px;
+      transition: border-color .15s, background .15s;
+    }
+    .field::placeholder { color: var(--muted); }
+    .field:focus { border-color: rgba(244,203,105,.55); outline: none; }
+    .search-box .field { padding-left: 29px; }
+    .primary-button, .secondary-button, .ghost-button, .danger-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border-radius: 7px;
+      transition: background .15s, color .15s, border-color .15s, transform .15s;
+      white-space: nowrap;
+    }
+    .primary-button { padding: 7px 11px; background: var(--accent); color: var(--accent-ink); font-weight: 650; font-size: 12px; }
+    .primary-button:hover { background: var(--accent-hover); }
+    .primary-button:active, .secondary-button:active { transform: translateY(1px); }
+    .primary-button:disabled { opacity: .65; cursor: wait; }
+    .secondary-button { padding: 6px 10px; border: 1px solid var(--border); background: var(--elevated); color: var(--text); font-size: 12px; }
+    .secondary-button:hover { background: var(--elevated-hover); border-color: var(--border-strong); }
+    .ghost-button { padding: 6px 8px; background: transparent; color: var(--secondary); font-size: 12px; }
+    .ghost-button:hover { color: var(--text); background: var(--elevated); }
+    .icon-button { width: 30px; height: 30px; padding: 0; background: transparent; color: var(--secondary); border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+    .icon-button:hover { color: var(--text); background: var(--elevated); }
+    .icon-button.active { color: var(--accent); background: var(--elevated); box-shadow: inset 0 0 0 1px rgba(244,203,105,.28); }
+
+    .filters { display: flex; gap: 4px; padding: 9px 10px 6px; }
+    .filter { flex: 1; padding: 4px 5px; background: transparent; color: var(--secondary); border-radius: 6px; font-size: 11.5px; }
+    .filter.active { color: var(--text); background: var(--elevated); box-shadow: inset 0 0 0 1px var(--border); }
+    .file-tree { flex: 1; overflow: auto; padding: 5px 8px 12px; user-select: none; }
+    .tree-row { display: flex; align-items: center; gap: 6px; min-height: 31px; padding: 5px 8px; border-radius: 6px; color: var(--secondary); font-size: 12.5px; }
+    .tree-row.folder { color: var(--text-soft); }
+    .tree-row .count { margin-left: auto; color: var(--muted); font: 10.5px var(--mono); }
+    .tree-row .chevron { color: var(--muted); width: 11px; }
+    .tree-row .folder-icon { color: rgba(244,203,105,.75); }
+    .tree-children { padding-left: 15px; }
+    .tree-children.nested { padding-left: 17px; }
+    .tree-row.selected { color: var(--text); background: var(--elevated); box-shadow: inset 0 0 0 1px rgba(43,41,39,.85); }
+    .file-dot { width: 5px; height: 5px; border-radius: 50%; background: #514d48; flex: none; }
+    .selected .file-dot { background: var(--accent); box-shadow: 0 0 0 3px rgba(244,203,105,.08); }
+    .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pin { margin-left: auto; color: rgba(244,203,105,.7); }
+    .left-footer, .right-footer {
+      height: 32px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .workspace { display: flex; flex-direction: column; background: var(--canvas); overflow: hidden; }
+    .topbar {
+      height: 46px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-left, .topbar-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .save-state { display: flex; align-items: center; gap: 5px; color: var(--green); font-size: 11.5px; white-space: nowrap; }
+    .save-time { color: var(--muted); font-family: var(--mono); }
+    .topbar-title { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+    .mode-switch { display: flex; padding: 2px; border: 1px solid var(--border); border-radius: 7px; background: var(--sidebar); }
+    .mode-button { display: flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 5px; background: transparent; color: var(--secondary); font-size: 12px; }
+    .mode-button.active { background: var(--elevated); color: var(--text); }
+    .mode-button.active .icon { color: var(--accent); }
+    .toolbar {
+      height: 39px;
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      overflow-x: auto;
+      padding: 0 16px;
+      border-bottom: 1px solid rgba(43,41,39,.75);
+      color: var(--secondary);
+    }
+    .tool { min-width: 28px; height: 28px; border-radius: 5px; background: transparent; color: var(--secondary); font-size: 12px; }
+    .tool:hover { background: var(--elevated); color: var(--text); }
+    .tool.heading { display: flex; align-items: center; gap: 5px; padding: 0 8px; color: var(--accent); background: rgba(244,203,105,.1); box-shadow: inset 0 0 0 1px rgba(244,203,105,.2); }
+    .editor-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 34px 42px 70px; user-select: text; }
+    .editor-page { max-width: 740px; margin: 0 auto; transition: background .2s; border-radius: 12px; }
+    .slide { margin-bottom: 34px; }
+    .slide h1 { margin: 0 0 19px; font-size: 29px; line-height: 1.25; letter-spacing: -.5px; }
+    .slide ul { margin: 0; padding-left: 22px; color: var(--text-soft); font-size: 15px; line-height: 1.85; }
+    .slide li { padding-left: 3px; margin: 8px 0; }
+    .slide li::marker { color: var(--muted); }
+    .slide strong { color: var(--text); font-weight: 650; }
+    code { padding: 2px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--elevated); color: var(--accent); font: 12.5px var(--mono); }
+    code.green { color: var(--green); }
+    code.purple { color: var(--purple); }
+    .math { font-family: Georgia, "Times New Roman", serif; font-style: italic; }
+    .formula { margin: 22px 0; padding: 17px 20px; border: 1px solid rgba(43,41,39,.8); border-radius: 9px; background: rgba(22,21,20,.65); text-align: center; color: var(--text); font: 17px Georgia, serif; letter-spacing: .2px; }
+    .slide-divider { display: flex; align-items: center; gap: 10px; margin: 38px 0; color: var(--secondary); user-select: none; }
+    .slide-divider::before, .slide-divider::after { content: ""; height: 1px; flex: 1; background: linear-gradient(90deg, transparent, rgba(244,203,105,.3)); }
+    .slide-divider::after { transform: rotate(180deg); }
+    .slide-number { padding: 2px 9px; border: 1px solid rgba(244,203,105,.22); border-radius: 20px; background: rgba(244,203,105,.07); color: var(--accent); font: 10.5px var(--mono); white-space: nowrap; }
+    .source-view { max-width: 740px; margin: 0 auto; padding: 22px; border: 1px solid var(--border); border-radius: 10px; background: var(--sidebar); color: var(--text-soft); font: 13px/1.8 var(--mono); white-space: pre-wrap; }
+
+    .right-sidebar { display: flex; flex-direction: column; overflow: hidden; background: var(--sidebar); border-left: 1px solid var(--border); }
+    .right-tabs { height: 46px; flex: none; display: flex; align-items: center; gap: 3px; padding: 0 8px; }
+    .right-tab { flex: 1; height: 31px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--secondary); font-size: 12px; }
+    .right-tab:hover { color: var(--text); background: rgba(33,32,30,.6); }
+    .right-tab.active { color: var(--text); border-color: var(--border); background: var(--elevated); font-weight: 600; }
+    .right-tab.active .icon { color: var(--accent); }
+    .right-content { flex: 1; min-height: 0; overflow-y: auto; }
+    .tab-panel { padding: 12px; }
+    .doc-panel { display: grid; gap: 12px; }
+    .card { overflow: hidden; border: 1px solid var(--border); border-radius: 11px; background: rgba(33,32,30,.55); }
+    .highlight-pulse { animation: amberPulse 1.1s ease-out; }
+    @keyframes amberPulse {
+      0% { box-shadow: 0 0 0 0 rgba(244,203,105,.45); }
+      70% { box-shadow: 0 0 0 6px rgba(244,203,105,0); }
+      100% { box-shadow: 0 0 0 0 rgba(244,203,105,0); }
+    }
+    .card-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 43px; padding: 9px 11px; cursor: pointer; user-select: none; }
+    .card-header:hover { background: rgba(42,40,38,.65); }
+    .card-title { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12px; font-weight: 600; }
+    .card-title .icon { color: var(--accent); }
+    .card-header-actions { display: flex; align-items: center; gap: 5px; }
+    .accordion-content { display: grid; grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows .2s ease, opacity .2s ease; }
+    .accordion-content.collapsed { grid-template-rows: 0fr; opacity: 0; }
+    .accordion-inner { overflow: hidden; }
+    .accordion-chevron { transition: transform .2s; color: var(--muted); }
+    .collapsed-button .accordion-chevron { transform: rotate(-90deg); }
+    .card-body { display: grid; gap: 10px; padding: 10px 11px 12px; }
+    .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 25px; color: var(--secondary); font-size: 11.5px; }
+    .select-wrap { position: relative; width: 172px; }
+    .select-wrap::after { content: "⌄"; position: absolute; right: 9px; top: 4px; color: var(--secondary); pointer-events: none; }
+    .select { width: 100%; appearance: none; padding: 6px 26px 6px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--sidebar); font-size: 11.5px; }
+    .page-stepper { display: flex; align-items: center; padding: 1px 3px; border: 1px solid var(--border); border-radius: 6px; background: var(--sidebar); font: 10.5px var(--mono); }
+    .page-stepper button { width: 21px; height: 21px; background: transparent; color: var(--secondary); }
+    .page-stepper button:hover:not(:disabled) { color: var(--accent); }
+    .page-stepper button:disabled { color: #48443f; cursor: default; }
+    .page-stepper span { min-width: 32px; text-align: center; color: var(--text); }
+    .background-control { display: flex; align-items: center; gap: 6px; width: 172px; }
+    .swatch, .color-control { width: 25px; height: 25px; flex: none; border: 1px solid var(--border); border-radius: 6px; }
+    .swatch { background-color: #262422; background-image: linear-gradient(45deg,#33302d 25%,transparent 25%),linear-gradient(-45deg,#33302d 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#33302d 75%),linear-gradient(-45deg,transparent 75%,#33302d 75%); background-size: 8px 8px; background-position: 0 0,0 4px,4px -4px,-4px 0; }
+    .color-control { position: relative; overflow: hidden; padding: 0; background: #2b2824; }
+    .color-control input { position: absolute; inset: -5px; width: 40px; height: 40px; opacity: 0; }
+    .background-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 10.5px; }
+    .reset-button { padding: 3px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--sidebar); color: var(--secondary); font-size: 10.5px; }
+    .slug-input { width: 166px; padding: 4px 7px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--text); text-align: right; font: 11px var(--mono); }
+    .slug-input:hover, .slug-input:focus { background: var(--sidebar); border-color: var(--border); outline: none; }
+    .switch { position: relative; width: 32px; height: 18px; padding: 0; border: 1px solid var(--border); border-radius: 20px; background: var(--sidebar); transition: background .15s; }
+    .switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--secondary); transition: transform .18s, background .18s; }
+    .switch[aria-checked="true"] { border-color: var(--accent); background: var(--accent); }
+    .switch[aria-checked="true"]::after { transform: translateX(14px); background: var(--accent-ink); }
+    .article-meta { display: flex; justify-content: space-between; margin-top: 2px; padding-top: 2px; color: var(--muted); font: 10px var(--mono); }
+
+    .section-heading { display: flex; align-items: center; justify-content: space-between; padding: 3px 2px 0; }
+    .section-heading h2 { margin: 0; font-size: 12px; font-weight: 600; }
+    .shortcut { padding: 1px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--elevated); color: var(--muted); font: 10px var(--mono); }
+    .export-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .export-card { min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--elevated); text-align: left; transition: background .15s, border-color .15s, transform .15s; }
+    .export-card:hover { background: var(--elevated-hover); border-color: var(--border-strong); transform: translateY(-1px); }
+    .export-card.active { border-color: rgba(244,203,105,.55); background: var(--elevated-hover); box-shadow: 0 0 0 1px rgba(244,203,105,.08); }
+    .export-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px; }
+    .export-icon { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 7px; background: rgba(244,203,105,.1); color: var(--accent); }
+    .export-icon.green { color: var(--green); background: rgba(76,195,138,.1); }
+    .export-icon.red { color: var(--red); background: rgba(229,107,111,.1); }
+    .export-icon.neutral { color: var(--secondary); background: rgba(156,150,142,.1); }
+    .format-badge { padding: 1px 5px; border: 1px solid var(--border); border-radius: 4px; background: var(--sidebar); color: var(--secondary); font: 9px var(--mono); }
+    .export-name { color: var(--text); font-size: 12px; font-weight: 600; }
+    .export-description { margin-top: 2px; color: var(--muted); font-size: 10.5px; }
+    .export-source-card { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; }
+    .export-source-card > span:nth-child(2) { flex: 1; }
+    .export-source-card .export-name, .export-source-card .export-description { display: block; }
+    body[data-document-mode="slides"] .document-only { display: none !important; }
+    @keyframes reveal { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+
+    .export-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: grid;
+      place-items: center;
+      padding: 28px;
+      background: rgba(8,8,7,.72);
+      backdrop-filter: blur(3px);
+    }
+    .export-dialog {
+      width: min(1080px, calc(100vw - 56px));
+      height: min(700px, calc(100vh - 56px));
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 350px;
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      background: var(--sidebar);
+      box-shadow: 0 28px 90px rgba(0,0,0,.55);
+      animation: modal-in .2s cubic-bezier(.22,1,.36,1);
+    }
+    @keyframes modal-in { from { opacity: 0; transform: scale(.975); } to { opacity: 1; transform: scale(1); } }
+    .export-preview-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #111110; border-right: 1px solid var(--border); }
+    .preview-header { height: 52px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; border-bottom: 1px solid var(--border); }
+    .preview-title { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; }
+    .preview-title .icon { color: var(--accent); }
+    .preview-nav { display: flex; align-items: center; gap: 5px; color: var(--secondary); font: 10.5px var(--mono); }
+    .preview-nav button { width: 25px; height: 25px; border: 1px solid var(--border); border-radius: 5px; background: var(--elevated); color: var(--secondary); }
+    .preview-nav button:hover:not(:disabled) { color: var(--accent); border-color: rgba(244,203,105,.35); }
+    .preview-nav button:disabled { opacity: .35; cursor: default; }
+    .preview-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: auto; padding: 28px 34px; }
+    .preview-paper { position: relative; width: min(100%, 620px); aspect-ratio: 16 / 9; overflow: hidden; flex: none; background: #1c1b1a; color: var(--text); border: 1px solid #383532; box-shadow: 0 14px 45px rgba(0,0,0,.35); transition: width .2s, aspect-ratio .2s, background .2s, color .2s; }
+    .preview-paper.a4 { width: min(100%, 390px); aspect-ratio: 210 / 297; }
+    .preview-paper.web { aspect-ratio: 16 / 10; }
+    .preview-paper.social { width: min(100%, 390px); aspect-ratio: 3 / 4; }
+    .preview-paper.square { width: min(100%, 450px); aspect-ratio: 1; }
+    .preview-paper.light { background: #f7f5f0; color: #282521; border-color: #d8d2c9; }
+    .preview-paper.light .preview-eyebrow { color: #8a671a; }
+    .preview-paper.light code { color: #765713; background: rgba(138,103,26,.08); border-color: rgba(138,103,26,.18); }
+    .preview-browser-bar { height: 24px; display: flex; align-items: center; gap: 4px; padding: 0 9px; border-bottom: 1px solid rgba(156,150,142,.16); background: rgba(156,150,142,.05); }
+    .preview-browser-bar span { width: 5px; height: 5px; border-radius: 50%; background: var(--muted); }
+    .preview-layout { height: 100%; display: flex; }
+    .preview-toc { display: none; width: 25%; flex: none; padding: 24px 12px; border-right: 1px solid rgba(156,150,142,.18); color: var(--secondary); font-size: 8px; }
+    .with-toc .preview-toc { display: block; }
+    .preview-toc strong { display: block; margin-bottom: 12px; color: inherit; font-size: 9px; }
+    .preview-toc span { display: block; margin: 8px 0; }
+    .preview-toc .current { color: var(--accent); }
+    .preview-content { flex: 1; min-width: 0; padding: 36px 40px 28px; }
+    .a4 .preview-content, .social .preview-content { padding: 28px 26px 24px; }
+    .with-toc .preview-content { padding-left: 25px; padding-right: 25px; }
+    .preview-eyebrow { margin-bottom: 8px; color: var(--accent); font: 8px var(--mono); letter-spacing: 1px; text-transform: uppercase; }
+    .preview-paper h2 { margin: 0 0 17px; font-size: 25px; line-height: 1.2; letter-spacing: -.5px; }
+    .a4 h2, .social h2 { font-size: 22px; }
+    .preview-list { margin: 0; padding-left: 15px; color: var(--text-soft); font-size: 10px; line-height: 1.75; }
+    .preview-list li { margin: 8px 0; padding-left: 2px; }
+    .preview-list li::marker { color: var(--muted); }
+    .light .preview-list { color: #5e5750; }
+    .preview-paper code { padding: 1px 3px; border-color: rgba(156,150,142,.18); font-size: 8px; }
+    .plain-code .preview-paper code, .preview-paper.plain-code code { color: inherit; background: transparent; border-color: transparent; }
+    .preview-formula { margin: 15px 0; padding: 10px; border: 1px solid rgba(156,150,142,.18); border-radius: 5px; text-align: center; font: 10px Georgia,serif; }
+    .preview-page-number { position: absolute; right: 15px; bottom: 11px; color: var(--muted); font: 8px var(--mono); }
+    .preview-caption { padding: 0 18px 14px; color: var(--muted); text-align: center; font-size: 10px; }
+
+    .export-settings { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--sidebar); }
+    .export-settings-header { min-height: 72px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 15px 18px; border-bottom: 1px solid var(--border); }
+    .export-settings-header h2 { margin: 0; font-size: 16px; font-weight: 650; }
+    .export-settings-header p { margin: 3px 0 0; color: var(--muted); font-size: 10.5px; }
+    .export-settings-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 18px; }
+    .export-settings-panel { display: grid; gap: 18px; }
+    .modal-field { display: grid; gap: 7px; }
+    .modal-field > label, .modal-field > span { color: var(--secondary); font-size: 11px; }
+    .modal-select { width: 100%; padding: 9px 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--elevated); color: var(--text); font-size: 12px; }
+    .modal-select:focus { border-color: rgba(244,203,105,.55); outline: none; }
+    .modal-checks { display: grid; gap: 11px; padding-top: 2px; }
+    .checkbox-row { display: flex; align-items: center; gap: 8px; color: var(--text-soft); font-size: 11.5px; cursor: pointer; }
+    .checkbox-row input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+    .modal-note { padding: 10px; border: 1px solid var(--border); border-radius: 7px; background: rgba(33,32,30,.55); color: var(--muted); font-size: 10.5px; line-height: 1.6; }
+    .export-settings-footer { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 15px 18px; border-top: 1px solid var(--border); background: var(--sidebar); }
+    .export-settings-footer .secondary-button, .export-settings-footer .primary-button { padding: 8px 14px; }
+    .full { width: 100%; }
+    .danger-zone { padding-top: 3px; }
+    .danger-button { width: 100%; padding: 7px 10px; border: 1px solid transparent; background: transparent; color: rgba(229,107,111,.85); font-size: 11.5px; }
+    .danger-button:hover { border-color: rgba(229,107,111,.22); background: rgba(229,107,111,.08); color: var(--red); }
+    .delete-confirm { display: flex; align-items: center; justify-content: space-between; gap: 7px; padding: 9px; border: 1px solid rgba(229,107,111,.28); border-radius: 9px; background: rgba(229,107,111,.08); animation: reveal .18s ease-out; }
+    .delete-confirm > span { padding-left: 2px; color: var(--red); font-size: 11px; }
+    .delete-actions { display: flex; gap: 5px; }
+    .delete-actions button { padding: 4px 8px; border-radius: 5px; font-size: 10.5px; }
+    .cancel-delete { background: var(--elevated); color: var(--secondary); }
+    .confirm-delete { background: var(--red); color: white; }
+    .right-footer { justify-content: center; border-top: 0; font-family: var(--mono); font-size: 10px; }
+
+    .outline-label { padding: 0 8px 8px; color: var(--muted); font-size: 10px; letter-spacing: .8px; text-transform: uppercase; }
+    .outline-item { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 8px 9px; border: 1px solid transparent; border-radius: 8px; background: transparent; text-align: left; }
+    .outline-item:hover { background: var(--elevated); }
+    .outline-item.active { border-color: var(--border); background: var(--elevated); }
+    .outline-item > span { display: flex; align-items: center; gap: 8px; }
+    .outline-number { color: var(--accent); font: 10px var(--mono); }
+    .outline-title { color: var(--text-soft); font-size: 12px; }
+    .outline-kind { color: var(--muted); font-size: 9.5px; }
+    .search-panel .search-box { margin-bottom: 12px; }
+    .search-panel .field { padding-right: 28px; padding-top: 8px; padding-bottom: 8px; background: var(--canvas); border-color: transparent; }
+    .clear-search { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; background: transparent; color: var(--muted); }
+    .empty-state { padding: 28px 10px; color: var(--muted); text-align: center; font-size: 11px; }
+    .search-guide { display: grid; gap: 18px; padding-top: 3px; }
+    .search-guide-card { padding: 12px; border-radius: 8px; background: rgba(33,32,30,.55); color: var(--secondary); font-size: 11px; line-height: 1.75; }
+    .search-guide-card strong { display: block; margin-bottom: 4px; color: var(--text); font-weight: 600; }
+    .search-guide-card p { margin: 3px 0 0; color: var(--muted); }
+    .search-guide-card code { padding: 0 3px; border: 0; background: transparent; font-size: 10.5px; }
+    .tag-label { margin-bottom: 7px; color: var(--muted); font-size: 10.5px; }
+    .tag-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tag-chip { padding: 2px 8px; border-radius: 20px; background: rgba(33,32,30,.75); color: var(--secondary); font-size: 10.5px; }
+    .tag-chip:hover { background: var(--elevated-hover); color: var(--accent); }
+    .search-summary { display: flex; justify-content: space-between; padding: 0 2px 9px; color: var(--muted); font-size: 10.5px; }
+    .search-active-tag { padding: 1px 6px; border-radius: 10px; background: rgba(244,203,105,.12); color: var(--accent); font: 9.5px var(--mono); }
+    .search-result-group { margin-bottom: 8px; overflow: hidden; border: 1px solid rgba(43,41,39,.65); border-radius: 8px; background: rgba(33,32,30,.55); }
+    .search-result-article { width: 100%; display: flex; align-items: center; gap: 7px; padding: 9px 10px; background: transparent; text-align: left; }
+    .search-result-article:hover { background: var(--elevated); }
+    .search-status-dot { width: 5px; height: 5px; flex: none; border-radius: 50%; background: var(--green); }
+    .search-status-dot.draft { background: var(--accent); }
+    .search-article-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 11.5px; font-weight: 600; }
+    .search-result-lines { border-top: 1px solid rgba(43,41,39,.4); }
+    .search-result-line { width: 100%; display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; background: transparent; color: var(--secondary); text-align: left; }
+    .search-result-line:hover { background: var(--elevated); }
+    .line-number { width: 20px; flex: none; padding-top: 1px; color: var(--muted); text-align: right; font: 9.5px var(--mono); }
+    .line-content { flex: 1; min-width: 0; font-size: 10.5px; line-height: 1.55; }
+    mark { padding: 0 2px; border-radius: 3px; background: rgba(244,203,105,.25); color: var(--accent-hover); }
+
+    .toast-container { position: fixed; z-index: 20; left: 50%; bottom: 22px; transform: translateX(-50%); display: grid; gap: 7px; pointer-events: none; }
+    .toast { display: flex; align-items: center; gap: 8px; padding: 9px 13px; border: 1px solid rgba(244,203,105,.3); border-radius: 8px; background: #262422; color: var(--text); box-shadow: 0 10px 35px rgba(0,0,0,.4); font-size: 12px; animation: toast-in .2s ease-out; }
+    .toast::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+    .toast.leaving { opacity: 0; transform: translateY(5px); transition: .2s; }
+    @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
+
+    @media (max-width: 1180px) {
+      .app { grid-template-columns: 205px minmax(0, 1fr) 292px; }
+      .app.left-collapsed { grid-template-columns: 0 minmax(0, 1fr) 292px; }
+      .app.right-collapsed { grid-template-columns: 205px minmax(0, 1fr) 0; }
+      .save-time, .topbar-title, .topbar-left > .separator { display: none; }
+      .editor-scroll { padding-left: 26px; padding-right: 26px; }
+    }
+    @media (max-width: 980px) {
+      .app, .app.right-collapsed { grid-template-columns: 0 minmax(0, 1fr) 292px; }
+      .app.right-collapsed { grid-template-columns: 0 minmax(0, 1fr) 0; }
+      .left-sidebar { visibility: hidden; }
+      .topbar { padding: 0 8px; }
+      .topbar-right { gap: 5px; }
+      .preview-label { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body data-document-mode="slides">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.7l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21h-4v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1-2.8-2.8.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3v-4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1 2.8-2.8.1.1a1.7 1.7 0 0 0 1.8.3 1.7 1.7 0 0 0 1-1.5V3h4v.2a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1 2.8 2.8-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1h.2v4h-.2a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+      <symbol id="i-panel-left" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></symbol>
+      <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m20 6-11 11-5-5"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="m5 3 14 9-14 9z"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z M22 2 11 13"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2zM14 2v6h6M9 15h6M9 11h3"/></symbol>
+      <symbol id="i-slide" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L6 21"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="app" id="app">
+    <aside class="left-sidebar" aria-label="文件树">
+      <div class="left-top">
+        <div class="search-box">
+          <svg class="icon small"><use href="#i-search"/></svg>
+          <input class="field" type="search" placeholder="搜索标题或路径..." aria-label="搜索文件">
+        </div>
+        <button class="primary-button" data-demo-action="新建草稿"><svg class="icon small"><use href="#i-plus"/></svg>新建</button>
+      </div>
+      <div class="filters" aria-label="文章筛选">
+        <button class="filter active">全部</button><button class="filter">草稿</button><button class="filter">已发布</button>
+      </div>
+      <div class="file-tree">
+        <div class="tree-row folder"><svg class="icon small chevron"><use href="#i-chevron"/></svg><svg class="icon small folder-icon"><use href="#i-folder"/></svg><span>crypto</span><span class="count">13</span></div>
+        <div class="tree-children">
+          <div class="tree-row folder"><svg class="icon small chevron"><use href="#i-chevron"/></svg><svg class="icon small folder-icon"><use href="#i-folder"/></svg><span>Railgun</span><span class="count">7</span></div>
+          <div class="tree-children nested">
+            <div class="tree-row selected"><span class="file-dot"></span><span class="file-name">RAILGUN 隐私钱包</span><svg class="icon small pin"><use href="#i-pin"/></svg></div>
+            <div class="tree-row"><span class="file-dot"></span><span class="file-name">0zk 密钥体系与双密钥分工</span></div>
+            <div class="tree-row"><span class="file-dot"></span><span class="file-name">加密 UTXO 状态机</span></div>
+            <div class="tree-row"><span class="file-dot"></span><span class="file-name">Groth16</span></div>
+            <div class="tree-row"><span class="file-dot"></span><span class="file-name">Poseidon</span></div>
+            <div class="tree-row"><span class="file-dot"></span><span class="file-name">RAILGUN 电路</span></div>
+          </div>
+        </div>
+        <div class="tree-row folder"><span style="width:13px"></span><svg class="icon small muted"><use href="#i-folder"/></svg><span>Linear Algebra</span><span class="count">1</span></div>
+        <div class="tree-row folder"><span style="width:13px"></span><svg class="icon small muted"><use href="#i-folder"/></svg><span>日本語</span><span class="count">92</span></div>
+        <div class="tree-row folder"><span style="width:13px"></span><svg class="icon small muted"><use href="#i-folder"/></svg><span>English</span><span class="count">7</span></div>
+      </div>
+      <div class="left-footer"><span>共 125 篇文章</span><button class="ghost-button" data-demo-action="全局设置"><svg class="icon small"><use href="#i-settings"/></svg>设置</button></div>
+    </aside>
+
+    <main class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-button" id="leftToggle" title="切换左侧栏" aria-label="切换左侧栏"><svg class="icon"><use href="#i-panel-left"/></svg></button>
+          <div class="save-state"><svg class="icon small"><use href="#i-check"/></svg><span>已保存</span><span class="save-time">17:10:37</span></div>
+          <span class="separator muted">/</span><span class="topbar-title">Privacy Wallet</span>
+        </div>
+        <div class="topbar-right">
+          <div class="mode-switch" aria-label="编辑模式">
+            <button class="mode-button active" data-mode="live"><svg class="icon small"><use href="#i-eye"/></svg>即时</button>
+            <button class="mode-button" data-mode="source"><svg class="icon small"><use href="#i-code"/></svg>源码</button>
+          </div>
+          <button class="secondary-button" data-demo-action="演示预览"><svg class="icon small"><use href="#i-play"/></svg><span class="preview-label">预览</span></button>
+          <button class="primary-button" data-demo-action="重新发布"><svg class="icon small"><use href="#i-send"/></svg>重新发布</button>
+          <button class="icon-button active" id="rightToggle" title="切换右侧栏" aria-label="切换右侧栏"><svg class="icon"><use href="#i-panel-right"/></svg></button>
+        </div>
+      </header>
+      <div class="toolbar" aria-label="格式化工具栏">
+        <button class="tool" style="font-weight:700">B</button><button class="tool" style="font-style:italic;font-family:serif">I</button><button class="tool" style="text-decoration:line-through">S</button><button class="tool mono">&lt;/&gt;</button>
+        <span class="divider"></span><button class="tool heading">H1 <svg class="icon small"><use href="#i-chevron"/></svg></button><span class="divider"></span>
+        <button class="tool" title="无序列表"><svg class="icon small"><use href="#i-list"/></svg></button><button class="tool" title="有序列表">1.</button><button class="tool" title="引用">❝</button><button class="tool" title="代码块">{ }</button><button class="tool" title="链接">↗</button><button class="tool" title="数学公式" style="font-family:serif;font-style:italic;font-size:15px">Σ</button>
+      </div>
+      <div class="editor-scroll" id="editorScroll">
+        <article class="editor-page" id="liveView">
+          <section class="slide" id="slide-10">
+            <h1>Unshield</h1>
+            <ul>
+              <li class="searchable">Reuses the same ZK transfer mechanism with an <code>unshield</code> flag bound inside <span class="math">B</span>.</li>
+              <li class="searchable">Sets the target public wallet address directly as <span class="math">NPK<sub>n-1</sub><sup>out</sup></span>:</li>
+            </ul>
+            <div class="formula searchable">C<sub>n-1</sub><sup>out</sup> = Poseidon(targetAddress, Token, V<sub>n-1</sub><sup>out</sup>)</div>
+            <ul><li class="searchable">Contract verifies <span class="math">C<sub>n-1</sub><sup>out</sup></span> against the public <code class="purple">unshieldPreimage</code>, skips Merkle insertion.</li></ul>
+          </section>
+          <div class="slide-divider"><span class="slide-number">第 11 页</span><button class="ghost-button" id="pageSettingsShortcut"><svg class="icon small"><use href="#i-settings"/></svg>页面设置</button></div>
+          <section class="slide" id="slide-11">
+            <h1>Broadcaster</h1>
+            <ul>
+              <li class="searchable">To avoid linking a user's public gas-paying <code class="green">0x</code> wallet to shielded transactions, Sender submits the transaction request to a broadcaster via <strong>Waku Protocol</strong>.</li>
+              <li class="searchable">The broadcaster pays gas and receives a fee output note from Sender.</li>
+              <li class="searchable">Broadcaster cannot tamper with outputs or ciphertexts (protected by <span class="math">B</span> inside the signed ZK proof).</li>
+              <li class="searchable">Waku &amp; client–broadcaster messaging rely on <strong style="text-decoration:underline;text-decoration-color:rgba(244,203,105,.5);text-underline-offset:4px">ECDH</strong> (Curve25519 &amp; secp256k1).</li>
+            </ul>
+          </section>
+        </article>
+        <pre class="source-view hidden" id="sourceView"># Unshield
+
+- Reuses the same ZK transfer mechanism with an `unshield` flag bound inside $B$.
+- Sets the target public wallet address directly as $NPK_{n-1}^{out}$:
+
+$$C_{n-1}^{out} = Poseidon(targetAddress, Token, V_{n-1}^{out})$$
+
+---
+
+# Broadcaster
+
+- Sender submits the transaction request to a broadcaster via **Waku Protocol**.
+- The broadcaster pays gas and receives a fee output note from Sender.
+- Waku messaging relies on **ECDH** (Curve25519 &amp; secp256k1).</pre>
+      </div>
+    </main>
+
+    <aside class="right-sidebar" aria-label="文档工具">
+      <div class="right-tabs" role="tablist" aria-label="右侧栏">
+        <button class="right-tab" id="tab-search" role="tab" aria-selected="false" data-tab="search"><svg class="icon small"><use href="#i-search"/></svg>搜索</button>
+        <button class="right-tab" id="tab-outline" role="tab" aria-selected="false" data-tab="outline"><svg class="icon small"><use href="#i-list"/></svg>大纲</button>
+        <button class="right-tab active" id="tab-doc" role="tab" aria-selected="true" data-tab="doc"><svg class="icon small"><use href="#i-file"/></svg>文档</button>
+      </div>
+      <div class="right-content" id="rightContent">
+        <section class="tab-panel search-panel hidden" id="panel-search" role="tabpanel">
+          <div class="search-box">
+            <svg class="icon small"><use href="#i-search"/></svg>
+            <input class="field" id="docSearch" type="search" placeholder="搜索全库，支持 #标签 关键字" aria-label="全局搜索">
+            <button class="clear-search hidden" id="clearSearch" aria-label="清空搜索"><svg class="icon small"><use href="#i-close"/></svg></button>
+          </div>
+          <div id="searchResults">
+            <div class="search-guide">
+              <div class="search-guide-card"><strong>全库即时搜索</strong><p>支持繁简 / 异体字等价（如 凍＝冻）、注音本体与读音匹配。</p><p>输入 <code>#标签 关键字</code> 可按 YAML 标签范围检索。</p></div>
+              <div><div class="tag-label">#&nbsp; 快捷标签筛选</div><div class="tag-list"><button class="tag-chip" data-tag="隐私">#隐私</button><button class="tag-chip" data-tag="零知识">#零知识</button><button class="tag-chip" data-tag="Railgun">#Railgun</button><button class="tag-chip" data-tag="日文">#日文</button></div></div>
+            </div>
+          </div>
+        </section>
+        <section class="tab-panel hidden" id="panel-outline" role="tabpanel">
+          <div class="outline-label">幻灯片与标题大纲</div>
+          <button class="outline-item" data-slide-target="slide-10"><span><span class="outline-number">01</span><span class="outline-title">封面 · Privacy Wallet</span></span><span class="outline-kind">cover</span></button>
+          <button class="outline-item" data-slide-target="slide-10"><span><span class="outline-number">10</span><span class="outline-title">Unshield</span></span><span class="outline-kind">default</span></button>
+          <button class="outline-item active" data-slide-target="slide-11"><span><span class="outline-number">11</span><span class="outline-title">Broadcaster</span></span><span class="outline-kind">当前</span></button>
+        </section>
+        <section class="tab-panel doc-panel" id="panel-doc" role="tabpanel">
+          <section class="card" id="slideCard">
+            <div class="card-header accordion-trigger" data-accordion="slide" aria-expanded="true">
+              <div class="card-title"><svg class="icon small"><use href="#i-slide"/></svg><span>当前页面</span></div>
+              <div class="card-header-actions">
+                <div class="page-stepper" onclick="event.stopPropagation()">
+                  <button id="prevSlide" aria-label="上一页">‹</button><span id="slideCounter">11/11</span><button id="nextSlide" aria-label="下一页" disabled>›</button>
+                </div>
+                <svg class="icon small accordion-chevron"><use href="#i-chevron"/></svg>
+              </div>
+            </div>
+            <div class="accordion-content" id="accordion-slide"><div class="accordion-inner"><div class="card-body">
+              <div class="setting-row"><label for="layoutSelect">布局</label><div class="select-wrap"><select class="select" id="layoutSelect"><option>封面</option><option selected>默认</option><option>章节</option><option>居中</option></select></div></div>
+              <div class="setting-row"><span>背景</span><div class="background-control"><span class="swatch" id="bgSwatch"></span><span class="background-label" id="bgLabel">默认 (无背景)</span><label class="color-control" id="colorControl" title="选择背景色"><input type="color" id="bgColor" value="#24211d" aria-label="选择页面背景色"></label><button class="reset-button" id="resetBg">重置</button></div></div>
+              <div class="setting-row"><label for="styleSelect">样式</label><div class="select-wrap"><select class="select" id="styleSelect"><option selected>默认</option><option>学术极简</option><option>高对比演示</option></select></div></div>
+            </div></div></div>
+          </section>
+
+          <section class="card">
+            <div class="card-header accordion-trigger" data-accordion="props" aria-expanded="true"><div class="card-title">文章属性</div><svg class="icon small accordion-chevron"><use href="#i-chevron"/></svg></div>
+            <div class="accordion-content" id="accordion-props"><div class="accordion-inner"><div class="card-body" style="gap:6px">
+              <div class="setting-row"><label for="slug">Slug</label><input class="slug-input" id="slug" value="Privacy Wallet"></div>
+              <div class="setting-row"><span>发布状态</span><button class="switch" role="switch" aria-checked="true" aria-label="发布状态" data-switch="发布状态"></button></div>
+              <div class="setting-row"><span>只读保护</span><button class="switch" role="switch" aria-checked="false" aria-label="只读保护" data-switch="只读保护"></button></div>
+              <div class="setting-row"><span>博客置顶</span><button class="switch" role="switch" aria-checked="false" aria-label="博客置顶" data-switch="博客置顶"></button></div>
+              <div class="article-meta"><span>更新于 7 分钟前</span><span>382 字</span></div>
+            </div></div></div>
+          </section>
+
+          <section style="display:grid;gap:9px" id="exportSection">
+            <div class="section-heading"><h2>导出与分享</h2><span class="shortcut">⌘E</span></div>
+            <div class="export-grid">
+              <button class="export-card" id="export-pdf" data-export="pdf"><div class="export-card-top"><span class="export-icon"><svg class="icon"><use href="#i-file"/></svg></span><span class="format-badge">PDF</span></div><div class="export-name">导出为 PDF</div><div class="export-description">预览与打印设置</div></button>
+              <button class="export-card" id="export-html" data-export="html"><div class="export-card-top"><span class="export-icon green"><svg class="icon"><use href="#i-globe"/></svg></span><span class="format-badge">HTML</span></div><div class="export-name">导出为 HTML</div><div class="export-description">预览与网页设置</div></button>
+              <button class="export-card document-only" id="export-xhs" data-export="xhs"><div class="export-card-top"><span class="export-icon red"><svg class="icon"><use href="#i-image"/></svg></span></div><div class="export-name">小红书卡片</div><div class="export-description">预览与多图设置</div></button>
+              <button class="export-card export-source-card" id="sourceDownload"><span class="export-icon neutral"><svg class="icon"><use href="#i-download"/></svg></span><span><span class="export-name">.tydora 源文件</span><span class="export-description">直接下载本地备份</span></span><svg class="icon small muted"><use href="#i-download"/></svg></button>
+            </div>
+          </section>
+
+          <section class="danger-zone">
+            <button class="danger-button" id="deleteButton"><svg class="icon small"><use href="#i-trash"/></svg>删除当前文章</button>
+            <div class="delete-confirm hidden" id="deleteConfirm"><span>确认删除？</span><div class="delete-actions"><button class="cancel-delete" id="cancelDelete">取消</button><button class="confirm-delete" id="confirmDelete">确认删除</button></div></div>
+          </section>
+        </section>
+      </div>
+      <div class="right-footer"><span>382 字 · 11 页 · 13 标题</span></div>
+    </aside>
+  </div>
+
+  <div class="export-modal hidden" id="exportModal">
+    <div class="export-dialog" role="dialog" aria-modal="true" aria-labelledby="exportDialogTitle" aria-describedby="exportDialogSubtitle">
+      <section class="export-preview-pane" aria-label="导出预览">
+        <div class="preview-header">
+          <div class="preview-title"><svg class="icon small"><use href="#i-eye"/></svg>预览</div>
+          <div class="preview-nav"><button id="previewPrev" aria-label="预览上一页">‹</button><span id="previewPageLabel">11 / 11</span><button id="previewNext" aria-label="预览下一页" disabled>›</button></div>
+        </div>
+        <div class="preview-stage">
+          <div class="preview-paper slides" id="previewPaper">
+            <div class="preview-browser-bar hidden" id="previewBrowserBar"><span></span><span></span><span></span></div>
+            <div class="preview-layout">
+              <aside class="preview-toc"><strong>目录</strong><span>01 · Privacy Wallet</span><span>10 · Unshield</span><span class="current">11 · Broadcaster</span></aside>
+              <div class="preview-content">
+                <div class="preview-eyebrow">Privacy Wallet · Slide <span id="previewEyebrowPage">11</span></div>
+                <h2 id="previewHeading">Broadcaster</h2>
+                <ul class="preview-list" id="previewList">
+                  <li>Sender submits the transaction request to a broadcaster via <strong>Waku Protocol</strong>.</li>
+                  <li>The broadcaster pays gas and receives a fee output note from Sender.</li>
+                  <li>Outputs and ciphertexts are protected by <code>B</code> inside the signed ZK proof.</li>
+                  <li>Messaging relies on <strong>ECDH</strong> (Curve25519 &amp; secp256k1).</li>
+                </ul>
+                <div class="preview-formula" id="previewFormula">C<sub>n-1</sub><sup>out</sup> = Poseidon(targetAddress, Token, V<sub>n-1</sub><sup>out</sup>)</div>
+              </div>
+            </div>
+            <span class="preview-page-number" id="previewPageNumber">11 / 11</span>
+          </div>
+        </div>
+        <div class="preview-caption" id="previewCaption">16:9 幻灯片 · 跟随暗色 · 第 11 页</div>
+      </section>
+
+      <section class="export-settings">
+        <header class="export-settings-header">
+          <div><h2 id="exportDialogTitle">导出 PDF</h2><p id="exportDialogSubtitle">11 页 · 预览并调整导出设置</p></div>
+          <button class="icon-button" id="closeExport" aria-label="关闭导出浮窗"><svg class="icon"><use href="#i-close"/></svg></button>
+        </header>
+        <div class="export-settings-scroll">
+          <div class="export-settings-panel" id="settings-pdf">
+            <div class="modal-field"><label for="pdfPages">页面</label><select class="modal-select" id="pdfPages"><option value="all">全部页面 (11 页)</option><option value="current">当前页面 (第 11 页)</option></select></div>
+            <div class="modal-field"><label for="pdfLayout">布局</label><select class="modal-select" id="pdfLayout"><option value="slides">幻灯片 16:9</option><option value="a4">A4 文档 · 纵向</option></select></div>
+            <div class="modal-field"><label for="pdfTheme">彩色</label><select class="modal-select" id="pdfTheme"><option value="dark">跟随暗色</option><option value="light">纯白打印</option></select></div>
+            <div class="modal-checks"><label class="checkbox-row"><input type="checkbox" id="pdfPageNumbers" checked>显示页码</label><label class="checkbox-row"><input type="checkbox" id="pdfCodeHighlight" checked>保留代码高亮</label></div>
+            <div class="modal-note">预览仅用于确认版式。正式导出时会使用当前文章的完整内容。</div>
+          </div>
+          <div class="export-settings-panel hidden" id="settings-html">
+            <div class="modal-field"><label for="htmlMode">网页模式</label><select class="modal-select" id="htmlMode"><option value="single">单文件网页</option><option value="interactive">交互式幻灯片</option></select></div>
+            <div class="modal-field"><label for="htmlTheme">主题</label><select class="modal-select" id="htmlTheme"><option value="dark">跟随暗色</option><option value="light">浅色阅读</option></select></div>
+            <div class="modal-checks"><label class="checkbox-row"><input type="checkbox" id="htmlInline" checked>内联样式与公式 (离线可用)</label><label class="checkbox-row"><input type="checkbox" id="htmlToc" checked>包含侧边目录</label></div>
+            <div class="modal-note">单文件网页适合归档与分享；交互式幻灯片保留页面切换体验。</div>
+          </div>
+          <div class="export-settings-panel hidden" id="settings-xhs">
+            <div class="modal-field"><label for="xhsRatio">图片比例</label><select class="modal-select" id="xhsRatio"><option value="social">3:4 竖版卡片</option><option value="square">1:1 方形卡片</option></select></div>
+            <div class="modal-field"><label for="xhsPages">导出页面</label><select class="modal-select" id="xhsPages"><option value="all">全部页面 (11 张)</option><option value="current">当前页面 (1 张)</option></select></div>
+            <div class="modal-checks"><label class="checkbox-row"><input type="checkbox" id="xhsPageNumbers" checked>显示卡片页码</label></div>
+            <div class="modal-note">小红书卡片仅在文档模式下提供；Slides 模式不显示此导出入口。</div>
+          </div>
+        </div>
+        <footer class="export-settings-footer"><button class="secondary-button" id="cancelExport">取消</button><button class="primary-button" id="exportSubmit"><svg class="icon small"><use href="#i-download"/></svg><span id="exportSubmitLabel">导出 PDF (11 页)</span></button></footer>
+      </section>
+    </div>
+  </div>
+  <div class="toast-container" id="toasts" aria-live="polite"></div>
+
+  <script>
+    const $ = (selector, root = document) => root.querySelector(selector);
+    const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+    const app = $('#app');
+    let currentSlide = 11;
+    let activeExport = null;
+    let previewPage = 11;
+    let exportTrigger = null;
+
+    function toast(message) {
+      const item = document.createElement('div');
+      item.className = 'toast';
+      item.textContent = message;
+      $('#toasts').append(item);
+      setTimeout(() => {
+        item.classList.add('leaving');
+        setTimeout(() => item.remove(), 220);
+      }, 2400);
+    }
+
+    function switchTab(name) {
+      if (app.classList.contains('right-collapsed')) {
+        app.classList.remove('right-collapsed');
+        $('#rightToggle').classList.add('active');
+      }
+      $$('.right-tab').forEach(button => {
+        const active = button.dataset.tab === name;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-selected', String(active));
+      });
+      $$('.tab-panel').forEach(panel => panel.classList.toggle('hidden', panel.id !== `panel-${name}`));
+      $('#rightContent').scrollTop = 0;
+      if (name === 'search') setTimeout(() => $('#docSearch').focus(), 50);
+    }
+
+    $$('.right-tab').forEach(button => button.addEventListener('click', () => switchTab(button.dataset.tab)));
+    $('#leftToggle').addEventListener('click', () => {
+      app.classList.toggle('left-collapsed');
+      $('#leftToggle').classList.toggle('active', !app.classList.contains('left-collapsed'));
+    });
+    $('#rightToggle').addEventListener('click', () => {
+      app.classList.toggle('right-collapsed');
+      $('#rightToggle').classList.toggle('active', !app.classList.contains('right-collapsed'));
+    });
+
+    $$('.mode-button').forEach(button => button.addEventListener('click', () => {
+      $$('.mode-button').forEach(item => item.classList.toggle('active', item === button));
+      const live = button.dataset.mode === 'live';
+      $('#liveView').classList.toggle('hidden', !live);
+      $('#sourceView').classList.toggle('hidden', live);
+    }));
+
+    $$('.accordion-trigger').forEach(trigger => trigger.addEventListener('click', () => {
+      const content = $(`#accordion-${trigger.dataset.accordion}`);
+      const collapsed = content.classList.toggle('collapsed');
+      trigger.classList.toggle('collapsed-button', collapsed);
+      trigger.setAttribute('aria-expanded', String(!collapsed));
+    }));
+
+    function updateSlide(next) {
+      currentSlide = Math.max(1, Math.min(11, next));
+      $('#slideCounter').textContent = `${currentSlide}/11`;
+      $('#prevSlide').disabled = currentSlide === 1;
+      $('#nextSlide').disabled = currentSlide === 11;
+    }
+    $('#prevSlide').addEventListener('click', () => updateSlide(currentSlide - 1));
+    $('#nextSlide').addEventListener('click', () => updateSlide(currentSlide + 1));
+
+    $('#layoutSelect').addEventListener('change', event => toast(`页面布局：${event.target.value}`));
+    $('#styleSelect').addEventListener('change', event => toast(`演示样式：${event.target.value}`));
+    $('#slug').addEventListener('change', event => {
+      $('.topbar-title').textContent = event.target.value || '未命名文章';
+      toast('文章标识已更新');
+    });
+    $('#bgColor').addEventListener('input', event => {
+      const color = event.target.value;
+      $('#bgSwatch').style.background = color;
+      $('#colorControl').style.background = color;
+      $('#bgLabel').textContent = color.toUpperCase();
+      $('#liveView').style.background = `${color}33`;
+    });
+    $('#resetBg').addEventListener('click', () => {
+      $('#bgSwatch').style.background = '';
+      $('#colorControl').style.background = '#2b2824';
+      $('#bgLabel').textContent = '默认 (无背景)';
+      $('#liveView').style.background = 'transparent';
+      toast('已重置当前页背景');
+    });
+
+    $$('[data-switch]').forEach(button => button.addEventListener('click', () => {
+      const enabled = button.getAttribute('aria-checked') !== 'true';
+      button.setAttribute('aria-checked', String(enabled));
+      const message = button.dataset.switch === '发布状态'
+        ? `文章已${enabled ? '发布' : '转为草稿'}`
+        : `${button.dataset.switch}已${enabled ? '开启' : '关闭'}`;
+      toast(message);
+    }));
+
+    const exportMeta = {
+      pdf: { title: '导出 PDF', subtitle: '11 页 · 预览并调整打印设置' },
+      html: { title: '导出 HTML', subtitle: '单文件网页 · 预览并调整页面设置' },
+      xhs: { title: '导出小红书卡片', subtitle: '多图导出 · 预览并调整卡片设置' }
+    };
+
+    function updatePreview() {
+      if (!activeExport) return;
+      const paper = $('#previewPaper');
+      let shape = 'slides';
+      let theme = 'dark';
+      let caption = '';
+      let pageNumbers = true;
+      if (activeExport === 'pdf') {
+        shape = $('#pdfLayout').value;
+        theme = $('#pdfTheme').value;
+        pageNumbers = $('#pdfPageNumbers').checked;
+        caption = `${shape === 'a4' ? 'A4 纵向文档' : '16:9 幻灯片'} · ${theme === 'light' ? '纯白打印' : '跟随暗色'}`;
+        paper.classList.toggle('plain-code', !$('#pdfCodeHighlight').checked);
+        $('#exportSubmitLabel').textContent = `导出 PDF (${$('#pdfPages').value === 'all' ? 11 : 1} 页)`;
+      } else if (activeExport === 'html') {
+        shape = 'web';
+        theme = $('#htmlTheme').value;
+        caption = `${$('#htmlMode').value === 'single' ? '单文件网页' : '交互式幻灯片'} · ${theme === 'light' ? '浅色阅读' : '跟随暗色'}`;
+        paper.classList.remove('plain-code');
+        paper.classList.toggle('with-toc', $('#htmlToc').checked);
+        $('#exportSubmitLabel').textContent = '导出 HTML 文件';
+      } else {
+        shape = $('#xhsRatio').value;
+        caption = `${shape === 'square' ? '1:1 方形卡片' : '3:4 竖版卡片'} · 高清多图`;
+        pageNumbers = $('#xhsPageNumbers').checked;
+        paper.classList.remove('plain-code', 'with-toc');
+        $('#exportSubmitLabel').textContent = `导出 ${$('#xhsPages').value === 'all' ? 11 : 1} 张卡片`;
+      }
+      if (activeExport !== 'html') paper.classList.remove('with-toc');
+      paper.className = `preview-paper ${shape}${theme === 'light' ? ' light' : ''}${paper.classList.contains('with-toc') ? ' with-toc' : ''}${paper.classList.contains('plain-code') ? ' plain-code' : ''}`;
+      $('#previewBrowserBar').classList.toggle('hidden', activeExport !== 'html');
+      $('#previewHeading').textContent = previewPage === 11 ? 'Broadcaster' : previewPage === 10 ? 'Unshield' : 'Privacy Wallet';
+      $('#previewList').innerHTML = previewPage === 11
+        ? '<li>Sender submits the transaction request to a broadcaster via <strong>Waku Protocol</strong>.</li><li>The broadcaster pays gas and receives a fee output note from Sender.</li><li>Outputs and ciphertexts are protected by <code>B</code> inside the signed ZK proof.</li><li>Messaging relies on <strong>ECDH</strong> (Curve25519 &amp; secp256k1).</li>'
+        : '<li>Reuses the same ZK transfer mechanism with an <code>unshield</code> flag bound inside <strong>B</strong>.</li><li>Sets the target public wallet address directly as NPK output.</li><li>Contract verifies the public <code>unshieldPreimage</code> and skips Merkle insertion.</li>';
+      $('#previewFormula').classList.toggle('hidden', previewPage === 11 || activeExport === 'xhs');
+      $('#previewPageNumber').classList.toggle('hidden', !pageNumbers);
+      $('#previewCaption').textContent = `${caption} · 第 ${previewPage} 页`;
+    }
+
+    function updatePreviewPage(next) {
+      previewPage = Math.max(1, Math.min(11, next));
+      $('#previewPageLabel').textContent = `${previewPage} / 11`;
+      $('#previewPageNumber').textContent = `${previewPage} / 11`;
+      $('#previewEyebrowPage').textContent = previewPage;
+      $('#previewPrev').disabled = previewPage === 1;
+      $('#previewNext').disabled = previewPage === 11;
+      updatePreview();
+    }
+
+    function openExport(type, trigger) {
+      activeExport = type;
+      exportTrigger = trigger || document.activeElement;
+      $('#exportDialogTitle').textContent = exportMeta[type].title;
+      $('#exportDialogSubtitle').textContent = exportMeta[type].subtitle;
+      $$('.export-settings-panel').forEach(panel => panel.classList.toggle('hidden', panel.id !== `settings-${type}`));
+      $('#exportModal').classList.remove('hidden');
+      app.setAttribute('inert', '');
+      updatePreviewPage(currentSlide);
+      $('#closeExport').focus();
+    }
+
+    function closeExport() {
+      if (!activeExport) return;
+      activeExport = null;
+      $('#exportModal').classList.add('hidden');
+      app.removeAttribute('inert');
+      if (exportTrigger) exportTrigger.focus();
+    }
+
+    $$('[data-export]').forEach(card => card.addEventListener('click', () => openExport(card.dataset.export, card)));
+    $('#closeExport').addEventListener('click', closeExport);
+    $('#cancelExport').addEventListener('click', closeExport);
+    $('#exportModal').addEventListener('click', event => { if (event.target === $('#exportModal')) closeExport(); });
+    $('#previewPrev').addEventListener('click', () => updatePreviewPage(previewPage - 1));
+    $('#previewNext').addEventListener('click', () => updatePreviewPage(previewPage + 1));
+    $$('#exportModal select, #exportModal input').forEach(control => control.addEventListener('change', updatePreview));
+
+    $('#sourceDownload').addEventListener('click', () => {
+      const blob = new Blob([$('#sourceView').textContent], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'Privacy-Wallet.tydora';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('已下载 Privacy-Wallet.tydora');
+    });
+
+    $('#exportSubmit').addEventListener('click', () => {
+      const button = $('#exportSubmit');
+      const original = $('#exportSubmitLabel').textContent;
+      button.disabled = true;
+      $('#exportSubmitLabel').textContent = '正在生成演示文件...';
+      setTimeout(() => {
+        button.disabled = false;
+        $('#exportSubmitLabel').textContent = original;
+        closeExport();
+        toast(`演示：${original}操作已完成`);
+      }, 700);
+    });
+
+    $('#deleteButton').addEventListener('click', () => {
+      $('#deleteButton').classList.add('hidden');
+      $('#deleteConfirm').classList.remove('hidden');
+    });
+    $('#cancelDelete').addEventListener('click', () => {
+      $('#deleteConfirm').classList.add('hidden');
+      $('#deleteButton').classList.remove('hidden');
+    });
+    $('#confirmDelete').addEventListener('click', () => {
+      $('#deleteConfirm').classList.add('hidden');
+      $('#deleteButton').classList.remove('hidden');
+      toast('演示模式：未删除任何内容');
+    });
+
+    const searchGuideHtml = $('#searchResults').innerHTML;
+    const searchDocuments = [
+      {
+        title: 'RAILGUN 隐私钱包', slug: 'crypto/Railgun/privacy-wallet', tags: ['隐私', '零知识', 'Railgun'], published: true, target: 'slide-11',
+        matches: [
+          { line: 41, content: 'Sender submits the transaction request to a broadcaster via Waku Protocol.' },
+          { line: 52, content: 'Waku messaging relies on ECDH (Curve25519 & secp256k1).' }
+        ]
+      },
+      {
+        title: '0zk 密钥体系与双密钥分工', slug: 'crypto/Railgun/0zk-keys', tags: ['零知识', 'Railgun'], published: false, target: 'slide-10',
+        matches: [{ line: 8, content: '0zk 密钥体系用于分离查看与支出能力。' }]
+      },
+      {
+        title: '日本語の注音と検索', slug: '日本語/ruby-search', tags: ['日文'], published: true, target: 'slide-10',
+        matches: [{ line: 16, content: '繁简与异体字等价搜索，例如 凍＝冻。' }]
+      }
+    ];
+
+    function appendHighlighted(parent, text, query) {
+      if (!query) return parent.append(document.createTextNode(text));
+      const index = text.toLowerCase().indexOf(query.toLowerCase());
+      if (index < 0) return parent.append(document.createTextNode(text));
+      parent.append(document.createTextNode(text.slice(0, index)));
+      const mark = document.createElement('mark');
+      mark.textContent = text.slice(index, index + query.length);
+      parent.append(mark, document.createTextNode(text.slice(index + query.length)));
+    }
+
+    function runSearch() {
+      const query = $('#docSearch').value.trim();
+      const results = $('#searchResults');
+      $('#clearSearch').classList.toggle('hidden', !query);
+      if (!query) {
+        results.innerHTML = searchGuideHtml;
+        return;
+      }
+      results.replaceChildren();
+      const tagMatch = query.match(/^#([^\s]+)(?:\s+(.*))?$/);
+      const activeTag = tagMatch?.[1] || '';
+      const keyword = (tagMatch ? tagMatch[2] || '' : query).trim();
+      const documents = searchDocuments.filter(document => {
+        if (activeTag && !document.tags.some(tag => tag.toLowerCase() === activeTag.toLowerCase())) return false;
+        if (!keyword) return true;
+        const haystack = `${document.title} ${document.slug} ${document.matches.map(match => match.content).join(' ')}`.toLowerCase();
+        return haystack.includes(keyword.toLowerCase());
+      });
+      if (!documents.length) {
+        const empty = document.createElement('div');
+        empty.className = 'empty-state';
+        empty.textContent = '未找到匹配的文章或内容';
+        results.append(empty);
+        return;
+      }
+      const summary = document.createElement('div');
+      summary.className = 'search-summary';
+      const lineCount = documents.reduce((count, document) => count + document.matches.length, 0);
+      const summaryText = document.createElement('span');
+      summaryText.textContent = `命中 ${documents.length} 篇文章${lineCount ? ` · ${lineCount} 行` : ''}`;
+      summary.append(summaryText);
+      if (activeTag) {
+        const tag = document.createElement('span');
+        tag.className = 'search-active-tag';
+        tag.textContent = `#${activeTag}`;
+        summary.append(tag);
+      }
+      results.append(summary);
+      documents.forEach(note => {
+        const group = document.createElement('div');
+        group.className = 'search-result-group';
+        const article = document.createElement('button');
+        article.className = 'search-result-article';
+        article.innerHTML = `<span class="search-status-dot${note.published ? '' : ' draft'}"></span><svg class="icon small" style="color:var(--accent)"><use href="#i-file"/></svg>`;
+        const title = document.createElement('span');
+        title.className = 'search-article-title';
+        appendHighlighted(title, note.title, keyword);
+        article.append(title);
+        article.addEventListener('click', () => $(`#${note.target}`).scrollIntoView({ behavior: 'smooth', block: 'start' }));
+        group.append(article);
+        if (note.matches.length) {
+          const lines = document.createElement('div');
+          lines.className = 'search-result-lines';
+          note.matches.forEach(match => {
+            const button = document.createElement('button');
+            button.className = 'search-result-line';
+            const number = document.createElement('span');
+            number.className = 'line-number';
+            number.textContent = match.line;
+            const content = document.createElement('span');
+            content.className = 'line-content';
+            appendHighlighted(content, match.content, keyword);
+            button.append(number, content);
+            button.addEventListener('click', () => {
+              $('.mode-button[data-mode="live"]').click();
+              $(`#${note.target}`).scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+            lines.append(button);
+          });
+          group.append(lines);
+        }
+        results.append(group);
+      });
+    }
+    $('#docSearch').addEventListener('input', runSearch);
+    $('#clearSearch').addEventListener('click', () => { $('#docSearch').value = ''; runSearch(); $('#docSearch').focus(); });
+    $('#searchResults').addEventListener('click', event => {
+      const chip = event.target.closest('[data-tag]');
+      if (!chip) return;
+      $('#docSearch').value = `#${chip.dataset.tag} `;
+      runSearch();
+      $('#docSearch').focus();
+    });
+
+    $$('[data-slide-target]').forEach(button => button.addEventListener('click', () => {
+      $('.mode-button[data-mode="live"]').click();
+      $$('.outline-item').forEach(item => item.classList.toggle('active', item === button));
+      $(`#${button.dataset.slideTarget}`).scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
+
+    function exportShortcut() {
+      openExport('pdf', $('#export-pdf'));
+    }
+    $('#pageSettingsShortcut').addEventListener('click', () => {
+      switchTab('doc');
+      const content = $('#accordion-slide');
+      if (content.classList.contains('collapsed')) $('[data-accordion="slide"]').click();
+      const card = $('#slideCard');
+      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      card.classList.remove('highlight-pulse');
+      void card.offsetWidth;
+      card.classList.add('highlight-pulse');
+      card.addEventListener('animationend', () => card.classList.remove('highlight-pulse'), { once: true });
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && activeExport) {
+        event.preventDefault();
+        closeExport();
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'e') {
+        event.preventDefault();
+        exportShortcut();
+      }
+    });
+    $$('[data-demo-action]').forEach(button => button.addEventListener('click', () => toast(`演示：${button.dataset.demoAction}`)));
+    $$('.filter').forEach(button => button.addEventListener('click', () => {
+      $$('.filter').forEach(item => item.classList.toggle('active', item === button));
+    }));
+  </script>
+</body>
+</html>

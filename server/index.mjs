@@ -1,3 +1,4 @@
+import { createPrintRuntime } from "./slides/print-pdf.mjs";
 /**
  * Tydora Blog HTTP 入口与路由分发：
  * - 鉴权与 Demo 签名访客会话：server/auth.mjs
@@ -86,6 +87,7 @@ export async function startBlogServer(overrides = {}) {
 
   await ssg.ensureAssets(true);
 
+  const printRuntime = createPrintRuntime();
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", "http://127.0.0.1");
@@ -167,6 +169,7 @@ export async function startBlogServer(overrides = {}) {
 
         const isAdmin = await auth.hasAdminAccess(req);
         const ctx = {
+          printRuntime,
           req,
           res,
           url,
@@ -283,6 +286,7 @@ export async function startBlogServer(overrides = {}) {
     });
   });
 
+  server.once("close", () => void printRuntime.close());
   server._services = { auth, vault, ssg };
   return server;
 }

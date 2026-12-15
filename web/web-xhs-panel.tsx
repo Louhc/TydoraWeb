@@ -219,6 +219,14 @@ export default function WebXhsPanel({
     [getContentElement, editorTheme, settings, title, positions],
   );
 
+  const modal = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const dialog = modal.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, [open]);
+
   if (!open) return null;
 
   const friendlyError =
@@ -227,25 +235,9 @@ export default function WebXhsPanel({
       : error;
 
   return (
-    <>
-      <div
-        className="fixed inset-0 z-[55] bg-black/35"
-        onClick={onClose}
-        aria-hidden
-      />
-      <div
-        className="xhs-panel"
-        style={{
-          position: "fixed",
-          top: 0,
-          right: 0,
-          bottom: 0,
-          width: "min(440px, 100vw)",
-          zIndex: 60,
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
+    <dialog ref={modal} className="export-dialog xhs-panel" aria-label="小红书卡片"
+      onCancel={event => { event.preventDefault(); onClose(); }}>
+      <div className="xhs-options">
         <div className="xhs-panel-header">
           <Images className="w-4 h-4 xhs-panel-icon" />
           <span className="xhs-panel-title">导出为卡片</span>
@@ -356,7 +348,8 @@ export default function WebXhsPanel({
           </div>
           {msg && <div className="xhs-action-ok">{msg}</div>}
         </div>
-
+        <button className="export-cancel" onClick={onClose}>取消</button>
+      </div>
         <div ref={listRef} className="xhs-cards pb-safe">
           {cards.map((card, i) => (
             <div
@@ -391,7 +384,6 @@ export default function WebXhsPanel({
             </div>
           ))}
         </div>
-      </div>
 
       {/* 放大预览弹层 */}
       {zoomIndex !== null && cards[zoomIndex] && (
@@ -443,6 +435,6 @@ export default function WebXhsPanel({
           </div>
         </div>
       )}
-    </>
+    </dialog>
   );
 }

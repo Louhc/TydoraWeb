@@ -239,6 +239,13 @@ test("POST slides/render locates invalid config, empty decks, KaTeX failures and
   }
 });
 
+test("Slides export CSS hides scrollbars without disabling overflow", async () => {
+  const css = await readFile(path.join("web", "features", "slides", "export", "export.css"), "utf8");
+  assert.match(css, /html, \.slides-export-root, \.slides-export-root \*\s*\{[^}]*scrollbar-width:\s*none\s*!important/s);
+  assert.match(css, /::-webkit-scrollbar\s*\{[^}]*display:\s*none\s*!important/s);
+  assert.match(css, /\.slides-player \.player-view\s*\{[^}]*overflow:\s*auto/s);
+});
+
 test("Vite emits a shared versioned Slides CSS, font and license manifest", { timeout: 120_000 }, async () => {
   const build = spawnSync(process.execPath, [path.join("node_modules", "vite", "bin", "vite.js"), "build"], {
     cwd: process.cwd(),

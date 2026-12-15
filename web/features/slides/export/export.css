@@ -1,6 +1,15 @@
 @page { size: 1120px 630px; margin: 0 }
 html, body:has(.slides-shell) { margin: 0; height: auto; overflow: visible }
 *, *::before, *::after { box-sizing: border-box }
+html, .slides-export-root, .slides-export-root * {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+}
+html::-webkit-scrollbar, .slides-export-root::-webkit-scrollbar, .slides-export-root *::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
 .slides-export-root .slides-shell {
   display: block; width: 1120px; padding: 0; --slides-canvas-height: 630px;
   print-color-adjust: exact; -webkit-print-color-adjust: exact;

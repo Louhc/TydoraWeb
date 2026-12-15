@@ -79,10 +79,13 @@
 
 .tiptap-editor .slide-separator-settings:hover,
 .tiptap-editor .slide-separator-settings:focus-visible {
-  border-color: var(--metadata-border, var(--border));
-  background: var(--bg-hover);
   color: var(--accent);
   outline: none;
+}
+
+.tiptap-editor .slide-separator-settings:focus-visible {
+  border-color: var(--metadata-border, var(--border));
+  background: var(--bg-hover);
 }
 
 .tiptap-editor .slide-separator-node.ProseMirror-selectednode hr.slide-separator {
@@ -190,11 +193,6 @@
 
 .slide-toc-children {
   margin-left: 14px;
-  border-left: 1px solid var(--border);
-}
-
-.slide-toc-heading[aria-current="location"] {
-  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 65%, transparent);
 }
 
 .fm-slide-page-background > input {

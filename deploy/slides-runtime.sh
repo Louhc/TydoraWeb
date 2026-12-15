@@ -20,6 +20,33 @@ preflight_print() {
   done
 }
 
+install_shared_printer() {
+  if ! id -u tydora-print >/dev/null 2>&1; then
+    useradd --system --user-group --no-create-home --home-dir /run/tydora-print/private --shell /usr/sbin/nologin tydora-print
+  fi
+  install -m 0644 deploy/tydora-print.service /etc/systemd/system/tydora-print.service
+  local unit attempt
+  for unit in tydora-blog.service tydora-blog-demo.service; do
+    install -d "/etc/systemd/system/$unit.d"
+    printf '%s\n' '[Unit]' 'Wants=tydora-print.service' 'After=tydora-print.service' '[Service]' 'SupplementaryGroups=tydora-print' \
+      'Environment=TYDORA_PRINT_SOCKET=/run/tydora-print/worker.sock' \
+      > "/etc/systemd/system/$unit.d/90-shared-printer.conf"
+  done
+  systemctl daemon-reload
+  systemctl enable tydora-print.service
+  systemctl restart tydora-print.service
+  for attempt in {1..40}; do
+    if [[ -S /run/tydora-print/worker.sock && $(stat -c %a /run/tydora-print/worker.sock) == 660 ]]; then
+      systemctl is-active --quiet tydora-print.service
+      runuser -u tydora-print -- /usr/local/bin/node deploy/check-slides-print.mjs --shared
+      return
+    fi
+    sleep 1
+  done
+  echo "Shared printer failed to start" >&2
+  return 1
+}
+
 verify_services() {
   local name unit port user url code ready
   for name in prod demo; do

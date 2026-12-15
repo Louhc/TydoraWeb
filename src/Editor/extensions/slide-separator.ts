@@ -113,7 +113,7 @@ export const SlideAwareHorizontalRule = HorizontalRule.extend<SlideAwareHorizont
             rule.dataset.slideSeparator = "1";
             rule.dataset.slideFrom = String(page.index);
             rule.dataset.slideTo = String(pageNumber);
-            rule.dataset.slideLabel = `SLIDE ${String(pageNumber).padStart(2, "0")} · 第 ${pageNumber} 页`;
+            rule.dataset.slideLabel = `第 ${pageNumber} 页`;
             rule.setAttribute("aria-label", `第 ${pageNumber} 页开始`);
             label.textContent = rule.dataset.slideLabel;
             label.hidden = false;

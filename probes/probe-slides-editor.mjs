@@ -447,7 +447,7 @@ try {
     slide: getComputedStyle(document.querySelector('[data-slide-toc="2"]')).boxShadow,
     heading: getComputedStyle(document.querySelector('[data-slide-toc-group="2"] [data-toc-heading]')).boxShadow,
   })`);
-  assert.notEqual(activeStyles.slide, activeStyles.heading);
+  assert.deepEqual(activeStyles, { slide: "none", heading: "none" });
   await cdp.eval(`document.querySelector('[data-slide-toc="3"]').click()`);
   await cdp.waitFor(`document.querySelector('[data-slide-toc="3"]')?.dataset.currentSlide === 'true'`, "无标题页跳转");
   assert.equal(await cdp.eval(`document.querySelectorAll('[data-slide-toc][aria-current="location"]').length`), 1);

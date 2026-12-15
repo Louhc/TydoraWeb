@@ -311,7 +311,7 @@ export default function SlidePageControls({
             onChange={(event) => onPatch({ layout: event.target.value as SlideLayout })}
           >
             {!state.layoutValid && <option value="__invalid__" disabled>无效值：{state.layoutValue}</option>}
-            {SLIDE_LAYOUTS.map((layout) => <option key={layout} value={layout}>{SLIDE_LAYOUT_LABELS[layout]}（{layout}）</option>)}
+            {SLIDE_LAYOUTS.map((layout) => <option key={layout} value={layout}>{SLIDE_LAYOUT_LABELS[layout]}</option>)}
           </select>
         </label>
         <BackgroundField
@@ -333,8 +333,8 @@ export default function SlidePageControls({
           >
             {!state.classValid && <option value="__invalid__" disabled>无效值：{state.classValue}</option>}
             <option value="__default__">默认</option>
-            <option value="lead">强调（lead）</option>
-            <option value="compact">紧凑（compact）</option>
+            <option value="lead">强调</option>
+            <option value="compact">紧凑</option>
           </select>
         </label>
       </div>

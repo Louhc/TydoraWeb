@@ -1632,12 +1632,7 @@ export default function Sidebar({
             style={{ paddingLeft: depth * 14 + 10 }}
           >
             <span
-              className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{
-                backgroundColor: note.published
-                  ? "var(--status-published)"
-                  : "var(--status-draft)",
-              }}
+              className="file-dot w-[5px] h-[5px] rounded-full shrink-0"
             />
             <input
               ref={renameInputRef}
@@ -1665,6 +1660,7 @@ export default function Sidebar({
       return (
         <div
           key={node.path}
+          style={{ "--tree-indent": depth * 14 + "px" } as React.CSSProperties}
           data-tree-path={note.slug}
           data-is-dir="0"
           data-active={isActive ? "1" : "0"}
@@ -1673,10 +1669,10 @@ export default function Sidebar({
             isSelected && selectedPaths.size > 1
               ? "tree-row-selected text-[var(--text-primary)]"
               : isActive
-                ? "tree-row-active text-[var(--text-primary)] font-medium"
+                ? "tree-row-active text-[var(--text-primary)]"
                 : isSelected
                   ? "tree-row-selected text-[var(--text-primary)]"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  : "tree-depth-hover text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }${starred ? " starred" : ""}${dragPathSet.has(note.slug) ? " opacity-45" : ""}`}
         >
           <button
@@ -1690,19 +1686,14 @@ export default function Sidebar({
             style={{ paddingLeft: depth * 14 + 10 }}
           >
             <span
-              className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{
-                backgroundColor: note.published
-                  ? "var(--status-published)"
-                  : "var(--status-draft)",
-              }}
+              className="file-dot w-[5px] h-[5px] rounded-full shrink-0"
               title={note.published ? "已发布" : "草稿"}
             />
             {showFileIcons && <FileText className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />}
-            <span className="tree-name text-[13px] truncate flex-1">{displayLabel}</span>
+            <span className="tree-name text-[12.5px] truncate flex-1">{displayLabel}</span>
             {note.pinned && (
               <span title="博客置顶" className="inline-flex shrink-0">
-                <Pin className="w-3 h-3 text-[var(--accent)] opacity-85" aria-hidden="true" />
+                <Pin className="w-3 h-3 text-[var(--accent)] opacity-75" aria-hidden="true" />
               </span>
             )}
             {starred && (
@@ -1812,12 +1803,13 @@ export default function Sidebar({
     return (
       <div key={node.path} className={`tree-branch${isDragTarget ? " drag-over-branch" : ""}`}>
         <div
+          style={{ "--tree-indent": depth * 14 + "px" } as React.CSSProperties}
           className={`group flex items-center rounded-md transition-colors ${
             isDragTarget
               ? "tree-drag-over"
               : isSelected
                 ? "tree-row-selected"
-                : "hover:bg-[var(--bg-hover)]"
+                : "tree-depth-hover"
           }${starred ? " starred" : ""}${dragPathSet.has(node.path) ? " opacity-45" : ""}`}
           onContextMenu={handleFolderContextMenu}
         >
@@ -1834,9 +1826,9 @@ export default function Sidebar({
                 <ChevronRight className="w-3 h-3 shrink-0 opacity-70" />
               )}
               {isOpen ? (
-                <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-85" />
+                <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-75" />
               ) : (
-                <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-85" />
+                <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-75" />
               )}
               <input
                 ref={renameInputRef}
@@ -1879,11 +1871,11 @@ export default function Sidebar({
                   <ChevronRight className="w-3 h-3 shrink-0 opacity-70" />
                 </span>
                 {isOpen ? (
-                  <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-85" />
+                  <FolderOpen className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-75" />
                 ) : (
-                  <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-85" />
+                  <Folder className="w-3.5 h-3.5 shrink-0 text-[var(--accent)] opacity-75" />
                 )}
-                <span className="tree-name truncate flex-1 font-medium">{node.name}</span>
+                <span className="tree-name truncate flex-1">{node.name}</span>
                 {starred && (
                   <Star
                     className="tree-star w-3 h-3 shrink-0"
@@ -2343,20 +2335,15 @@ export default function Sidebar({
                 >
                   <div className="flex items-center gap-2">
                     <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{
-                        backgroundColor: n.published
-                          ? "var(--status-published)"
-                          : "var(--status-draft)",
-                      }}
+                      className="file-dot w-[5px] h-[5px] rounded-full shrink-0"
                     />
                     <FileText className="w-3.5 h-3.5 shrink-0 opacity-50" aria-hidden="true" />
-                    <span className="tree-name text-[13px] font-medium truncate flex-1">
+                    <span className="tree-name text-[12.5px] truncate flex-1">
                       {displayLabel}
                     </span>
                     {n.pinned && (
                       <span title="博客置顶" className="inline-flex shrink-0">
-                        <Pin className="w-3 h-3 text-[var(--accent)] opacity-85" aria-hidden="true" />
+                        <Pin className="w-3 h-3 text-[var(--accent)] opacity-75" aria-hidden="true" />
                       </span>
                     )}
                     {starred && (
@@ -2413,7 +2400,7 @@ export default function Sidebar({
       </div>
 
       {/* 底部：文章计数 + 环境标识 + 设置入口按钮（对齐桌面端 Tydora 左下角设置） */}
-      <div className="px-3 py-2 pb-safe bg-t-tertiary border-t border-t-border/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
+      <div className="px-3 py-2 pb-safe bg-[var(--bg-secondary)] border-t border-t-border/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
         <div className="flex items-center gap-1.5 min-w-0">
           <span className="tabular-nums truncate">共 {notes.length} 篇文章</span>
           {IS_DEMO && (

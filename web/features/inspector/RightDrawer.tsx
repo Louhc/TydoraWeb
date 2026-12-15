@@ -1,9 +1,7 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   AlertCircle,
-  CircleDot,
-  Clock,
-  Copy,
+  ChevronLeft, ChevronRight, ChevronDown, Code2,
   Download,
   Eye,
   EyeOff,
@@ -13,11 +11,8 @@ import {
   Images,
   KeyRound,
   ListTree,
-  Lock,
-  Pin,
   Presentation,
   Search,
-  ShieldCheck,
   Trash2,
   Unlock,
   X,
@@ -82,7 +77,8 @@ interface RightDrawerProps {
   onUnlockProtection?: (slug: string, token: string) => Promise<{ ok: boolean; error?: string }>;
   onOpenXhs?: () => void;
   onExport?: () => void;
-  onCopySource?: () => void;
+  pageRequest: number;
+  onSlideExport: (format: "pdf" | "html") => void;
   onRequestDelete?: () => void;
   onAddFrontmatter: () => void;
   onMigrateLegacyTags: () => void;
@@ -125,7 +121,8 @@ export default function RightDrawer({
   onUnlockProtection,
   onOpenXhs,
   onExport,
-  onCopySource,
+  pageRequest,
+  onSlideExport,
   onRequestDelete,
   onAddFrontmatter,
   onMigrateLegacyTags,
@@ -137,6 +134,23 @@ export default function RightDrawer({
   const [showUnlockToken, setShowUnlockToken] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [unlockBusy, setUnlockBusy] = useState(false);
+
+  const lastRequest = React.useRef(pageRequest);
+  const pageCard = React.useRef<HTMLElement>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    const card = pageCard.current;
+    if (!card || lastRequest.current === pageRequest) return;
+    lastRequest.current = pageRequest;
+    setCollapsed(false);
+    card.scrollIntoView({ block: "start", behavior: "smooth" });
+    card.getAnimations().forEach(animation => animation.cancel());
+    card.animate([
+      { boxShadow: "0 0 0 1px transparent" },
+      { boxShadow: "0 0 0 2px #f4cb69, 0 0 20px #f4cb6955", offset: .25 },
+      { boxShadow: "0 0 0 1px transparent" },
+    ], { duration: 1100 });
+  }, [pageRequest]);
 
   // 切换文档或保护状态变化时清空上一次的密钥错误提示
   useEffect(() => {
@@ -339,7 +353,7 @@ export default function RightDrawer({
                         title={`第 ${slide.index + 1} 页：${slide.title}`}
                         className={`slide-toc-page w-full min-h-10 text-left py-2 px-2 rounded-md text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                           slideCurrent
-                            ? "bg-t-accent/15 text-[var(--accent)] font-semibold shadow-[inset_3px_0_0_var(--accent)]"
+                            ? "bg-t-accent/15 text-[var(--accent)] font-semibold"
                             : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                         }`}
                       >
@@ -404,7 +418,7 @@ export default function RightDrawer({
                     title={h.text}
                     className={`w-full min-h-9 text-left py-2 pr-2 rounded-md text-xs truncate transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                       current
-                        ? "bg-t-accent/15 text-[var(--accent)] font-medium shadow-[inset_2px_0_0_var(--accent)]"
+                        ? "bg-t-accent/15 text-[var(--accent)] font-medium"
                         : h.level === 1
                           ? "font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                           : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
@@ -418,22 +432,25 @@ export default function RightDrawer({
             </nav>
           )
         ) : (
-          <div className="space-y-5 text-xs">
+          <div className="document-cards text-xs">
             {isSlides && (
-              <section className="slide-current-inspector space-y-2.5" data-current-slide-inspector="1">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider flex items-center gap-1.5">
-                    <Presentation className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
-                    当前页面 · Slide {String((slideSelection?.pageIndex ?? 0) + 1).padStart(2, "0")}
-                  </div>
-                  {slideSelection && (
-                    <span className="text-[10px] text-[var(--text-tertiary)] tabular-nums">
-                      {slideSelection.pageIndex + 1} / {slideSelection.pageCount}
-                    </span>
-                  )}
+              <section ref={pageCard} className="slide-current-inspector" data-current-slide-inspector="1"
+                data-page={slideSelection ? slideSelection.pageIndex + 1 : undefined}>
+                <div className="page-card-heading">
+                  <button type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(v => !v)}>
+                    <Presentation size={15} />当前页面<ChevronDown size={13} />
+                  </button>
+                  {slideSelection && <div className="page-step">
+                    <button aria-label="上一页" disabled={!slideSelection.pageIndex}
+                      onClick={() => onJumpSlide?.(slideSelection.pageIndex - 1, 0)}><ChevronLeft size={14} /></button>
+                    {slideSelection.pageIndex + 1}/{slideSelection.pageCount}
+                    <button aria-label="下一页" disabled={slideSelection.pageIndex + 1 >= slideSelection.pageCount}
+                      onClick={() => onJumpSlide?.(slideSelection.pageIndex + 1, 0)}><ChevronRight size={14} /></button>
+                  </div>}
                 </div>
+                <div hidden={collapsed}>
                 {slideSelection && onUpdateSlidePageMeta ? (
-                  <div className="rounded-lg bg-t-bg/60 p-3">
+                  <div>
                     <SlidePageControls
                       key={slideSelection.pageIndex}
                       raw={slideSelection.raw}
@@ -451,15 +468,14 @@ export default function RightDrawer({
                     在即时渲染模式中定位光标后可编辑当前页；源码中的单页 Frontmatter 会完整保留。
                   </p>
                 )}
+                </div>
               </section>
             )}
 
             {/* 1. 文章属性（含是否只读与只读保护入口） */}
             <section className="space-y-2.5">
-              <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
-                文章属性
-              </div>
-              <div className="rounded-lg bg-t-bg/60 p-3 space-y-2">
+              <h3>文章属性</h3>
+              <div className="space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-[var(--text-secondary)] flex items-center gap-1 shrink-0">
                     <Hash className="w-3 h-3" />
@@ -469,116 +485,27 @@ export default function RightDrawer({
                     {activeSlug || "-"}
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-secondary)] flex items-center gap-1 shrink-0">
-                    <CircleDot className="w-3 h-3" />
-                    状态
-                  </span>
-                  {activeSlug && hasActiveNote && !readOnly && (onPublish || onUnpublish) ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        currentNote?.published ? onUnpublish?.(activeSlug) : onPublish?.(activeSlug)
-                      }
-                      className={`px-2 py-0.5 rounded text-[10.5px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                        currentNote?.published
-                          ? "bg-[color-mix(in_srgb,var(--status-published)_16%,transparent)] text-[var(--status-published)] hover:bg-[color-mix(in_srgb,var(--status-published)_24%,transparent)]"
-                          : "bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                      }`}
-                      title={currentNote?.published ? "取消发布" : "发布到博客"}
-                    >
-                      {currentNote?.published ? "已发布 · 取消" : "草稿 · 发布"}
-                    </button>
-                  ) : (
-                    <span
-                      className="px-1.5 py-0.5 rounded text-[10px] font-medium"
-                      style={
-                        currentNote?.published
-                          ? {
-                              backgroundColor:
-                                "color-mix(in srgb, var(--status-published) 16%, transparent)",
-                              color: "var(--status-published)",
-                            }
-                          : { backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)" }
-                      }
-                    >
-                      {currentNote?.published ? "已发布" : "草稿"}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--text-secondary)] flex items-center gap-1 shrink-0">
-                    <Lock className="w-3 h-3" />
-                    是否只读
-                  </span>
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    {currentNote?.protected ? (
-                      <span className="px-1.5 py-0.5 rounded bg-t-accent/15 text-[var(--accent)] text-[10.5px] font-medium inline-flex items-center gap-1">
-                        <ShieldCheck className="w-3 h-3 shrink-0" />
-                        <span>是（只读保护）</span>
-                      </span>
-                    ) : readOnly ? (
-                      <span className="px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[var(--text-secondary)] text-[10.5px] font-medium">
-                        是（不可编辑）
-                      </span>
-                    ) : (
-                      <>
-                        <span className="text-[11px] text-[var(--text-primary)]">否</span>
-                        {hasActiveNote && onEnableProtection && (
-                          <button
-                            type="button"
-                            data-enable-protect="1"
-                            disabled={unlockBusy}
-                            onClick={() => void handleEnableSubmit()}
-                            className="px-2 py-0.5 rounded text-[10.5px] font-medium bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                          >
-                            开启保护
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--text-secondary)] flex items-center gap-1">
-                    <Clock className="w-3 h-3" />
-                    更新
-                  </span>
-                  <span className="font-mono text-[11px] text-[var(--text-primary)]">
-                    {currentNote ? formatRelativeTime(currentNote.updated) : "-"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--text-secondary)] flex items-center gap-1">
-                    <FileText className="w-3 h-3" />
-                    字数
-                  </span>
-                  <span className="font-mono text-[11px] text-[var(--text-primary)]">
-                    {wordCount} 字
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--text-secondary)] flex items-center gap-1">
-                    <Pin className="w-3 h-3" />
-                    博客置顶
-                  </span>
-                  {activeSlug && !readOnly && onTogglePin ? (
-                    <button
-                      type="button"
-                      onClick={() => onTogglePin(activeSlug, !currentNote?.pinned)}
-                      className={`px-2 py-0.5 rounded text-[10.5px] font-medium transition-colors cursor-pointer ${
-                        currentNote?.pinned
-                          ? "bg-t-accent/15 text-[var(--accent)] hover:bg-t-accent/25"
-                          : "bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      {currentNote?.pinned ? "已置顶 · 取消" : "未置顶 · 置顶"}
-                    </button>
-                  ) : (
-                    <span className="text-[11px] text-[var(--text-tertiary)]">
-                      {currentNote?.pinned ? "已置顶" : "否"}
-                    </span>
-                  )}
+                <label>发布状态
+                  <button role="switch" aria-checked={!!currentNote?.published}
+                    disabled={!hasActiveNote || readOnly || !(currentNote?.published ? onUnpublish : onPublish)}
+                    onClick={() => currentNote?.published ? onUnpublish?.(activeSlug) : onPublish?.(activeSlug)} />
+                </label>
+                <label>只读保护
+                  <button role="switch" aria-checked={!!currentNote?.protected}
+                    data-enable-protect={!currentNote?.protected ? "1" : undefined}
+                    disabled={!hasActiveNote || unlockBusy || (currentNote?.protected ? !onUnlockProtection : readOnly || !onEnableProtection)}
+                    onClick={() => currentNote?.protected
+                      ? document.querySelector<HTMLInputElement>("[data-unlock-token-input]")?.focus()
+                      : void handleEnableSubmit()} />
+                </label>
+                <label>博客置顶
+                  <button role="switch" aria-checked={!!currentNote?.pinned}
+                    disabled={!hasActiveNote || readOnly || !onTogglePin}
+                    onClick={() => onTogglePin?.(activeSlug, !currentNote?.pinned)} />
+                </label>
+                <div className="flex justify-between text-[var(--text-secondary)]">
+                  <span>更新于 {currentNote ? formatRelativeTime(currentNote.updated) : "-"}</span>
+                  <span>{wordCount} 字</span>
                 </div>
               </div>
 
@@ -699,45 +626,24 @@ export default function RightDrawer({
               </section>
             )}
 
-            {/* 2. 文档操作（原设置「文档与账号」中的文档操作迁移至此） */}
-            <section className="space-y-2">
-              <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
-                文档操作
-              </div>
-              <div className="rounded-lg bg-t-bg/60 p-1.5 space-y-0.5">
-                {onOpenXhs && (
-                  <button
-                    type="button"
-                    disabled={!hasActiveNote}
-                    onClick={onOpenXhs}
-                    className="w-full text-left px-2.5 py-2 rounded-md text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                  >
-                    <Images className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                    <span>导出为小红书卡片</span>
-                  </button>
-                )}
-                {onExport && (
-                  <button
-                    type="button"
-                    disabled={!hasActiveNote}
-                    onClick={onExport}
-                    className="w-full text-left px-2.5 py-2 rounded-md text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                  >
-                    <Download className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
-                    <span>导出 .tydora 源文件</span>
-                  </button>
-                )}
-                {onCopySource && (
-                  <button
-                    type="button"
-                    disabled={!hasActiveNote}
-                    onClick={onCopySource}
-                    className="w-full text-left px-2.5 py-2 rounded-md text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                  >
-                    <Copy className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0" />
-                    <span>复制 Markdown 源码</span>
-                  </button>
-                )}
+            <section className="export-actions">
+              <h3>导出与分享 {isSlides && <kbd>Ctrl / ⌘ E</kbd>}</h3>
+              {isSlides ? <>
+                <button disabled={!hasActiveNote} data-export-pdf onClick={() => onSlideExport("pdf")}>
+                  <FileText size={18} /><span>导出为 PDF<small>预览与打印设置</small></span><ChevronRight size={14} />
+                </button>
+                <button disabled={!hasActiveNote} data-export-html onClick={() => onSlideExport("html")}>
+                  <Code2 size={18} /><span>导出为 HTML<small>预览与网页设置</small></span><ChevronRight size={14} />
+                </button>
+              </> : onOpenXhs && (
+                <button disabled={!hasActiveNote} onClick={onOpenXhs}>
+                  <Images size={18} /><span>小红书卡片<small>预览与多图设置</small></span><ChevronRight size={14} />
+                </button>
+              )}
+              {onExport && <button disabled={!hasActiveNote} onClick={onExport}>
+                <Download size={18} /><span>.tydora 源文件<small>直接下载本地备份</small></span>
+              </button>}
+            </section>
                 {onRequestDelete && (
                   <button
                     type="button"
@@ -750,14 +656,12 @@ export default function RightDrawer({
                     <span>删除当前文章</span>
                   </button>
                 )}
-              </div>
-            </section>
           </div>
         )}
       </div>
 
       {/* 底部快捷提示条 */}
-      <div className="px-3 py-2 pb-safe bg-t-tertiary border-t border-t-border/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
+      <div className="px-3 py-2 pb-safe bg-[var(--bg-secondary)] border-t border-t-border/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
         <span className="tabular-nums truncate">
           {wordCount} 字 · {isSlides ? `${slideToc.length} 页 · ${slideHeadingCount} 标题` : `${toc.length} 标题`}
         </span>

@@ -1,0 +1,201 @@
+/* Align the workspace chrome and editor canvas with the visual redesign demo. */
+:root[data-theme="black-yellow"] :is(
+  .dash-shell > main, .side-left, .side-right, .workspace-header, .format-toolbar,
+  .slide-separator-node, .export-dialog, [role="menu"], [role="tooltip"],
+  [role="dialog"]:not(.tiptap-editor *), .fixed.inset-0.z-50, .fixed.bottom-4
+) {
+  --bg-primary: #1c1b1a;
+  --bg-secondary: #161514;
+  --bg-surface: #21201e;
+  --bg-tertiary: #21201e;
+  --bg-input: #1c1b1a;
+  --bg-code: #21201e;
+  --bg-code-inline: #21201e;
+  --bg-hover: #2a2826;
+  --border: #2b2927;
+  --text-primary: #eae6df;
+  --text-secondary: #9c968e;
+  --text-tertiary: #9c968e;
+  --text-strong: #eae6df;
+  --text-code: #f4cb69;
+  --accent: #f4cb69;
+  --accent-rgb: 244, 203, 105;
+  --accent-hover: #f8d784;
+  --status-published: #4cc38a;
+  --danger: #e56b6f;
+  --tag-text: #f4cb69;
+}
+:root[data-theme="black-yellow"] :is(.format-toolbar, .workspace-header) {
+  background-color: var(--bg-primary);
+}
+:root[data-theme="black-yellow"] .workspace-mode-active { color: var(--accent); }
+.tree-depth-hover:hover {
+  background: linear-gradient(to right, transparent var(--tree-indent), var(--bg-hover) var(--tree-indent));
+}
+.side-right [role="tab"][aria-selected="true"] {
+  color: var(--accent);
+  background: rgba(var(--accent-rgb), .1);
+}
+.document-cards {
+  display: grid;
+  gap: 12px;
+  color: var(--text-primary);
+  padding-block: 5px;
+}
+.document-cards section {
+  background: var(--bg-surface);
+  padding: 14px;
+  min-width: 0;
+  border-radius: 10px;
+  scroll-margin-top: 6px;
+}
+.document-cards h3, .page-card-heading, .page-card-heading > button,
+.document-cards label:has(> [role="switch"]), .export-dialog:not(.xhs-panel) header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.document-cards h3, .page-card-heading > button { font-size: 13px; font-weight: 600; }
+.page-card-heading > button > svg:first-child { color: var(--accent); }
+.page-card-heading > button[aria-expanded="false"] svg:last-child { transform: rotate(-90deg); }
+.page-card-heading + div:not([hidden]) { margin-top: 14px; }
+.page-step {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font: 12px var(--font-mono, monospace);
+  white-space: nowrap;
+}
+.page-step button, .export-dialog header button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.document-cards button:enabled, .export-dialog button:enabled { cursor: pointer; }
+.document-cards button:disabled, .export-dialog button:disabled { opacity: .4; }
+.page-step button:enabled:hover, .export-dialog header button:hover,
+.export-actions button:hover { background: var(--bg-hover); color: var(--accent); }
+.document-cards [role="switch"] {
+  background: var(--border);
+  border-radius: 16px;
+  width: 32px;
+  padding: 3px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-secondary) 30%, transparent);
+}
+.document-cards [role="switch"]::before {
+  content: "";
+  display: block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  transition: transform .16s;
+}
+.document-cards [aria-checked="true"] { background: var(--accent); }
+.document-cards [aria-checked="true"]::before {
+  transform: translateX(13px);
+  background: var(--bg-secondary);
+}
+.export-actions h3 { margin-bottom: 8px; }
+.export-actions kbd, .export-actions small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 400;
+}
+.export-actions button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  text-align: left;
+  padding: 9px 6px;
+  gap: 10px;
+  border-radius: 7px;
+}
+.export-actions button span { flex: 1; }
+.export-actions button svg:first-child { color: var(--accent); }
+.export-actions button[data-export-pdf] svg:first-child { color: var(--danger); }
+.export-actions button[data-export-html] svg:first-child { color: var(--status-published); }
+.export-actions small { margin-top: 3px; }
+dialog.export-dialog[open] {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(1100px, 94vw);
+  height: min(700px, 90dvh);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 24px 90px #0006;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(34%, 340px);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+  font-size: 13px;
+}
+.export-dialog::backdrop { background: #0009; }
+.export-preview, .export-options, .xhs-options {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 24px;
+  overflow: auto;
+  min-width: 0;
+}
+.export-preview { background: var(--bg-secondary); }
+.export-dialog header { font-size: 16px; font-weight: 600; }
+.export-dialog p { color: var(--text-secondary); overflow-wrap: anywhere; }
+.export-preview p { text-align: center; margin-block: auto; }
+.export-canvas {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  flex-shrink: 0;
+  margin-top: auto;
+  overflow: hidden;
+  box-shadow: 0 4px 24px #0004;
+}
+.export-canvas iframe {
+  width: 1120px;
+  max-width: none;
+  height: 630px;
+  transform-origin: top left;
+  pointer-events: none;
+  border: none;
+}
+.export-pdf-frame {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  display: block;
+}
+.export-options input, .export-options select {
+  color: inherit;
+  margin-top: 8px;
+  width: 100%;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 9px;
+}
+.export-options footer { margin-top: auto; display: flex; justify-content: flex-end; gap: 8px; }
+.export-options footer button, .export-cancel {
+  padding: 9px 14px;
+  border-radius: 8px;
+  background: var(--bg-hover);
+}
+.export-options [data-confirm-export] { background: var(--accent); color: var(--bg-secondary); }
+.xhs-options { grid-column: 2; grid-row: 1; padding: 12px; }
+.xhs-options :is(.xhs-toolbar-row, .xhs-status-row) { flex-wrap: wrap; }
+.export-dialog .xhs-cards { grid-column: 1; grid-row: 1; background: var(--bg-secondary); }
+@media (max-width: 760px) {
+  dialog.export-dialog[open] { grid-template-columns: 100%; grid-template-rows: 46% 54%; }
+  .xhs-options { grid-column: 1; grid-row: 2; }
+  .export-preview, .export-options { padding: 12px; gap: 10px; }
+}

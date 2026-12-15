@@ -1,4 +1,4 @@
-import { allowedAttr, bodyTags, inlineStyles, type BodyNode, type ExportManifest, type PrintSlide } from "@shared/slides-export";
+import { allowedAttr, bodyTags, frames, inlineStyles, type BodyNode, type ExportManifest, type PrintSlide } from "@shared/slides-export";
 import { ASSETS_BASE, BLOG_FRONTEND_URL, CLIENT_BUILD_ID, resolveAssetUrl, type RenderedDeck } from "../../../api/notesApi";
 
 interface Resource {
@@ -173,7 +173,29 @@ export async function fontData(src: string, pages: number[], signal: AbortSignal
   } catch { throw new ResourceError(pages, "字体"); }
 }
 
-export async function prepare(deck: RenderedDeck, parent: AbortSignal, format: "html" | "pdf") {
+export function checkFormulas(root: ParentNode, formulas: number[]) {
+  for (const [i, frame] of [...root.children].entries()) {
+    if (frame.querySelectorAll(".katex").length !== formulas[i]
+      || frame.querySelector(".katex:not(:has(.katex-html)), .tydora-math-inline:not(:has(.katex)), .tydora-math-block:not(:has(.katex))"))
+      throw new ResourceError([i + 1], "公式");
+  }
+}
+
+export async function preparePdf(deck: RenderedDeck, parent: AbortSignal) {
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(20000)]);
+  const { slides, images, formulas } = collect(deck);
+  // Validate the sanitized markup before inserting any image bytes. Only Chrome lays out the PDF.
+  if (formulas.some(Boolean) || deck.slides.some(s => s.html.includes("tydora-math-"))) {
+    const template = document.createElement("template");
+    template.innerHTML = frames(slides, images);
+    checkFormulas(template.content, formulas);
+  }
+  await Promise.all(images.map(resource => readImage(resource, signal)));
+  signal.throwIfAborted();
+  return { slides, images, theme: deck.theme };
+}
+
+export async function prepare(deck: RenderedDeck, parent: AbortSignal) {
   const signal = AbortSignal.any([parent, AbortSignal.timeout(20000)]);
   const content = collect(deck);
   const root = BLOG_FRONTEND_URL + "edit/";
@@ -182,8 +204,8 @@ export async function prepare(deck: RenderedDeck, parent: AbortSignal, format: "
     throw new ResourceError(deck.slides.map(s => s.index + 1), "样式");
   const css = await (await local(root + manifest.style, signal)).text();
   // Include navigation glyphs even when the slides contain only images.
-  const fontSlides = format === "html" ? content.slides.map((slide, i) =>
-    i === 0 ? { ...slide, nodes: [...slide.nodes, "上一页下一页0123456789 /"] } : slide) : content.slides;
+  const fontSlides = content.slides.map((slide, i) =>
+    i === 0 ? { ...slide, nodes: [...slide.nodes, "上一页下一页0123456789 /"] } : slide);
   const [styles] = await Promise.all([
     inlineStyles(manifest, fontSlides, css, (src, pages) => fontData(src, pages, signal),
       pages => { throw new ResourceError(pages, "字形"); }),

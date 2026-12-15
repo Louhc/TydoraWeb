@@ -32,6 +32,7 @@ fi
 source deploy/slides-runtime.sh
 npm run build
 preflight_print
+install_shared_printer
 systemctl restart tydora-blog.service tydora-blog-demo.service
 verify_services
 for pair in "/demo:/demo/" "/demo/edit:/demo/edit/" "/edit:/edit/"; do

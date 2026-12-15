@@ -21,7 +21,7 @@ import puppeteer from "puppeteer-core";
 export async function launchBrowser({ signal, timeout = 30000, args = [] } = {}) {
   const executablePath = chromePath();
   if (process.platform !== "win32" || !/msedge\.exe$/i.test(executablePath)) {
-    return puppeteer.launch({ executablePath, args, timeout, protocolTimeout: timeout, signal });
+    return puppeteer.launch({ executablePath, pipe: process.platform === "linux", args, timeout, protocolTimeout: timeout, signal });
   }
   const profile = await mkdtemp(join(tmpdir(), "slides-cdp-"));
   let child, browser, launchError;
@@ -39,12 +39,13 @@ export async function launchBrowser({ signal, timeout = 30000, args = [] } = {})
     child.on("error", err => { launchError = err; });
     const end = Date.now() + Math.min(timeout, 10000);
     do {
+      signal?.throwIfAborted();
       if (launchError) throw launchError;
       const data = await readFile(join(profile, "DevToolsActivePort"), "utf8").catch(() => "");
       const [port, route] = data.trim().split(/\r?\n/);
       if (/^\d+$/.test(port) && route?.startsWith("/devtools/browser/")) {
         browser = await puppeteer.connect({ browserWSEndpoint: "ws://127.0.0.1:" + port + route, protocolTimeout: timeout });
-        return { close, process: () => child, version: () => browser.version(),
+        return { close, get connected() { return browser.connected; }, process: () => child, version: () => browser.version(),
           newPage: () => browser.newPage(), createBrowserContext: () => browser.createBrowserContext() };
       }
       await wait(50);

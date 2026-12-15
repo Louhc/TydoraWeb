@@ -254,7 +254,7 @@ test("P2-2: Prod and Demo share identical protection UI flow (no-token enable, t
     assert.match(sidebarSrc, /label:\s*"开启只读保护"/, "Sidebar must expose enable protection menu item");
     assert.doesNotMatch(rightDrawerSrc, /data-enable-protect-token="1"/, "RightDrawer must not require an admin token input to enable protection");
     assert.doesNotMatch(rightDrawerSrc, /\bIS_DEMO\b/, "RightDrawer protection UI must not branch on IS_DEMO");
-    assert.match(rightDrawerSrc, /data-enable-protect="1"/, "RightDrawer must expose enable protection button");
+    assert.match(rightDrawerSrc, /data-enable-protect=\{!currentNote\?\.protected \? "1" : undefined\}/, "Only unprotected notes expose the enable switch");
     assert.match(rightDrawerSrc, /currentNote\?\.protected && activeSlug && onUnlockProtection/, "RightDrawer must unlock only the current protected note");
   } finally {
     await new Promise((resolve) => server.close(resolve));

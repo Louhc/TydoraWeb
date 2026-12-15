@@ -6,6 +6,7 @@ import { resolveArticleTitle, validateSlug } from "../dist/shared.mjs";
 import { createPublishedWikiLinkResolver, renderSlideDeck } from "../ssg/render-slides.mjs";
 
 import { printPdf } from "../slides/print-pdf.mjs";
+import { remotePdf } from "../slides/print-client.mjs";
 
 async function replyPdf(ctx, body) {
   const { res, reply, vault, buildId } = ctx;
@@ -13,8 +14,12 @@ async function replyPdf(ctx, body) {
   const abort = () => controller.abort();
   res.once("close", abort);
   try {
-    const bytes = await printPdf(body, { signal: controller.signal, instance: vault, buildId });
+    const timings = {};
+    const options = { runtime: ctx.printRuntime, timings, signal: controller.signal, instance: vault, buildId };
+    const socket = process.env.TYDORA_PRINT_SOCKET;
+    const bytes = socket ? await remotePdf(socket, body, options) : await printPdf(body, options);
     if (!res.destroyed) {
+      res.setHeader("Server-Timing", Object.entries(timings).map(([name, ms]) => name + ";dur=" + ms.toFixed(1)).join(", "));
       res.writeHead(200, { ...RENDER_NO_STORE, "content-type": "application/pdf", "content-length": bytes.length });
       res.end(bytes);
     }
@@ -24,8 +29,8 @@ async function replyPdf(ctx, body) {
     const overflow = error.code === "PDF_OVERFLOW";
     reply(status, status === 422 ? { error: "invalid_slides", diagnostics: [{
       code: error.code, page: error.page, severity: "error",
-      reason: overflow ? "内容超出页面。" : "文字校验失败。",
-      remedy: overflow ? "请拆页或调整内容宽度后重试。" : "请检查字形与排版后重试。",
+      reason: error.code === "PDF_FONT" ? "字体无法读取。" : overflow ? "内容超出页面。" : "文字校验失败。",
+      remedy: error.code === "PDF_FONT" ? "请刷新后重试。" : overflow ? "请拆页或调整内容宽度后重试。" : "请检查字形与排版后重试。",
     }] } : { error: status === 400 ? "bad_request" : status === 413 ? "request_too_large" :
       status === 504 ? "print_timeout" : "print_unavailable" }, RENDER_NO_STORE);
   } finally { res.off("close", abort); }

@@ -113,7 +113,8 @@ class CDP {
       if (await this.eval(expression).catch(() => false)) return;
       await sleep(120);
     }
-    throw new Error(`Timed out: ${label}`);
+    const detail = await this.eval("document.body?.innerText.slice(-250)").catch(e => e.message);
+    throw new Error(`Timed out: ${label} ${detail} ${this.errors.join(" ")}`);
   }
 
   async switchMode(mode) {
@@ -400,7 +401,48 @@ try {
   assert.equal(Object.keys(metrics.requests).some((key) => /^(?:PUT|PATCH|DELETE) /.test(key)), false);
   console.log("[PASS] 双实例同源代理、两种编辑模式、独立下载捕获与无导出对照");
   const client = await puppeteer.connect({ browserWSEndpoint: version.webSocketDebuggerUrl, defaultViewport: null });
-  if (process.argv.includes("--isolation")) {
+  if (process.argv.includes("--drawer")) {
+    await openDocumentTab();
+    await cdp.eval("document.querySelector('[data-export-html]').click()");
+    const previewText = "document.querySelector('.export-canvas iframe')?.contentDocument?.body.innerText";
+    await cdp.waitFor(previewText + "?.includes('开场')", "first preview");
+    await cdp.eval("document.querySelector('.page-step button:last-child').click()");
+    await cdp.waitFor(previewText + "?.includes('第二页')", "second preview");
+    await closeExport();
+    const pages = [["开场"], ["第二页", "日本語"], ["结尾"]];
+    await offlineHtml(client, await download("drawer", "html"), pages);
+    await cdp.eval("document.querySelector('[data-export-pdf]').click()");
+    const frame = "document.querySelector('iframe.export-pdf-frame')";
+    const bounds = "document.querySelector('dialog.export-dialog[open]')?.getBoundingClientRect().toJSON()";
+    await cdp.waitFor("!!(" + bounds + ")", "PDF dialog");
+    const initialBounds = await cdp.eval(bounds);
+    await cdp.waitFor(frame + "?.src.startsWith('blob:')", "embedded PDF", 65000);
+    assert.deepEqual(await cdp.eval(bounds), initialBounds, "PDF must fit the original dialog");
+    const original = await cdp.eval(frame + ".src");
+    assert(await cdp.eval(frame + ".clientHeight > 300 && !document.querySelector('.export-preview canvas')"));
+    await cdp.eval(`(() => {
+      const [range, theme] = document.querySelectorAll('.export-options select');
+      range.value = "1";
+      theme.value = "dark";
+      for (const el of [range, theme]) el.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await cdp.eval("document.querySelector('[data-confirm-export]').click()");
+    await cdp.waitFor(frame + "?.src.startsWith('blob:') && " + frame + ".src !== " + JSON.stringify(original)
+      + " && document.querySelector('.export-options').innerText.includes('1 页 ·')", "single page", 65000);
+    await closeExport();
+    await downloadPdf("drawer", pages);
+    const response = await fetch(origin + "/demo/api/notes", {
+      method: "POST", headers: { "content-type": "application/json", "x-client-version": "dev" },
+      body: JSON.stringify({ slug: "cards", title: "Cards", md: "# Cards\n\nCard preview sample" })
+    });
+    assert.equal(response.status, 201);
+    await cdp.send("Page.navigate", { url: origin + "/demo/edit/?file=cards" });
+    await cdp.waitFor("document.querySelector('.ProseMirror')?.innerText.includes('Card preview sample')", "article");
+    await openDocumentTab();
+    await cdp.eval("document.querySelector('.export-actions button').click()");
+    await cdp.waitFor("[...document.querySelectorAll('dialog[open] .xhs-card-dom-host')].some(el => el.innerText.includes('Card preview sample') && el.getBoundingClientRect().width > 0)", "card preview");
+    console.log("[PASS] 预览翻页、取消、离线 HTML、PDF、小红书卡片");
+  } else if (process.argv.includes("--isolation")) {
     await isolationMatrix(client, origin, token);
   } else if (process.argv.includes("--faults")) {
     await faultMatrix();
@@ -462,8 +504,8 @@ async function download(label, format, editAfterStart) {
   const before = await cdp.eval(untouched);
   const start = await beginExport(format);
   if (editAfterStart) await editAfterStart();
-  await cdp.waitFor("!document.querySelector('[data-slide-export]').disabled", "export result", 65000);
-  const status = await cdp.eval("document.querySelector('[data-export-status]').textContent");
+  await cdp.waitFor("!document.querySelector('[data-confirm-export]:disabled')", "export result", 65000);
+  const status = await cdp.eval("document.querySelector('[data-export-status]')?.textContent ?? document.body.innerText.split('\\n').find(line => line.startsWith('已生成')) ?? ''");
   assert(status.startsWith("已生成"), label + " " + status);
   const duration = Date.now() - start;
   const deadline = Date.now() + 30000;
@@ -651,7 +693,8 @@ async function benchmark(origin, client) {
     await cdp.send("Page.navigate", { url: demo + "/edit/?file=" + slug });
     await cdp.waitFor("document.querySelector('[data-display-title]') && location.search.includes('" + slug + "')", slug);
     await sleep(350);
-    assert.equal(await cdp.eval("!!document.querySelector('[data-slide-export]')"), slug === "bench");
+    await openDocumentTab();
+    assert.equal(await cdp.eval("!!document.querySelector('[data-export-pdf]')"), slug === "bench");
   }
   await cdp.waitFor("document.querySelector('.ProseMirror')?.editor?.storage.markdown.getMarkdown().includes('slide-search-20')", "ready 20 pages");
   function expected(f) { return f.slides.map(s => [s.title.replace(/^#+ /, ""), ...s.searchStrings]); }
@@ -751,6 +794,26 @@ async function visualMatrix(client, origin) {
   } finally { await context.close(); }
 }
 
+async function assertHiddenScrollbars(page) {
+  const styles = await page.evaluate(() => [document.documentElement, document.body, ...document.querySelectorAll("*")]
+    .filter((element, index, all) => all.indexOf(element) === index)
+    .filter((element) => {
+      if (element === document.documentElement || element === document.body) return true;
+      const style = getComputedStyle(element);
+      return /^(?:auto|scroll)$/.test(style.overflowX) || /^(?:auto|scroll)$/.test(style.overflowY);
+    })
+    .map((element) => ({
+      name: element.localName + (element.className ? "." + String(element.className).replaceAll(" ", ".") : ""),
+      standard: getComputedStyle(element).scrollbarWidth,
+      webkit: getComputedStyle(element, "::-webkit-scrollbar").display,
+    })));
+  assert(styles.length > 0);
+  for (const style of styles) {
+    assert.equal(style.standard, "none", style.name);
+    assert.equal(style.webkit, "none", style.name);
+  }
+}
+
 async function captureFrames(context, stage, theme, presentation) {
   const page = await context.newPage();
   try {
@@ -779,6 +842,7 @@ async function captureFrames(context, stage, theme, presentation) {
       await Promise.all([...document.images].map(i => i.decode()));
       await document.fonts.ready;
     });
+    if (!presentation) await assertHiddenScrollbars(page);
     assert.equal(await page.$eval("main", el => el.dataset.slidesTheme), theme);
     assert.equal(await page.$$eval("button,nav,aside,.heading-anchor,.code-block-head,[data-template-error]", els => els.length), 0);
     for (const selector of [".slide-layout-cover mark .md-color ruby rt", ".slide-layout-center.slide-class-lead.slide-has-image img",
@@ -883,6 +947,7 @@ async function offlineHtml(client, file, expected, long = false, theme) {
     page.on("pageerror", e => failures.push(e.message));
     page.on("console", msg => { if (msg.type() === "error") failures.push(msg.text().slice(0,100)); });
     await page.goto(url);
+    await assertHiddenScrollbars(page);
     const frames = await page.$$("main > .slide-frame");
     assert.equal(frames.length, expected.length);
     const check = async n => {
@@ -956,15 +1021,33 @@ async function offlineHtml(client, file, expected, long = false, theme) {
   } finally { await context.close(); }
 }
 
-async function beginExport(format, race = false) {
-  await cdp.eval("document.querySelector('[data-slide-export]').click()");
+async function openDocumentTab() {
+  await cdp.eval(`document.querySelector('button[aria-label="切换右侧栏"][aria-expanded="false"]')?.click()`);
+  await cdp.waitFor("!!document.querySelector('.side-right .side-handle')", "drawer");
+  await cdp.eval("document.querySelector('#right-tab-meta').click()");
+  await cdp.waitFor("!!document.querySelector('.export-actions')", "document tab");
+}
+
+async function closeExport() {
+  await cdp.eval("document.querySelector('.export-options header button').click()");
+  await cdp.waitFor("!document.querySelector('[data-confirm-export]')", "closed");
+}
+
+async function beginExport(format, race = false, cancel = false) {
+  await openDocumentTab();
   await cdp.waitFor("!!document.querySelector('[data-export-pdf]')", "format menu");
   const start = Date.now();
   await cdp.eval(`(() => {
-    const items = [...document.querySelectorAll('[data-export-pdf],[data-export-html]')];
     document.querySelector('[data-export-${format}]').click();
-    if (${race}) items.forEach(item => item.click());
   })()`);
+  await cdp.waitFor("!!document.querySelector('[data-confirm-export]')", "dialog");
+  if (cancel) return closeExport();
+  await cdp.waitFor("!!document.querySelector('[data-confirm-export]:enabled')", "prepared", 65000);
+  await cdp.eval(`if (document.querySelector('.export-canvas, .export-pdf-frame')) {
+    const button = document.querySelector('[data-confirm-export]');
+    button.click();
+    if (${race}) button.click();
+  }`);
   return start;
 }
 
@@ -983,9 +1066,10 @@ async function expectFailure(format, pattern, simulation) {
   fault = simulation;
   try {
     await beginExport(format, true);
-    await cdp.waitFor("!document.querySelector('[data-slide-export]').disabled", "failure", 65000);
+    await cdp.waitFor("!!document.querySelector('[data-confirm-export]:enabled')", "failure", 65000);
     const status = await cdp.eval("document.querySelector('[data-export-status]').textContent");
     assert.match(status, pattern);
+    await closeExport();
     assert.equal(metrics.downloads.length, count);
     assert.deepEqual(await editorState(), before);
     assert.equal(await cdp.eval("document.querySelectorAll('iframe[inert]').length"), 0);
@@ -1009,7 +1093,7 @@ async function compareUndo(origin, mode, format) {
       body: JSON.stringify({ slug, title: slug, md: SLIDE_EXPORT_FIXTURES.single.markdown }) });
     assert.equal(response.status, 201);
     await cdp.send("Page.navigate", { url: origin + "/demo/edit/?file=" + slug });
-    await cdp.waitFor("location.search.includes('" + slug + "') && !!document.querySelector('[data-slide-export]') && !!document.querySelector('.cm-content,.ProseMirror')", "undo copy");
+    await cdp.waitFor("location.search.includes('" + slug + "') && !!document.querySelector('[data-display-title]') && !!document.querySelector('.cm-content,.ProseMirror')", "undo copy");
     await sleep(350);
     if ((await editorState())[0] !== (mode === "wysiwyg")) await cdp.switchMode(mode);
     if (mode === "wysiwyg") {
@@ -1071,7 +1155,12 @@ async function faultMatrix() {
     ]) {
       await setDraft(md, mode);
       const expected = pattern ?? new RegExp("第 " + (await editorState())[3].split("layout: diagonal")[0].split("\n").length + " 行");
-      for (const format of ["pdf", "html"]) await expectFailure(format, expected, simulation);
+      if (simulation === "font") {
+        // Only offline HTML needs the browser to fetch font files.
+        fault = simulation;
+        try { await download("server fonts", "pdf"); } finally { fault = undefined; }
+        await expectFailure("html", expected, simulation);
+      } else for (const format of ["pdf", "html"]) await expectFailure(format, expected, simulation);
       if (md === missing) {
         await setDraft(md.replace("missing.png", "probe.png"), mode);
         for (const format of ["pdf", "html"]) await download("repaired image", format);
@@ -1094,9 +1183,9 @@ async function faultMatrix() {
     await setDraft(good, "source");
     delayRender = true;
     const count = metrics.downloads.length;
-    await beginExport("html", true);
+    await beginExport("html", false, true);
     await replaceSource("ordinary text");
-    await cdp.waitFor("!document.querySelector('[data-slide-export]')", "unmounted");
+    await cdp.waitFor("!document.querySelector('[data-export-html]')", "unmounted");
     delayRender = false;
     await replaceSource(good);
     await download("new job", "html");

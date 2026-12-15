@@ -6,6 +6,9 @@ import WebEditor, { type WebEditorHandle } from "./web-editor";
 import WebSourceEditor, { type WebSourceHandle } from "./web-source-editor";
 import WebContextMenu from "./web-context-menu";
 import WebXhsPanel from "./web-xhs-panel";
+import SlideExportDialog from "./features/slides/export/SlideExportDialog";
+import type { Format } from "./features/slides/export/snapshot";
+import "./editor-shell.css";
 import LoginView from "./features/auth/LoginView";
 import NewArticleView from "./features/composer/NewArticleView";
 import PaperWorkspace from "./features/paper/PaperWorkspace";
@@ -124,6 +127,9 @@ function Workspace({
   const [searchFocusTrigger, setSearchFocusTrigger] = useState(0);
   const [ctxPos, setCtxPos] = useState<{ x: number; y: number } | null>(null);
   const [xhsOpen, setXhsOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<Format | null>(null);
+  const [pageRequest, setPageRequest] = useState(0);
+  const restoreSource = useRef(false);
   const [deleteTarget, setDeleteTarget] = useState<{
     slugs: string[];
     dirs: string[];
@@ -206,6 +212,12 @@ function Workspace({
     setSlideSelection(null);
   }, [store.activeSlug, mode, creating]);
 
+  useEffect(() => {
+    setExportFormat(null);
+    setXhsOpen(false);
+    restoreSource.current = false;
+  }, [store.activeSlug, creating]);
+
   // WikiLink 自动补全打开期间实时追踪光标前文本：删除 [[ / 移走光标时收起，继续输入时同步 query
   useEffect(() => {
     if (!ac) return;
@@ -269,6 +281,13 @@ function Workspace({
   // 全局工作台快捷键：Ctrl+/ 切模式、Ctrl+Shift+F 全局搜索、Ctrl+, 打开设置、Ctrl+S 手动保存
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (exportFormat || xhsOpen) return;
+      if (isSlides && !creating && store.activeSlug && !e.isComposing && !e.altKey && !e.shiftKey &&
+          (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e" && !document.querySelector("dialog[open]")) {
+        e.preventDefault();
+        setExportFormat("pdf");
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key === ",") {
         e.preventDefault();
         setSettingsOpen((v) => !v);
@@ -310,7 +329,7 @@ function Workspace({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [layout.setRightOpen, mode, handleChangeMode, handleSaveNow, creating, store.activeSlug, store.readOnly, toast]);
+  }, [layout.setRightOpen, mode, handleChangeMode, handleSaveNow, creating, store.activeSlug, store.readOnly, toast, isSlides, exportFormat, xhsOpen]);
 
   useEffect(() => {
     if (!layout.isMobile || (!layout.leftOpen && !layout.rightOpen)) return;
@@ -829,6 +848,7 @@ function Workspace({
 
   const handleOpenSlideInspector = useCallback((pageIndex: number) => {
     editorRef.current?.scrollToSlide(pageIndex);
+    setPageRequest(n => n + 1);
     setRightTab("meta");
     layout.setRightOpen(true);
   }, [layout.setRightOpen]);
@@ -1002,7 +1022,6 @@ function Workspace({
         {layout.rightOpen ? <div className="edge-grab right" title="收起抽屉" onMouseDown={layout.startPull("right")} /> : <div className="edge-reveal right" title="展开抽屉" onMouseDown={layout.startPull("right")} />}
 
         <HeaderBar
-          slideDraft={isSlides && !creating && store.activeSlug ? store : undefined}
           leftOpen={layout.leftOpen} rightOpen={layout.rightOpen} mode={mode}
           activeSlug={store.activeSlug} displayTitle={store.displayTitle}
           saveStatus={store.saveStatus} lastSaved={store.lastSaved} readOnly={store.readOnly}
@@ -1149,9 +1168,18 @@ function Workspace({
             <FindReplaceBar open={fr.open} showReplace={fr.showReplace} query={fr.query} replace={fr.replace} matchCount={fr.matchCount} activeIndex={fr.idx} readOnly={store.readOnly} onQueryChange={fr.setQuery} onReplaceChange={fr.setReplace} onToggleReplace={fr.openReplace} onPrev={fr.prev} onNext={fr.next} onReplaceOne={fr.replaceOne} onReplaceAll={fr.replaceAll} onClose={fr.close} />
             {ac && <WikiLinkAutocomplete query={ac.query} position={{ x: ac.x, y: ac.y }} onSelect={handleAcSelect} onClose={() => setAc(null)} />}
             <WebContextMenu editor={editorRef.current?.getEditor() ?? null} position={ctxPos} onClose={() => setCtxPos(null)} onToast={toast} />
+            {exportFormat && isSlides && store.activeSlug && (
+              <SlideExportDialog key={store.activeSlug} draft={store} format={exportFormat}
+                initialPage={slideSelection?.pageIndex ?? 0} onClose={() => setExportFormat(null)}
+                onSuccess={message => toast(message, "success")} />
+            )}
             <WebXhsPanel
               open={xhsOpen}
-              onClose={() => setXhsOpen(false)}
+              onClose={() => {
+                setXhsOpen(false);
+                if (restoreSource.current) handleChangeMode("source");
+                restoreSource.current = false;
+              }}
               content={store.md}
               title={store.displayTitle}
               editorTheme={theme}
@@ -1235,6 +1263,7 @@ function Workspace({
         onEnableProtection={store.enableNoteProtection}
         onUnlockProtection={store.unlockNoteProtection}
         onOpenXhs={() => {
+          restoreSource.current = mode === "source";
           if (mode === "source") handleChangeMode("wysiwym");
           if (layout.isMobile) layout.closeAll();
           setXhsOpen(true);
@@ -1243,12 +1272,8 @@ function Workspace({
           downloadTydoraFile(store.activeSlug, store.title, store.md, store.created);
           toast("已导出 .tydora", "success");
         }}
-        onCopySource={() =>
-          void navigator.clipboard
-            .writeText(store.md)
-            .then(() => toast("已复制源码", "info"))
-            .catch(() => toast("复制失败", "danger"))
-        }
+        pageRequest={pageRequest}
+        onSlideExport={setExportFormat}
         onRequestDelete={() => {
           if (store.activeSlug) requestDeleteSelection({ slugs: [store.activeSlug], dirs: [] });
         }}
