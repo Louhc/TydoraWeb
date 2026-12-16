@@ -233,7 +233,7 @@ try {
   async function expectScrollPage(page, label, align = true) {
     await cdp.waitFor(`document.getElementById('slides-page-status')?.textContent === '${page} / 4' && document.getElementById('slide-${page}')?.getAttribute('aria-current') === 'true' && !document.querySelector('.slides-shell').classList.contains('is-presenting')`, label);
     assert.equal(await cdp.eval(`document.querySelectorAll('.slide-frame:not([hidden])').length`), 4);
-    assert.equal(await cdp.eval(`document.getElementById('slides-progress').getAttribute('aria-valuenow')`), String(page));
+    assert.equal(await cdp.eval(`document.getElementById('slides-progress').getAttribute('aria-valuenow')`), String(Math.round((page - 1) / 3 * 100)));
     if (align) {
       await cdp.waitFor(`(() => {
         const container = document.querySelector('.slides-scroll');
@@ -473,7 +473,7 @@ try {
 
   async function expectPage(page, label) {
     await cdp.waitFor(`document.querySelector('.slides-shell').classList.contains('is-presenting') && document.getElementById('slides-page-status')?.textContent === '${page} / 4' && document.getElementById('slide-${page}')?.getAttribute('aria-current') === 'true' && !document.getElementById('slide-${page}')?.hidden`, label);
-    assert.equal(await cdp.eval(`document.getElementById('slides-progress').getAttribute('aria-valuenow')`), String(page));
+    assert.equal(await cdp.eval(`document.getElementById('slides-progress').getAttribute('aria-valuenow')`), String(Math.round((page - 1) / 3 * 100)));
     assert.equal(await cdp.eval(`document.querySelectorAll('.slide-frame:not([hidden])').length`), 1);
   }
 

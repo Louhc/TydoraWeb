@@ -67,12 +67,13 @@
     function updateProgress() {
       var count = frames.length;
       var page = currentIndex >= 0 ? currentIndex + 1 : 0;
+      var ratio = count > 1 && currentIndex > 0 ? currentIndex / (count - 1) : 0;
       if (status) status.textContent = String(page) + " / " + String(count);
       if (progress) {
-        progress.setAttribute("aria-valuenow", String(page));
+        progress.setAttribute("aria-valuenow", String(Math.round(ratio * 100)));
         progress.setAttribute("aria-valuetext", count ? "第 " + String(page) + " 页，共 " + String(count) + " 页" : "没有 Slide");
       }
-      if (progressBar) progressBar.style.transform = "scaleX(" + String(count ? page / count : 0) + ")";
+      if (progressBar) progressBar.style.transform = "scaleX(" + String(ratio) + ")";
       if (previous) previous.disabled = !count || currentIndex <= 0;
       if (next) next.disabled = !count || currentIndex >= count - 1;
     }

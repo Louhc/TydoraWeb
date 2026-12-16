@@ -107,7 +107,7 @@ export default function HeaderBar({
   const slugParts = activeSlug ? activeSlug.split("/") : [];
   const dirPath = slugParts.length > 1 ? slugParts.slice(0, -1).join("/") : "";
   const frontendUrl = hasActiveNote && published && activeSlug ? buildPostFrontendUrl(activeSlug) : BLOG_FRONTEND_URL;
-  const previewLabel = hasActiveNote && published ? "预览已发布文章" : "打开博客前台主页";
+  const frontendLabel = hasActiveNote && published ? "前台查看已发布文章" : "打开博客前台主页";
 
   return (
     <header className="workspace-header px-2 sm:px-4 shrink-0 z-20 bg-[var(--bg-primary)] border-b border-t-border/35">
@@ -179,12 +179,12 @@ export default function HeaderBar({
           type="button"
           data-frontend-url={frontendUrl}
           onClick={() => window.location.assign(frontendUrl)}
-          title={previewLabel}
-          aria-label={previewLabel}
+          title={frontendLabel}
+          aria-label={frontendLabel}
           className="workspace-preview-button"
         >
           <Eye className="w-3.5 h-3.5" />
-          <span className="hidden min-[480px]:inline">{hasActiveNote && published ? "预览" : "前台"}</span>
+          <span className="hidden min-[480px]:inline">前台</span>
         </button>
 
         <button

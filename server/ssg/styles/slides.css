@@ -6,6 +6,8 @@ body:has(.slides-shell) {
 
 body:has(.slides-shell) .site-header {
   flex-shrink: 0;
+  overflow: hidden;
+  scrollbar-gutter: stable both-edges;
 }
 
 body:has(.slides-shell) .site-footer {
@@ -13,7 +15,7 @@ body:has(.slides-shell) .site-footer {
 }
 
 .slides-shell {
-  --slides-canvas-height: max(300px, calc(100dvh - 250px));
+  --slides-content-width: 992px;
   --slides-stage-bg: var(--bg-primary);
   --slides-canvas-bg: var(--bg-secondary);
   position: relative;
@@ -104,13 +106,21 @@ html[data-theme="white"] .slides-shell[data-slides-theme="auto"] {
 
 .slides-toolbar {
   flex-shrink: 0;
+  overflow: hidden;
+  scrollbar-gutter: stable both-edges;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+
+.slides-toolbar-inner {
   display: grid;
   grid-template-columns: minmax(150px, auto) minmax(0, 1fr) auto;
   align-items: center;
   gap: 20px;
-  padding: 10px 24px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-secondary);
+  width: min(var(--slides-content-width), 100%);
+  min-width: 0;
+  margin: 0 auto;
 }
 
 .slides-toolbar-link {
@@ -301,7 +311,7 @@ html[data-theme="white"] .slides-shell[data-slides-theme="auto"] {
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scroll-snap-type: y mandatory;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
 }
 
 .slides-scroll.is-near-long {
@@ -311,7 +321,7 @@ html[data-theme="white"] .slides-shell[data-slides-theme="auto"] {
 .slide-frame {
   min-height: 100%;
   display: flex;
-  padding: 24px 30px;
+  padding: 24px;
   scroll-snap-align: start;
   scroll-snap-stop: normal;
   container-type: inline-size;
@@ -319,9 +329,9 @@ html[data-theme="white"] .slides-shell[data-slides-theme="auto"] {
 
 .slide {
   flex: 0 0 auto;
-  width: min(1120px, 100cqw, calc(var(--slides-canvas-height) * 1.7777778));
+  width: min(var(--slides-content-width), 100cqw);
   min-width: 0;
-  min-height: min(630px, calc(100cqw * 0.5625), var(--slides-canvas-height));
+  min-height: min(calc(var(--slides-content-width) * 0.5625), calc(100cqw * 0.5625));
   height: fit-content;
   margin: auto;
   display: flex;
@@ -1077,7 +1087,6 @@ html:has(.slides-shell.is-presenting) {
 }
 
 .slides-shell.is-presenting {
-  --slides-canvas-height: max(260px, calc(100dvh - 170px));
   position: fixed;
   inset: 0;
   z-index: 1000;
@@ -1382,14 +1391,19 @@ html:has(.slides-shell.is-presenting) {
 }
 
 @media (max-width: 700px) {
-  .slides-shell {
-    --slides-canvas-height: auto;
+  body:has(.slides-shell) .site-header-inner {
+    padding-right: 12px;
+    padding-left: 12px;
   }
 
   .slides-toolbar {
+    padding: 8px 12px;
+  }
+
+  .slides-toolbar-inner {
     grid-template-columns: 40px minmax(0, 1fr) auto;
     gap: 8px;
-    padding: 8px 10px;
+    width: 100%;
   }
 
   .slides-toolbar-actions {
@@ -1558,10 +1572,6 @@ html:has(.slides-shell.is-presenting) {
     height: 4px;
   }
 
-  .slides-shell.is-presenting {
-    --slides-canvas-height: auto;
-  }
-
   .slides-shell.is-presenting .slide {
     width: 100%;
     min-height: 100%;
@@ -1594,6 +1604,23 @@ html:has(.slides-shell.is-presenting) {
   .slides-shortcuts-list > div {
     grid-template-columns: minmax(96px, 0.8fr) minmax(0, 1.35fr);
     gap: 8px;
+  }
+}
+
+@media (max-width: 360px) {
+  body:has(.slides-shell) .site-header-inner {
+    padding-right: 9px;
+    padding-left: 9px;
+  }
+
+  .slides-toolbar {
+    padding-right: 9px;
+    padding-left: 9px;
+  }
+
+  .slide-frame {
+    padding-right: 9px;
+    padding-left: 9px;
   }
 }
 

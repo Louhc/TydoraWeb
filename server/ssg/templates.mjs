@@ -631,6 +631,7 @@ export function renderSlidesArticlePage({
 
   const mainHtml = `<main class="slides-shell" data-slides-theme="${escHtml(theme)}" data-slide-count="${slideCount}">
     <div class="slides-toolbar">
+      <div class="slides-toolbar-inner">
       <a class="slides-toolbar-link slides-back-link" href="${escHtml(homeUrl)}">${ICON_ARROW_L}<span>返回文章列表</span></a>
       <header class="slides-heading">
         <div class="slides-title-row">
@@ -646,6 +647,7 @@ export function renderSlidesArticlePage({
         <button type="button" class="slides-play" data-slides-play aria-label="播放幻灯片" aria-haspopup="dialog" aria-expanded="false"${slideCount ? "" : " disabled"}>${ICON_PLAY}<span>播放</span></button>
         <a class="slides-toolbar-link slides-edit-link" href="${escHtml(editUrl)}">${ICON_PEN}<span>编辑此文</span></a>
       </div>
+      </div>
     </div>
     ${diagnosticsHtml}
     ${renderSlideBackgroundStyles(slides, basePath)}
@@ -656,7 +658,7 @@ export function renderSlidesArticlePage({
       <button type="button" class="slides-control-button slides-presentation-only" data-slides-exit aria-label="退出播放" title="退出播放 (Escape)" hidden>${ICON_CLOSE}<span>退出</span></button>
       <button type="button" class="slides-control-button" data-slides-previous aria-label="上一页" title="上一页 (ArrowLeft / ArrowUp / PageUp / Shift+Space / P)" disabled>${ICON_ARROW_L}</button>
       <span id="slides-page-status" class="slides-page-status" aria-live="polite" aria-atomic="true">${slideCount ? 1 : 0} / ${slideCount}</span>
-      <div id="slides-progress" class="slides-progress" role="progressbar" aria-label="当前 Slide" aria-valuemin="0" aria-valuemax="${Math.max(1, slideCount)}" aria-valuenow="${slideCount ? 1 : 0}" aria-valuetext="${slideCount ? `第 1 页，共 ${slideCount} 页` : "没有 Slide"}">
+      <div id="slides-progress" class="slides-progress" role="progressbar" aria-label="当前 Slide" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="${slideCount ? `第 1 页，共 ${slideCount} 页` : "没有 Slide"}">
         <div id="slides-progress-bar" class="slides-progress-bar"></div>
       </div>
       <button type="button" class="slides-control-button" data-slides-next aria-label="下一页" title="下一页 (ArrowRight / ArrowDown / PageDown / Space / N)"${slideCount > 1 ? "" : " disabled"}>${ICON_ARROW_R}</button>

@@ -135,6 +135,7 @@ test("slides template has independent accessible structure, metadata and Demo ed
   assert.match(html, /data-slides-play[^>]*aria-haspopup="dialog"/);
   assert.match(html, /data-slides-controls role="group"/);
   assert.match(html, /class="slides-title-row"/);
+  assert.match(html, /class="slides-toolbar-inner"/);
   assert.match(html, /class="slides-count"/);
   assert.match(html, /1 Slides/);
   assert.match(html, /data-slides-exit[^>]*hidden/);
@@ -157,7 +158,7 @@ test("slides template has independent accessible structure, metadata and Demo ed
   assert.match(html, /data-slides-next[^>]*disabled/);
   assert.doesNotMatch(html, /data-slides-next[^>]*hidden/);
   assert.match(html, /id="slides-title"/);
-  assert.match(html, /role="progressbar" aria-label="当前 Slide" aria-valuemin="0" aria-valuemax="1" aria-valuenow="1" aria-valuetext="第 1 页，共 1 页"/);
+  assert.match(html, /role="progressbar" aria-label="当前 Slide" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="第 1 页，共 1 页"/);
   assert.match(html, /data-slides-controls role="group" aria-label="演示进度与控制"/);
   assert.match(html, /class="slides-toolbar-link slides-edit-link"[^>]*>[\s\S]*?<span>编辑此文<\/span>/);
   assert.doesNotMatch(html, /article-shell|paper-workspace|window\.open/);
@@ -190,7 +191,7 @@ test("slides template omits empty metadata and exposes scroll navigation boundar
   assert.doesNotMatch(html, /data-slides-previous[^>]*hidden/);
   assert.match(html, /data-slides-next[^>]*aria-label="下一页"/);
   assert.doesNotMatch(html, /data-slides-next[^>]*(?:disabled|hidden)/);
-  assert.match(html, /aria-valuenow="1"[^>]*aria-valuetext="第 1 页，共 2 页"/);
+  assert.match(html, /aria-valuenow="0"[^>]*aria-valuetext="第 1 页，共 2 页"/);
 });
 
 test("SSG renders ordered slides, shared Markdown features, unique anchors and list/search identity in Prod and Demo", async () => {

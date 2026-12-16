@@ -53,7 +53,7 @@ function headerProps(saveStatus) {
   };
 }
 
-test("P04: HeaderBar exposes every save state as readable text and keeps mode/preview semantics", async () => {
+test("P04: HeaderBar exposes every save state as readable text and keeps mode/frontend semantics", async () => {
   const { tmp, mod } = await bundleModule("web/features/toolbar/HeaderBar.tsx");
   try {
     const expectations = [
@@ -67,7 +67,8 @@ test("P04: HeaderBar exposes every save state as readable text and keeps mode/pr
       assert.match(html, new RegExp(`data-save-status="${status}"`));
       assert.ok(html.includes(label), `${status} must render ${label}`);
       assert.match(html, /aria-pressed="true"[^>]*title="源码模式 \(Ctrl\+\/\)"|title="源码模式 \(Ctrl\+\/\)"[^>]*aria-pressed="true"/);
-      assert.match(html, /aria-label="预览已发布文章"/);
+      assert.match(html, /aria-label="前台查看已发布文章"/);
+      assert.match(html, />前台</);
       assert.match(html, /data-display-title="true"[^>]*>YAML 文档标题</);
       assert.doesNotMatch(html, /备用标题|header-title-editor/);
     }

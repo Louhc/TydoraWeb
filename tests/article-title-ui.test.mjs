@@ -79,7 +79,7 @@ test("P02: HeaderBar and Sidebar render display titles without a second title ed
     assert.match(headerHtml, /data-display-title="true"[^>]*>YAML 文档标题</);
     assert.doesNotMatch(headerHtml, /备用标题|onTitleChange|header-title-editor/);
     assert.match(headerHtml, /文档路径：folder\/file\.tydora/);
-    assert.match(headerHtml, /aria-label="预览已发布文章"|aria-label="打开博客前台主页"/);
+    assert.match(headerHtml, /aria-label="前台查看已发布文章"|aria-label="打开博客前台主页"/);
 
     const readOnlyHtml = renderToStaticMarkup(
       React.createElement(header.mod.default, {

@@ -410,7 +410,7 @@ try {
   await cdp.capture("cover-dark-1440");
 
   async function expectPage(page, label, tolerance = 3) {
-    await cdp.waitFor(`document.getElementById('slides-page-status')?.textContent === '${page} / 7' && document.getElementById('slide-${page}')?.getAttribute('aria-current') === 'true' && document.getElementById('slides-progress').getAttribute('aria-valuenow') === '${page}'`, label);
+    await cdp.waitFor(`document.getElementById('slides-page-status')?.textContent === '${page} / 7' && document.getElementById('slide-${page}')?.getAttribute('aria-current') === 'true' && document.getElementById('slides-progress').getAttribute('aria-valuenow') === '${Math.round((page - 1) / 6 * 100)}'`, label);
     await cdp.waitFor(`Math.abs(document.getElementById('slide-${page}').getBoundingClientRect().top - document.querySelector('.slides-scroll').getBoundingClientRect().top) <= ${tolerance}`, `${label} 页面定位`);
   }
 
@@ -799,11 +799,23 @@ try {
         text: progress.getAttribute('aria-valuetext'),
       };
     })()`);
-    assert.deepEqual(initialA11y, { current: "slide-1", currentCount: 1, progressRole: "progressbar", min: "0", max: "10", now: "1", text: "第 1 页，共 10 页" });
+    assert.deepEqual(initialA11y, { current: "slide-1", currentCount: 1, progressRole: "progressbar", min: "0", max: "100", now: "0", text: "第 1 页，共 10 页" });
+    assert.equal(await cdp.eval(`document.getElementById('slides-progress-bar').style.transform`), "scaleX(0)");
+
+    const alignment = await cdp.eval(`(() => {
+      const slide = document.querySelector('#slide-1 .slide').getBoundingClientRect();
+      const back = document.querySelector('.slides-back-link').getBoundingClientRect();
+      const actions = document.querySelector('.slides-toolbar-actions').getBoundingClientRect();
+      const siteBrand = document.querySelector('.site-brand').getBoundingClientRect();
+      const siteActions = document.querySelector('.site-header-actions').getBoundingClientRect();
+      return { slideLeft: slide.left, slideRight: slide.right, backLeft: back.left, actionsRight: actions.right, siteBrandLeft: siteBrand.left, siteActionsRight: siteActions.right };
+    })()`);
+    assert(Math.abs(alignment.backLeft - alignment.slideLeft) <= 1 && Math.abs(alignment.actionsRight - alignment.slideRight) <= 1, `${width}px 工具栏与幻灯片左右对齐：${JSON.stringify(alignment)}`);
+    assert(Math.abs(alignment.siteBrandLeft - alignment.slideLeft) <= 1 && Math.abs(alignment.siteActionsRight - alignment.slideRight) <= 1, `${width}px 全站顶栏与幻灯片左右对齐：${JSON.stringify(alignment)}`);
 
     if (width === 1920) {
       const wide = await cdp.eval(`(() => { const slide = document.querySelector('#slide-1 .slide').getBoundingClientRect(); return { width: slide.width, left: slide.left, right: slide.right, viewport: innerWidth }; })()`);
-      assert(wide.width <= 1121 && wide.left >= 300 && wide.right <= wide.viewport - 300, JSON.stringify(wide));
+      assert(wide.width <= 993 && wide.left >= 300 && wide.right <= wide.viewport - 300, JSON.stringify(wide));
     }
     if (width === 1440) {
       await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 720, y: 400, deltaX: 0, deltaY: 900 });
@@ -816,7 +828,7 @@ try {
 
     const shotPages = width === 1440 ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] : [1, 5, 6, 7, 8, 9, 10];
     for (let page = 1; page <= 10; page++) {
-      await cdp.waitFor(`document.getElementById('slides-page-status')?.textContent === '${page} / 10' && document.getElementById('slide-${page}')?.getAttribute('aria-current') === 'true' && document.getElementById('slides-progress').getAttribute('aria-valuenow') === '${page}'`, `${width}px 第 ${page} 页状态`);
+      await cdp.waitFor(`document.getElementById('slides-page-status')?.textContent === '${page} / 10' && document.getElementById('slide-${page}')?.getAttribute('aria-current') === 'true' && document.getElementById('slides-progress').getAttribute('aria-valuenow') === '${Math.round((page - 1) / 9 * 100)}'`, `${width}px 第 ${page} 页状态`);
       const geometry = await cdp.eval(`(() => {
         const container = document.querySelector('.slides-scroll');
         const slide = document.querySelector('#slide-${page} .slide');
