@@ -1256,9 +1256,15 @@ button {
   color: var(--text-tertiary);
 }
 
-.site-footer-mono {
+.site-footer-beian {
   font-family: var(--font-mono);
   font-size: 11.5px;
+  opacity: .55;
+  text-decoration: none;
+}
+
+.site-footer-beian:hover {
+  opacity: .85;
 }
 
 /* ── 移动端折叠目录（仅在 < 1080px 右侧目录收起时呈现） ── */
@@ -1506,10 +1512,6 @@ button {
 
   .site-footer-inner {
     padding: 20px 16px;
-  }
-
-  .site-footer-mono {
-    display: none;
   }
 }
 

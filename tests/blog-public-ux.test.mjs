@@ -34,6 +34,8 @@ test("P02 home template exposes navigation state, independent tag filters and on
   assert.match(html, /<h2 class="post-item-title"><a class="post-item-link" href="\/demo\/nested\/long-title.html">/);
   assert.match(html, /<button type="button" class="post-tag-chip" data-filter-tag="UX">#UX<\/button>/);
   assert.match(html, /id="post-count-badge" class="post-count-badge" role="status" aria-live="polite"/);
+  assert.match(html, /<a class="site-footer-beian" href="https:\/\/beian\.miit\.gov\.cn\/" target="_blank" rel="noopener noreferrer">浙ICP备2026112363号<\/a>/);
+  assert.doesNotMatch(html, /static · zero runtime framework/);
   assert.match(html, /data-clear-filter>查看全部文章<\/button>/);
 });
 

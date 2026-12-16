@@ -85,7 +85,6 @@ function renderShell({
   bodyHtml,
   topSlotHtml = "",
   headHtml = "",
-  runtimeLabel = "static · zero runtime framework",
 }) {
   const v = encodeURIComponent(assetVersion || "1");
   const staticBase = siteHref(basePath, "/static");
@@ -168,7 +167,7 @@ function renderShell({
   <footer class="site-footer">
     <div class="site-footer-inner">
       <span>© ${new Date().getFullYear()} LOUHC's BLOG · Written &amp; Rendered with <span class="hero-accent">.tydora</span></span>
-      <span class="site-footer-mono">${escHtml(runtimeLabel)}</span>
+      <a class="site-footer-beian" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026112363号</a>
     </div>
   </footer>
 
@@ -709,7 +708,6 @@ export function renderSlidesArticlePage({
     searchIndex,
     headHtml: renderDocumentSeo({ post, title, description, basePath, siteOrigin }),
     bodyHtml: mainHtml,
-    runtimeLabel: "static · slides scroll mode",
   });
 }
 
@@ -918,6 +916,5 @@ export function renderPaperArticlePage({
     searchIndex,
     headHtml,
     bodyHtml: mainHtml,
-    runtimeLabel: "static · react reader island",
   });
 }
