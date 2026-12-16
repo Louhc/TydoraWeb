@@ -323,6 +323,25 @@ test("Vite dev serves Slides export assets with the client build version", { tim
   }
 });
 
+test("editor CSP allows blob PDF previews and nginx deployment verifies both editor routes", async () => {
+  const { EDITOR_HTML_CSP, BLOG_HTML_CSP } = await import("../server/http-utils.mjs");
+  assert.match(EDITOR_HTML_CSP, /frame-src 'self' blob:;/);
+  assert.doesNotMatch(BLOG_HTML_CSP, /frame-src/);
+
+  const config = await readFile(path.join("deploy", "nginx", "homepage.conf"), "utf8");
+  for (const route of ["/edit/", "/demo/edit/"]) {
+    const escaped = route.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const block = config.match(new RegExp(`location \\^~ ${escaped} \\{([\\s\\S]*?)\\n    \\}`));
+    assert.ok(block, `missing Nginx location for ${route}`);
+    assert.match(block[1], /add_header Content-Security-Policy "[^"]*frame-src 'self' blob:;/);
+  }
+
+  const apply = await readFile(path.join("deploy", "apply-nginx-fix.sh"), "utf8");
+  assert.match(apply, /for route in \/edit\/ \/demo\/edit\/; do/);
+  assert.match(apply, /curl -fsSI "http:\/\/127\.0\.0\.1:3081\$\{route\}"/);
+  assert.match(apply, /grep -Fq "frame-src 'self' blob:;"/);
+});
+
 test("POST slides/render applies Demo rate limits and returns generic 500 diagnostics", async () => {
   const demo = await createHarness({
     noAuth: true,

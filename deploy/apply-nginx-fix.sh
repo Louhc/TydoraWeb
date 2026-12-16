@@ -36,8 +36,16 @@ for pair in "/demo:/demo/" "/demo/edit:/demo/edit/" "/edit:/edit/"; do
   fi
 done
 
-echo "== 5. 断言静态页包含 Content-Security-Policy 头"
-curl -sI "http://127.0.0.1:3081/demo/" | grep -i "content-security-policy"
+echo "== 5. 断言 Prod / Demo 编辑器允许 blob PDF 内嵌预览"
+for route in /edit/ /demo/edit/; do
+  hdrs=$(curl -fsSI "http://127.0.0.1:3081${route}")
+  csp=$(printf '%s\n' "$hdrs" | awk 'tolower($1)=="content-security-policy:"{sub(/^[^:]*:[[:space:]]*/,""); gsub("\r",""); print}')
+  if ! printf '%s\n' "$csp" | grep -Fq "frame-src 'self' blob:;"; then
+    echo "ERROR: ${route} missing frame-src 'self' blob: in Content-Security-Policy" >&2
+    exit 1
+  fi
+  echo "  ${route} -> frame-src 'self' blob:"
+done
 
 echo "== 6. 断言 3081 仅绑定回环接口（禁止 0.0.0.0:3081 / [::]:3081）"
 if command -v ss >/dev/null 2>&1; then
