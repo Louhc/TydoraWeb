@@ -8,12 +8,13 @@ import { spawn } from "node:child_process";
 import { startBlogServer } from "../server/index.mjs";
 
 const BROWSER_CANDIDATES = [
+  process.env.TYDORA_SLIDES_BROWSER,
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
   "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
 ];
-const browserExe = BROWSER_CANDIDATES.find((p) => existsSync(p));
+const browserExe = BROWSER_CANDIDATES.find((p) => p && existsSync(p));
 assert.ok(browserExe, "Chrome/Edge executable not found");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -246,7 +247,8 @@ try {
   );
   let state = await headerState(pageA);
   assert.equal(state.metadataTitle, null);
-  assert.ok(state.sidebarTitles.includes("浏览器 YAML 标题"));
+  assert.ok(state.sidebarTitles.includes(slug));
+  assert.ok(!state.sidebarTitles.includes("浏览器 YAML 标题"));
   assert.ok(!state.sidebarTitles.includes("浏览器备用标题"));
   assert.ok(!state.sidebarTitles.includes("浏览器初始 H1"));
 
@@ -263,7 +265,8 @@ try {
   state = await headerState(pageA);
   assert.equal(state.displayTitle, "浏览器即时 YAML");
   assert.equal(state.metadataTitle, null);
-  assert.ok(state.sidebarTitles.includes("浏览器即时 YAML"));
+  assert.ok(state.sidebarTitles.includes(slug));
+  assert.ok(!state.sidebarTitles.includes("浏览器即时 YAML"));
   await waitFor(
     async () => (await headerState(pageB)).displayTitle === "浏览器即时 YAML",
     "跨标签 YAML 标题即时同步",
@@ -322,6 +325,8 @@ try {
     assert.equal(result.data.results[0].metadataTitle, "浏览器备用标题");
   }
 
+  await pageA.eval(`document.querySelector('kbd[title^="全局搜索"]')?.click()`);
+  await waitFor(() => pageA.eval(`!!document.querySelector('input[aria-label="全局搜索"]')`), "打开全局搜索");
   await pageA.eval(`(() => {
     const input = document.querySelector('input[aria-label="全局搜索"]');
     if (!input) return false;
@@ -353,6 +358,7 @@ try {
   await pageA.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
   await pageA.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
   await waitFor(async () => (await api("GET", `/api/notes/${renamedSlug}`)).status === 200, "侧栏重命名完成");
+  await waitFor(async () => (await headerState(pageA)).sidebarTitles.includes(renamedSlug), "文件树显示新文件名");
   const renamed = await api("GET", `/api/notes/${renamedSlug}`);
   assert.equal(renamed.data.title, "浏览器备用标题");
   assert.equal(renamed.data.displayTitle, "浏览器新 YAML 标题");

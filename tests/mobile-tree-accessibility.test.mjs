@@ -149,10 +149,10 @@ test("P2-4: Mobile Sidebar renders sibling <button> controls with zero nested bu
 
     // 2. 验证文章行使用容器 + 两个兄弟 <button type="button">（打开文章 & 更多操作）
     assert.match(html, /<div[^>]*data-tree-path="welcome"[^>]*data-is-dir="0"/);
-    assert.match(html, /<button[^>]*type="button"[^>]*aria-label="打开文章：欢迎文档"/);
+    assert.match(html, /<button[^>]*type="button"[^>]*aria-label="打开文章：welcome"/);
     assert.match(
       html,
-      /<button[^>]*type="button"[^>]*data-mobile-note-more="welcome"[^>]*aria-label="更多操作：欢迎文档"[^>]*aria-haspopup="menu"[^>]*aria-expanded="false"/,
+      /<button[^>]*type="button"[^>]*data-mobile-note-more="welcome"[^>]*aria-label="更多操作：welcome"[^>]*aria-haspopup="menu"[^>]*aria-expanded="false"/,
     );
     assert.match(
       html,

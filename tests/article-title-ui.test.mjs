@@ -49,7 +49,7 @@ test("P04: display title helper prefers the API display title and retains legacy
   }
 });
 
-test("P02: HeaderBar and Sidebar render display titles without a second title editor", async () => {
+test("P02: HeaderBar renders the title and Sidebar renders the filename without a second title editor", async () => {
   globalThis.localStorage = {
     getItem: () => null,
     setItem: () => {},
@@ -107,6 +107,12 @@ test("P02: HeaderBar and Sidebar render display titles without a second title ed
     const sidebarHtml = renderToStaticMarkup(
       React.createElement(sidebar.mod.default, {
         notes: [{
+          slug: "z-last",
+          title: "A",
+          displayTitle: "A",
+          updated: 1,
+          published: false,
+        }, {
           slug: "file",
           title: "备用元数据",
           displayTitle: "正文 H1",
@@ -138,9 +144,12 @@ test("P02: HeaderBar and Sidebar render display titles without a second title ed
         onToast: noop,
       }),
     );
-    assert.match(sidebarHtml, /aria-label="打开文章：正文 H1"/);
-    assert.match(sidebarHtml, /class="tree-name[^>]*>正文 H1</);
-    assert.doesNotMatch(sidebarHtml, /aria-label="打开文章：备用元数据"/);
+    assert.match(sidebarHtml, /aria-label="打开文章：file"/);
+    assert.deepEqual(
+      [...sidebarHtml.matchAll(/class="tree-name[^>]*>([^<]+)</g)].map((match) => match[1]),
+      ["file", "z-last"],
+    );
+    assert.doesNotMatch(sidebarHtml, /aria-label="打开文章：(备用元数据|正文 H1)"/);
   } finally {
     await rm(header.tmp, { recursive: true, force: true });
     await rm(sidebar.tmp, { recursive: true, force: true });

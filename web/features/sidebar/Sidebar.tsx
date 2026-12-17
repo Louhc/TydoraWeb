@@ -184,16 +184,14 @@ function buildTree(
   const compareSameKind = (a: TreeNode, b: TreeNode): number => {
     const pinnedDiff = maxNodePinnedAt(b) - maxNodePinnedAt(a);
     if (pinnedDiff !== 0) return pinnedDiff;
-    const aName = a.note ? getNoteDisplayTitle(a.note) : a.name;
-    const bName = b.note ? getNoteDisplayTitle(b.note) : b.name;
     if (sortKey === "name-desc") {
-      return bName.localeCompare(aName, "zh-Hans-CN");
+      return b.name.localeCompare(a.name, "zh-Hans-CN");
     }
     if (sortKey === "updated-desc" || sortKey === "updated-asc") {
       const diff = maxNodeUpdated(a) - maxNodeUpdated(b);
       if (diff !== 0) return sortKey === "updated-desc" ? -diff : diff;
     }
-    return aName.localeCompare(bName, "zh-Hans-CN");
+    return a.name.localeCompare(b.name, "zh-Hans-CN");
   };
 
   const sortLevel = (ls: TreeNode[]) => {
@@ -227,6 +225,10 @@ function collectAllDirPaths(nodes: TreeNode[]): string[] {
   };
   walk(nodes);
   return out;
+}
+
+function leafNameOf(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
 }
 
 function parentDirOf(path: string): string {
@@ -480,11 +482,11 @@ export default function Sidebar({
       const pinnedAtDiff = (b.pinnedAt || 0) - (a.pinnedAt || 0);
       if (pinnedAtDiff !== 0) return pinnedAtDiff;
       if (sortKey === "name-desc") {
-        return getNoteDisplayTitle(b).localeCompare(getNoteDisplayTitle(a), "zh-Hans-CN");
+        return leafNameOf(b.slug).localeCompare(leafNameOf(a.slug), "zh-Hans-CN");
       }
       if (sortKey === "updated-desc") return (b.updated || 0) - (a.updated || 0);
       if (sortKey === "updated-asc") return (a.updated || 0) - (b.updated || 0);
-      return getNoteDisplayTitle(a).localeCompare(getNoteDisplayTitle(b), "zh-Hans-CN");
+      return leafNameOf(a.slug).localeCompare(leafNameOf(b.slug), "zh-Hans-CN");
     });
   }, [notes, filter, query, sortKey]);
 
@@ -524,7 +526,7 @@ export default function Sidebar({
           out.push({
             path: p,
             isDirectory: true,
-            label: p.split("/").pop() || p,
+            label: leafNameOf(p),
             readOnly: isFolderReadOnly(p),
           });
         } else {
@@ -533,7 +535,7 @@ export default function Sidebar({
           out.push({
             path: p,
             isDirectory: false,
-            label: getNoteDisplayTitle(note),
+            label: leafNameOf(note.slug),
             readOnly: isReadOnlyNote(note),
           });
         }
@@ -805,7 +807,7 @@ export default function Sidebar({
       let invalidCount = 0;
 
       for (const entry of ordered) {
-        const leaf = entry.path.split("/").pop() || entry.path;
+        const leaf = leafNameOf(entry.path);
         const nextPath = targetDir ? `${targetDir}/${leaf}` : leaf;
         if (nextPath === entry.path) continue;
         if (
@@ -1112,11 +1114,11 @@ export default function Sidebar({
           startRename(
             note.slug,
             false,
-            note.slug.split("/").pop() || note.slug,
+            leafNameOf(note.slug),
             isReadOnlyNote(note),
           );
         } else if (dirSet.has(path)) {
-          startRename(path, true, path.split("/").pop() || path, isFolderReadOnly(path));
+          startRename(path, true, leafNameOf(path), isFolderReadOnly(path));
         }
       }
     },
@@ -1582,7 +1584,7 @@ export default function Sidebar({
       const note = node.note;
       const isActive = !creating && note.slug === activeSlug;
       const readOnly = isReadOnlyNote(note);
-      const displayLabel = getNoteDisplayTitle(note);
+      const displayLabel = node.name;
 
       const handleNoteClick = (e: React.MouseEvent) => {
         if (suppressNextClickRef.current) return;
@@ -2269,8 +2271,7 @@ export default function Sidebar({
             const isActive = !creating && n.slug === activeSlug;
             const isSelected = selectedPaths.has(n.slug);
             const starred = starredPaths.has(normalizeTreeKey(n.slug));
-            const displayLabel = getNoteDisplayTitle(n);
-            const leafName = n.slug.split("/").pop() || n.slug;
+            const leafName = leafNameOf(n.slug);
             return (
               <div
                 key={n.slug}
@@ -2322,7 +2323,7 @@ export default function Sidebar({
                     onSelectNote(n.slug);
                   }}
                   title={n.slug}
-                  aria-label={`打开文章：${displayLabel}`}
+                  aria-label={`打开文章：${leafName}`}
                   aria-current={isActive ? "page" : undefined}
                   className={`flex-1 min-w-0 text-left pl-2.5 ${isMobile ? "pr-1" : "pr-2.5"} py-2 rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-inset`}
                 >
@@ -2332,7 +2333,7 @@ export default function Sidebar({
                     />
                     <FileText className="w-3.5 h-3.5 shrink-0 opacity-50" aria-hidden="true" />
                     <span className="tree-name text-[12.5px] truncate flex-1">
-                      {displayLabel}
+                      {leafName}
                     </span>
                     {n.pinned && (
                       <span title="博客置顶" className="inline-flex shrink-0">
@@ -2360,7 +2361,7 @@ export default function Sidebar({
                   <button
                     type="button"
                     data-mobile-note-more={n.slug}
-                    aria-label={`更多操作：${displayLabel}`}
+                    aria-label={`更多操作：${leafName}`}
                     aria-haspopup="menu"
                     aria-expanded={ctxMenu?.kind === "note" && ctxMenu.note.slug === n.slug}
                     onClick={(e) => {

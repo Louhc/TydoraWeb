@@ -139,7 +139,7 @@ test("P04: mobile Sidebar exposes current note and visible folder actions", asyn
       onToast: noop,
     }));
     assert.match(html, /data-active="1"[^>]*class="tree-row w-full[^>]*tree-row-active/);
-    assert.match(html, /aria-label="打开文章：当前文章" aria-current="page"/);
+    assert.match(html, /aria-label="打开文章：example" aria-current="page"/);
     assert.match(html, /data-mobile-folder-more="notes"/);
     assert.match(html, /data-mobile-folder-create="notes"/);
     assert.match(html, /aria-label="收起文件夹：notes" aria-expanded="true"/);
