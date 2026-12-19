@@ -333,10 +333,15 @@ function matchesBlocks(text, blocks, normalize) {
   return true;
 }
 
-// PDF.js may report wraps and wide indentation as EOL, and a font
-// change before punctuation as a space. Keep word boundaries intact.
+// PDF.js may report wraps and wide indentation as EOL, and inline padding
+// or font switches around punctuation / CJK glyphs as spaces. Keep word boundaries intact.
 function layoutText(text) {
-  return text.replace(/\s+/g, " ").replace(/ ([,.;:!?])/g, "$1").trim();
+  return text
+    .replace(/\s+/g, " ")
+    .replace(/ ([,.;:!?，。、；：！？）】》”’])/g, "$1")
+    .replace(/([（【《“‘：；，。、！？]) /g, "$1")
+    .replace(/([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]) (?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu, "$1")
+    .trim();
 }
 
 export async function verifyPdf(bytes, expected) {

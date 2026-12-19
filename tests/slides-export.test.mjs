@@ -573,6 +573,20 @@ test("slides/pdf accepts wrapped prose and indented code but rejects changed wor
       await assert.rejects(verifyPdf(bytes, [{ blocks: [{ text: changed }, { text: code }], readings: [] }]),
         { code: "PDF_TEXT_MISMATCH", page: 1 });
     }
+    const cjkInline = await pdfRequest(h, { theme: "light", images: [], slides: [
+      { index: 0, layout: "default", nodes: [
+        { tag: "p", attrs: {}, children: [
+          "四种布局：",
+          { tag: "code", attrs: {}, children: ["default"] },
+          "、",
+          { tag: "code", attrs: {}, children: ["center"] },
+          "、",
+          { tag: "mark", attrs: { class: "md-hilite" }, children: ["高亮"] },
+          "。",
+        ] },
+      ] },
+    ] });
+    assert.equal(cjkInline.status, 200);
   } finally { await h.close(); }
 });
 
