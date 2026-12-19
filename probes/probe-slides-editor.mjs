@@ -633,7 +633,7 @@ try {
   await cdp.key("Escape", "Escape", 27);
   await cdp.waitFor(`!document.querySelector('[role="dialog"][aria-label="插入超链接"]')`, "Escape 关闭插入链接");
   await cdp.key("s", "KeyS", 83, 2);
-  await cdp.waitFor(`document.body.innerText.includes('已保存')`, "Ctrl+S 手动保存");
+  await cdp.waitFor(`!!document.querySelector('[data-save-status="saved"]')`, "Ctrl+S 手动保存");
   assert.equal(await cdp.eval(`document.querySelector('.ProseMirror').editor.storage.markdown.getMarkdown()`), beforeGlobalShortcuts);
   console.log("[PASS] Ctrl+/、Ctrl+Shift+F、Ctrl+,、Ctrl+K、Ctrl+S 全局快捷键无冲突且普通文档 Markdown 不变");
 

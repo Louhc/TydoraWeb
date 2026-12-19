@@ -40,7 +40,6 @@ function headerProps(saveStatus) {
     activeSlug: "notes/example",
     displayTitle: "YAML 文档标题",
     saveStatus,
-    lastSaved: "12:00:00",
     readOnly: false,
     hasActiveNote: true,
     published: true,
@@ -53,11 +52,11 @@ function headerProps(saveStatus) {
   };
 }
 
-test("P04: HeaderBar exposes every save state as readable text and keeps mode/frontend semantics", async () => {
+test("P04: HeaderBar hides saved status and exposes pending and failed saves and keeps mode/frontend semantics", async () => {
   const { tmp, mod } = await bundleModule("web/features/toolbar/HeaderBar.tsx");
   try {
     const expectations = [
-      ["saved", "已保存"],
+      ["saved", null],
       ["saving", "保存中…"],
       ["dirty", "未保存 · 保存"],
       ["error", "保存失败 · 重试"],
@@ -65,7 +64,8 @@ test("P04: HeaderBar exposes every save state as readable text and keeps mode/fr
     for (const [status, label] of expectations) {
       const html = renderToStaticMarkup(React.createElement(mod.default, headerProps(status)));
       assert.match(html, new RegExp(`data-save-status="${status}"`));
-      assert.ok(html.includes(label), `${status} must render ${label}`);
+      assert.doesNotMatch(html, /已保存/);
+      if (label) assert.ok(html.includes(label), `${status} must render ${label}`);
       assert.match(html, /aria-pressed="true"[^>]*title="源码模式 \(Ctrl\+\/\)"|title="源码模式 \(Ctrl\+\/\)"[^>]*aria-pressed="true"/);
       assert.match(html, /aria-label="前台查看已发布文章"/);
       assert.match(html, />前台</);
@@ -77,7 +77,7 @@ test("P04: HeaderBar exposes every save state as readable text and keeps mode/fr
   }
 });
 
-test("P04: FormatToolbar keeps common tools direct and preserves all low-frequency commands in More", async () => {
+test("P04: FormatToolbar exposes all commands in one scrollable row", async () => {
   const { tmp, mod } = await bundleModule("web/features/toolbar/FormatToolbar.tsx");
   try {
     const html = renderToStaticMarkup(React.createElement(mod.default, {
@@ -88,13 +88,12 @@ test("P04: FormatToolbar keeps common tools direct and preserves all low-frequen
     for (const label of ["加粗 (⌘B)", "斜体 (⌘I)", "标题级别", "无序列表", "有序列表", "任务列表", "引用块", "代码块", "超链接 (⌘K)"]) {
       assert.ok(html.includes(`aria-label="${label}"`), label);
     }
-    assert.match(html, /aria-label="更多格式：图片、表格、公式、颜色与注音"/);
-    assert.match(html, /flex-wrap overflow-visible/);
-    assert.doesNotMatch(html, /aria-label="插入表格"/);
+    assert.doesNotMatch(html, /更多格式/);
+    assert.match(html, /flex-nowrap overflow-x-auto overflow-y-hidden no-scrollbar/);
 
     const source = await readFile(path.join(REPO_ROOT, "web/features/toolbar/FormatToolbar.tsx"), "utf8");
     for (const label of ["上传图片", "插入表格", "插入行内公式", "插入块级公式", "下划线样式", "文字颜色", "高亮底色", "插入注音（Ruby）"]) {
-      assert.ok(source.includes(`label="${label}"`), label);
+      assert.ok(html.includes(`aria-label="${label}"`), label);
     }
     assert.match(source, /window\.innerWidth - rect\.width - gap/);
     assert.match(source, /popover\.triggerTop - rect\.height - 6/);
@@ -176,7 +175,6 @@ test("P04: RightDrawer has linked roving tabs and an accessible active panel", a
       onStartPull: noop,
       onJumpHeading: noop,
       onAddFrontmatter: noop,
-      onMigrateLegacyTags: noop,
       onHydrateIndexes: noop,
     }));
     assert.match(html, /id="right-tab-toc" aria-selected="true" aria-controls="right-panel-toc" tabindex="0"/);
@@ -215,7 +213,6 @@ test("P02: RightDrawer offers explicit frontmatter migration only for editable l
       onStartPull: noop,
       onJumpHeading: noop,
       onAddFrontmatter: noop,
-      onMigrateLegacyTags: noop,
       onHydrateIndexes: noop,
     }));
     const editable = renderDrawer("# 旧标题\n\n#old\n正文");
@@ -223,53 +220,18 @@ test("P02: RightDrawer offers explicit frontmatter migration only for editable l
     assert.match(editable, /添加 YAML 文档属性/);
     assert.doesNotMatch(editable, /data-add-frontmatter="1" disabled/);
     assert.match(renderDrawer("# 旧标题\n\n#old\n正文", true), /data-add-frontmatter="1" disabled/);
-    assert.doesNotMatch(renderDrawer("---\ntitle: 已有\n---\n正文"), /data-add-frontmatter/);
-    assert.doesNotMatch(renderDrawer("---\ntitle: 未闭合\n正文"), /data-add-frontmatter/);
-  } finally {
-    await rm(tmp, { recursive: true, force: true });
-  }
-});
-
-test("P03: RightDrawer removes body-tag controls and exposes only explicit legacy-tag migration", async () => {
-  const { tmp, mod } = await bundleModule("web/features/inspector/RightDrawer.tsx");
-  try {
-    const noop = () => {};
-    const renderDrawer = (md, readOnly = false) => renderToStaticMarkup(React.createElement(mod.default, {
-      open: true,
-      isMobile: true,
-      tab: "meta",
-      searchQuery: "",
-      searchFocusTrigger: 0,
-      width: 280,
-      pulling: null,
-      pullWidth: 280,
-      activeSlug: "legacy",
-      currentNote: { slug: "legacy", title: "旧标题", updated: 1, published: false, canEdit: !readOnly },
-      md,
-      hasActiveNote: true,
-      readOnly,
-      onCloseMobile: noop,
-      onTabChange: noop,
-      onSearchQueryChange: noop,
-      onClearSearchHighlight: noop,
-      onSelectSearchResult: noop,
-      onStartPull: noop,
-      onJumpHeading: noop,
-      onAddFrontmatter: noop,
-      onMigrateLegacyTags: noop,
-      onHydrateIndexes: noop,
-    }));
-    const editable = renderDrawer("---\ntitle: 已有\ntags: [yaml]\n---\n#old\n\n#yaml\n正文");
-    assert.match(editable, /data-migrate-legacy-tags="1"/);
-    assert.match(editable, /迁移 1 个旧正文标签到 YAML/);
-    assert.match(editable, /正文 #tag 仅作为普通文本保留/);
-    assert.doesNotMatch(editable, /data-migrate-legacy-tags="1" disabled/);
+    assert.match(editable, /data-frontmatter-migration/);
     assert.doesNotMatch(editable, /data-tags-toggle-all|data-all-tag|点击从本篇|仅看本篇|本篇暂无标签/);
-    assert.match(renderDrawer("---\ntitle: 已有\ntags: [yaml]\n---\n#old", true), /data-migrate-legacy-tags="1" disabled/);
-    assert.doesNotMatch(renderDrawer("---\ntitle: 已有\ntags: [old, yaml]\n---\n#old\n\n#yaml"), /data-migrate-legacy-tags/);
-    const unsafe = renderDrawer("---\ntitle: 已有\ntags: plain\n---\n#old");
-    assert.match(unsafe, /data-migrate-legacy-tags="1" disabled/);
-    assert.match(unsafe, /tags 结构不支持自动合并/);
+    for (const md of [
+      "---\ntitle: 已有\n---\n正文",
+      "---\ntitle: 已有\ntags: [yaml]\n---\n#old\n\n#yaml",
+      "---\ntitle: 已有\ntags: plain\n---\n#old",
+      "---\ntitle: 未闭合\n正文",
+    ]) {
+      for (const readOnly of [false, true]) {
+        assert.doesNotMatch(renderDrawer(md, readOnly), /data-frontmatter-migration|YAML 文档属性|data-migrate-legacy-tags/);
+      }
+    }
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

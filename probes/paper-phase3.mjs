@@ -321,7 +321,7 @@ try {
   await cdp.waitFor(`document.querySelectorAll('.paper-ref').length === 6`, "源码切换后六个 PaperRef 节点");
   assert(await cdp.eval(`document.querySelector('.tiptap').textContent.includes('Markdown **literal** [brackets] must stay literal')`), "特殊字符原文在模式切换后未逐字保留");
   assert(!(await cdp.eval(`Array.from(document.querySelectorAll('.tiptap strong')).some((node) => node.textContent === 'literal')`)), "PDF 原文中的 **literal** 被误解析为粗体");
-  await cdp.waitFor(`document.querySelector('header')?.textContent.includes('已保存') || document.querySelector('header')?.textContent.includes('保存')`, "自动保存状态", 10000);
+  await cdp.waitFor(`!!document.querySelector('[data-save-status="saved"]')`, "自动保存状态", 10000);
   let saved;
   for (let attempt = 0; attempt < 60; attempt++) {
     saved = shared.parseTydoraDocument(fs.readFileSync(notePath, "utf8"));

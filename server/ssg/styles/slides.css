@@ -362,7 +362,21 @@ html[data-theme="white"] .slides-shell[data-slides-theme="auto"] .slide {
 }
 
 .slide-has-image .slide-content {
-  background: linear-gradient(100deg, rgba(15, 23, 42, 0.88), rgba(15, 23, 42, 0.68) 58%, rgba(15, 23, 42, 0.5));
+  --slide-overlay-rgb: 15, 23, 42;
+  background: linear-gradient(100deg,
+    rgba(var(--slide-overlay-rgb), 0.88),
+    rgba(var(--slide-overlay-rgb), 0.68) 58%,
+    rgba(var(--slide-overlay-rgb), 0.5));
+}
+
+.slides-shell[data-slides-theme="light"] .slide-has-image .slide-content,
+html[data-theme="white"] .slides-shell[data-slides-theme="auto"] .slide-has-image .slide-content {
+  --slide-overlay-rgb: 255, 255, 255;
+  --text-primary: #000;
+  --text-secondary: #334155;
+  --text-tertiary: #475569;
+  --text-strong: #000;
+  --border: rgba(15, 23, 42, 0.35);
 }
 
 .slide-content {

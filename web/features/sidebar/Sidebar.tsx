@@ -1707,7 +1707,7 @@ export default function Sidebar({
               />
             )}
             {note.protected && (
-              <span title="只读保护（可在设置中输入 Token 解除）" className="inline-flex shrink-0">
+              <span title="只读保护（仅管理员可解除）" className="inline-flex shrink-0">
                 <Lock className="w-3 h-3 text-[var(--text-tertiary)]" aria-hidden="true" />
               </span>
             )}
@@ -2348,7 +2348,7 @@ export default function Sidebar({
                       />
                     )}
                     {n.protected && (
-                      <span title="只读保护（可在设置中输入 Token 解除）" className="inline-flex shrink-0">
+                      <span title="只读保护（仅管理员可解除）" className="inline-flex shrink-0">
                         <Lock className="w-3 h-3 text-[var(--text-tertiary)]" aria-hidden="true" />
                       </span>
                     )}

@@ -2,16 +2,13 @@
  * 自清理 CDP 探针：验证
  * 1) 博客置顶功能：
  *    - 发布较旧文章 older 与较新文章 newer；
- *    - 在设置内开启 older 置顶 → 验证静态首页 `/` 出现 `.pinned-group` 且 older 排在 newer 之前、带 `.pin-badge`；
+ *    - 在文档栏开启 older 置顶 → 验证静态首页 `/` 出现 `.pinned-group` 且 older 排在 newer 之前、带 `.pinned-label`；
  *    - 验证 `/archive.html` 与 `/older.html` 均带 `.pin-badge`；
  *    - 取消置顶后 `.pinned-group` 消失，首页恢复按时间倒序。
- * 2) 只读保护功能（只能在设置里输入 Token 解除）：
- *    - 开启 older 只读保护 → 编辑器变为只读（contenteditable="false"），出现 `[data-banner-unlock="1"]` 横幅；
- *    - 直连 API 尝试 PUT 改写 / DELETE 删除 / POST pin / 无 Token 或错 Token 解除均返回 403；
- *    - 在设置中输入错误 Token → 保持锁定并展示错误提示 `[data-unlock-error="1"]`；
- *    - 在设置中输入正确管理 Token（测试 `BLOG_ADMIN_TOKEN_FILE` 跨实例主密钥）→ 成功解除保护，编辑器恢复可编辑且横幅消失。
+ * 2) 访客可开启保护，仅管理员可解除。
  * 3) 全程 0 运行时异常且暗色主题下无白色 `#e5e7eb` 边框泄漏。
  */
+import { checkAdminUnlock } from "./check-admin-unlock.mjs";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -26,13 +23,14 @@ const CDP_BASE = `http://127.0.0.1:${CDP_PORT}`;
 const ADMIN_TOKEN = "test-admin-secret-token-2026";
 
 const CHROME_CANDIDATES = [
+  process.env.TYDORA_SLIDES_BROWSER,
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
   "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
 ];
 
-const chromePath = CHROME_CANDIDATES.find((p) => existsSync(p));
+const chromePath = CHROME_CANDIDATES.find((p) => p && existsSync(p));
 assert.ok(chromePath, "Chrome/Edge executable not found");
 
 const tmpRoot = await mkdtemp(path.join(os.tmpdir(), "tydora-probe-pp-"));
@@ -126,13 +124,13 @@ try {
 
   // 预置两篇已发布文章：older（较旧）与 newer（较新）
   assert.equal(
-    (await apiJson("PUT", "/api/notes/older", { title: "旧文章 Older", md: "# 旧文章\n\n#置顶测试 正文。" }, buildId)).status,
-    200,
+    (await apiJson("POST", "/api/notes", { slug: "older", title: "旧文章 Older", md: "# 旧文章 Older\n\n#置顶测试 正文。" }, buildId)).status,
+    201,
   );
   await sleep(30);
   assert.equal(
-    (await apiJson("PUT", "/api/notes/newer", { title: "新文章 Newer", md: "# 新文章\n\n#置顶测试 更新的内容。" }, buildId)).status,
-    200,
+    (await apiJson("POST", "/api/notes", { slug: "newer", title: "新文章 Newer", md: "# 新文章 Newer\n\n#置顶测试 更新的内容。" }, buildId)).status,
+    201,
   );
   assert.equal((await apiJson("POST", "/api/publish", { slug: "older" }, buildId)).status, 200);
   assert.equal((await apiJson("POST", "/api/publish", { slug: "newer" }, buildId)).status, 200);
@@ -194,17 +192,16 @@ try {
     await sleep(150);
   }
 
-  // ── 1) 在设置中开启 older 置顶并验证静态博客首页 / 归档 / 文章页 ──
-  await evalJs(`document.querySelector('[data-sidebar-settings="1"]').click()`);
-  await sleep(100);
-  await evalJs(`document.querySelector('[data-settings-tab="actions"]').click()`);
-  await sleep(100);
-  await evalJs(`document.querySelector('[role="switch"][aria-label="置顶到博客首页"]').click()`);
+  // ── 1) 在文档栏开启 older 置顶并验证静态博客首页 / 归档 / 文章页 ──
+  await evalJs('document.querySelector("#right-tab-meta").click()');
+  await sleep(150);
+  const pin = `[...document.querySelectorAll("#right-panel-meta label")].find(el => el.textContent.includes("博客置顶")).querySelector("button").click()`;
+  await evalJs(pin);
   await sleep(300);
 
   const homeHtmlPinned = await (await fetch(`${BASE_URL}/`)).text();
   assert.ok(homeHtmlPinned.includes("pinned-group"), "homepage should render .pinned-group when pinned");
-  assert.ok(homeHtmlPinned.includes("pin-badge"), "homepage should render .pin-badge");
+  assert.ok(homeHtmlPinned.includes("pinned-label"), "homepage should render .pinned-label");
   const idxOlder = homeHtmlPinned.indexOf("旧文章 Older");
   const idxNewer = homeHtmlPinned.indexOf("新文章 Newer");
   assert.ok(idxOlder > 0 && idxNewer > 0 && idxOlder < idxNewer, "pinned older post must appear before newer post");
@@ -217,7 +214,7 @@ try {
   console.log("[PASS] 1. Blog pinning renders .pinned-group first on /, archive, and article page");
 
   // 取消置顶并验证恢复
-  await evalJs(`document.querySelector('[role="switch"][aria-label="置顶到博客首页"]').click()`);
+  await evalJs(pin);
   await sleep(300);
   const homeHtmlUnpinned = await (await fetch(`${BASE_URL}/`)).text();
   assert.ok(!homeHtmlUnpinned.includes("pinned-group"), "homepage should remove .pinned-group after unpin");
@@ -227,12 +224,8 @@ try {
   await evalJs(`document.querySelector('[data-enable-protect="1"]').click()`);
   await sleep(250);
 
-  // 关闭设置检查主工作台只读横幅与编辑器只读态
-  await evalJs(`document.querySelector('[role="dialog"][aria-label="工作台设置"] button[aria-label="关闭设置"]').click()`);
-  await sleep(120);
-
   const lockedUi = await evalJs(`({
-    hasBannerUnlock: !!document.querySelector('[data-banner-unlock="1"]'),
+    hasBannerUnlock: document.body.innerText.includes("此文章已开启只读保护"),
     editable: document.querySelector('.tiptap')?.getAttribute('contenteditable'),
   })`);
   assert.equal(lockedUi.hasBannerUnlock, true, "read-only protection banner should appear");
@@ -244,43 +237,16 @@ try {
   assert.equal((await apiJson("POST", "/api/notes/pin", { slug: "older", pinned: true }, buildId)).status, 403);
   assert.equal((await apiJson("POST", "/api/notes/protect", { slug: "older", protected: false }, buildId)).status, 403);
   assert.equal((await apiJson("POST", "/api/notes/protect", { slug: "older", protected: false, token: "wrong-token" }, buildId)).status, 403);
-  console.log("[PASS] 3. Read-only protection locks UI and blocks PUT/DELETE/pin/unprotect without valid token (403)");
+  console.log("[PASS] 3. Read-only protection locks UI and blocks PUT/DELETE/pin/unprotect without admin access (403)");
 
-  // ── 3) 点击横幅「前往设置输入 Token 解除」→ 错 Token 拒绝 → 正确 Token 解除 ──
-  await evalJs(`document.querySelector('[data-banner-unlock="1"]').click()`);
-  await sleep(120);
-
-  const setInputVal = async (val) => {
-    await evalJs(`(() => {
-      const inp = document.querySelector('[data-unlock-token-input="1"]');
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-      setter.call(inp, ${JSON.stringify(val)});
-      inp.dispatchEvent(new Event('input', { bubbles: true }));
-    })()`);
-  };
-
-  await setInputVal("totally-wrong-token");
-  await sleep(60);
-  await evalJs(`document.querySelector('[data-unlock-submit="1"]').click()`);
-  await sleep(200);
-  const wrongErr = await evalJs(`document.querySelector('[data-unlock-error="1"]')?.textContent?.trim() || ""`);
-  assert.ok(wrongErr.includes("管理密钥不正确"), `expected invalid token error, got: "${wrongErr}"`);
-
-  // 输入正确 BLOG_ADMIN_TOKEN_FILE 主密钥解除
-  await setInputVal(ADMIN_TOKEN);
-  await sleep(60);
-  await evalJs(`document.querySelector('[data-unlock-submit="1"]').click()`);
-  await sleep(250);
-
+  await checkAdminUnlock(evalJs, BASE_URL, ADMIN_TOKEN, true);
   const unlockedState = await evalJs(`({
-    noProtectedHint: document.querySelector('[role="dialog"][aria-label="工作台设置"]')?.textContent?.includes("当前没有开启只读保护的文章"),
     hasBannerUnlock: !!document.querySelector('[data-banner-unlock="1"]'),
     editable: document.querySelector('.tiptap')?.getAttribute('contenteditable'),
   })`);
-  assert.equal(unlockedState.noProtectedHint, true, "protected list should become empty after unlock");
   assert.equal(unlockedState.hasBannerUnlock, false, "protection banner should disappear after unlock");
   assert.equal(unlockedState.editable, "true", "TipTap editor should become editable again after unlock");
-  console.log("[PASS] 4. Token-gated unlock in Settings verified (wrong token rejected, admin token unlocks)");
+  console.log("[PASS] 4. Administrator banner unlock verified");
 
   // ── 4) 验证 LaTeX 公式弹窗快捷符号区无横向溢出 + 暗色边框无白边 ──
   await evalJs(`document.querySelector('[role="dialog"][aria-label="工作台设置"] button[aria-label="关闭设置"]')?.click()`);

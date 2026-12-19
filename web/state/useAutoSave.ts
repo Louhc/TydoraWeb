@@ -174,6 +174,7 @@ export function useAutoSave(options: UseAutoSaveOptions = {}) {
 
   return {
     status,
+    getKnownVersion: controllerRef.current.getKnownVersion,
     lastSaved,
     schedule,
     flush,

@@ -591,13 +591,12 @@ export const notesApi = {
   setProtected(
     slug: string,
     isProtected: boolean,
-    token?: string,
     signal?: AbortSignal,
   ): Promise<ProtectNoteResponse> {
     return requestJson<ProtectNoteResponse>(
       "POST",
       "/api/notes/protect",
-      { slug, protected: isProtected, token },
+      { slug, protected: isProtected },
       { signal },
     );
   },

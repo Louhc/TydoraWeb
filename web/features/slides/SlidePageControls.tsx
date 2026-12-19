@@ -21,7 +21,7 @@ import {
   type SlideLayout,
   type SlidePageMetaPatch,
 } from "@shared/slides-format";
-import { notesApi, resolveAssetUrl } from "../../api/notesApi";
+import { API_BASE, notesApi, resolveAssetUrl } from "../../api/notesApi";
 
 export const SLIDE_LAYOUT_LABELS: Record<SlideLayout, string> = {
   default: "默认",
@@ -58,6 +58,7 @@ const DEFAULT_GRADIENT_PREVIEW = GRADIENT_PRESETS[0].value;
 const BACKGROUND_ERROR = "背景必须是受支持的颜色、渐变或图片 URL";
 
 interface BackgroundFieldProps {
+  imageKey: string;
   value: string;
   disabled: boolean;
   ariaLabel: string;
@@ -153,11 +154,24 @@ function detectMode(value: string): BgMode {
   return "color";
 }
 
-function BackgroundField({ value, disabled, ariaLabel, onCommit }: BackgroundFieldProps) {
+function readPreviousImage(key: string) {
+  try {
+    const image = localStorage.getItem(key);
+    if (image && detectMode(image) === "image" && isValidSlideBackground(image)) return image;
+  } catch {
+    // 禁用本地存储时仍可在当前面板内切换。
+  }
+  return "";
+}
+
+function BackgroundField({ imageKey, value, disabled, ariaLabel, onCommit }: BackgroundFieldProps) {
   const [draft, setDraft] = useState(value);
   const [mode, setMode] = useState<BgMode>(() => detectMode(value));
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [previousImage, setPreviousImage] = useState(() => readPreviousImage(imageKey));
+  const uploadRef = useRef<AbortController | null>(null);
+  useEffect(() => () => uploadRef.current?.abort(), []);
   const editingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -169,10 +183,22 @@ function BackgroundField({ value, disabled, ariaLabel, onCommit }: BackgroundFie
     }
   }, [value]);
 
+  const currentImage = detectMode(value) === "image" ? value : "";
   const valid = !draft || isValidSlideBackground(draft);
   const actualKind = !draft ? "default" : !valid ? "invalid" : detectMode(draft);
   const pickerValue = useMemo(() => colorInputValue(draft) || "#172554", [draft]);
   const shownError = error || (!valid ? BACKGROUND_ERROR : "");
+
+  const rememberImage = (image: string) => {
+    if (image === previousImage) return;
+    setPreviousImage(image);
+    try {
+      if (image) localStorage.setItem(imageKey, image);
+      else localStorage.removeItem(imageKey);
+    } catch {
+      // 存储不可用时保留内存中的选择。
+    }
+  };
 
   const commitValue = (next: string | null) => {
     editingRef.current = false;
@@ -181,6 +207,9 @@ function BackgroundField({ value, disabled, ariaLabel, onCommit }: BackgroundFie
       setError(BACKGROUND_ERROR);
       return;
     }
+    if (detectMode(clean) === "image") rememberImage(clean);
+    // 选择无背景传入 null，只有主动清空图片输入框才移除记忆。
+    if (mode === "image" && next !== null && !clean) rememberImage("");
     setDraft(clean);
     setError("");
     onCommit(clean || null);
@@ -188,13 +217,24 @@ function BackgroundField({ value, disabled, ariaLabel, onCommit }: BackgroundFie
 
   const handleSelectMode = (nextMode: BgMode) => {
     if (disabled) return;
+    if (nextMode !== "image") {
+      uploadRef.current?.abort();
+      if (detectMode(value) === "image" && isValidSlideBackground(value)) {
+        rememberImage(value);
+      }
+    }
     setMode(nextMode);
     setError("");
     if (nextMode === "none") {
       commitValue(null);
       return;
     }
-    if (nextMode === "color" && detectMode(draft) !== "color") {
+    if (nextMode === "image") {
+      if (!currentImage && previousImage) commitValue(previousImage);
+      else setDraft(currentImage);
+    } else if (detectMode(value) === nextMode) {
+      setDraft(value);
+    } else if (nextMode === "color" && detectMode(draft) !== "color") {
       commitValue(SOLID_PRESETS[0].value);
     } else if (nextMode === "gradient" && detectMode(draft) !== "gradient") {
       commitValue(GRADIENT_PRESETS[0].value);
@@ -203,10 +243,13 @@ function BackgroundField({ value, disabled, ariaLabel, onCommit }: BackgroundFie
 
   const handleUploadFile = async (file: File | undefined) => {
     if (!file || disabled) return;
+    const request = new AbortController();
+    uploadRef.current = request;
     setUploading(true);
     setError("");
     try {
-      const res = await notesApi.uploadAsset(file);
+      const res = await notesApi.uploadAsset(file, request.signal);
+      if (request.signal.aborted) return;
       if (res?.url) {
         setMode("image");
         commitValue(res.url);
@@ -214,8 +257,10 @@ function BackgroundField({ value, disabled, ariaLabel, onCommit }: BackgroundFie
         setError("图片上传失败，请重试");
       }
     } catch (err) {
+      if (request.signal.aborted) return;
       setError(err instanceof Error && err.message ? err.message : "图片上传失败，请重试");
     } finally {
+      uploadRef.current = null;
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
@@ -225,8 +270,9 @@ function BackgroundField({ value, disabled, ariaLabel, onCommit }: BackgroundFie
   const gradientThumbStyle = {
     backgroundImage: actualKind === "gradient" ? draft : DEFAULT_GRADIENT_PREVIEW,
   };
-  const imageThumbStyle = actualKind === "image"
-    ? { backgroundImage: `url("${resolveAssetUrl(draft)}")` }
+  const imagePreview = actualKind === "image" ? draft : previousImage;
+  const imageThumbStyle = imagePreview
+    ? { backgroundImage: `url("${resolveAssetUrl(imagePreview)}")` }
     : undefined;
 
   return (
@@ -244,14 +290,13 @@ function BackgroundField({ value, disabled, ariaLabel, onCommit }: BackgroundFie
           type="button"
           role="radio"
           aria-checked={mode === "none"}
-          aria-label={`${ariaLabel}恢复默认`}
+          aria-label={`${ariaLabel}设为无背景`}
           data-slide-page-background-reset="1"
           className={`slide-bg-card${mode === "none" ? " is-active" : ""}`}
           disabled={disabled}
           onClick={() => handleSelectMode("none")}
         >
           <span className="slide-bg-thumb slide-bg-thumb-none">
-            <span className="slide-bg-badge">默认</span>
             {mode === "none" && (
               <span className="slide-bg-check" aria-hidden="true">
                 <Check size={12} strokeWidth={3} />
@@ -313,8 +358,8 @@ function BackgroundField({ value, disabled, ariaLabel, onCommit }: BackgroundFie
           disabled={disabled}
           onClick={() => handleSelectMode("image")}
         >
-          <span className={`slide-bg-thumb slide-bg-thumb-image${actualKind === "image" ? " has-photo" : ""}`} style={imageThumbStyle}>
-            {actualKind !== "image" && (
+          <span className={`slide-bg-thumb slide-bg-thumb-image${imagePreview ? " has-photo" : ""}`} style={imageThumbStyle}>
+            {!imagePreview && (
               <span className="slide-bg-image-icon" aria-hidden="true">
                 <ImageUp size={16} />
               </span>
@@ -465,7 +510,11 @@ function BackgroundField({ value, disabled, ariaLabel, onCommit }: BackgroundFie
               setDraft(event.target.value);
               setError("");
             }}
-            onBlur={() => commitValue(draft)}
+            onBlur={() => {
+              if (!editingRef.current) return;
+              editingRef.current = false;
+              if (draft !== currentImage) commitValue(draft);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault();
@@ -473,7 +522,7 @@ function BackgroundField({ value, disabled, ariaLabel, onCommit }: BackgroundFie
               } else if (event.key === "Escape") {
                 event.preventDefault();
                 editingRef.current = false;
-                setDraft(value);
+                setDraft(currentImage);
                 setError("");
                 event.currentTarget.blur();
               }
@@ -538,6 +587,7 @@ export function readSlidePageMeta(raw: string, defaultLayout: SlideLayout) {
 }
 
 interface SlidePageControlsProps {
+  documentKey: string;
   raw: string;
   pageIndex: number;
   defaultLayout: SlideLayout;
@@ -547,6 +597,7 @@ interface SlidePageControlsProps {
 }
 
 export default function SlidePageControls({
+  documentKey,
   raw,
   pageIndex,
   defaultLayout,
@@ -592,6 +643,7 @@ export default function SlidePageControls({
         </label>
 
         <BackgroundField
+          imageKey={`tydora-slide-image:${API_BASE}:${documentKey}:${pageIndex}`}
           value={state.backgroundValue}
           disabled={disabled}
           ariaLabel={`第 ${pageNumber} 页背景`}

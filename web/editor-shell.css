@@ -1,6 +1,6 @@
 /* Align the workspace chrome and editor canvas with the visual redesign demo. */
 :root[data-theme="black-yellow"] :is(
-  .dash-shell > main, .side-left, .side-right, .workspace-header, .format-toolbar,
+  .dash-shell > main, .side-left, .side-right, .workspace-header, .format-toolbar-frame,
   .slide-separator-node, .export-dialog, [role="menu"], [role="tooltip"],
   [role="dialog"]:not(.tiptap-editor *), .fixed.inset-0.z-50, .fixed.bottom-4
 ) {
@@ -25,7 +25,7 @@
   --danger: #e56b6f;
   --tag-text: #f4cb69;
 }
-:root[data-theme="black-yellow"] :is(.format-toolbar, .workspace-header) {
+:root[data-theme="black-yellow"] :is(.format-toolbar-frame, .workspace-header) {
   background-color: var(--bg-primary);
 }
 :root[data-theme="black-yellow"] .workspace-mode-active { color: var(--accent); }

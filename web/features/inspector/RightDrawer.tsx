@@ -1,32 +1,23 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
-  AlertCircle,
   ChevronLeft, ChevronRight, ChevronDown, Code2,
   Download,
-  Eye,
-  EyeOff,
   FilePlus2,
   FileText,
   Hash,
   Images,
-  KeyRound,
   ListTree,
   Presentation,
   Search,
   Trash2,
-  Unlock,
   X,
 } from "lucide-react";
 import type { NoteSummary } from "../../api/notesApi";
 import {
   extractRawFrontmatterBlock,
-  mergeLegacyTags,
-  patchDocumentMetadata,
   parseFrontmatter,
-  readDocumentMetadata,
 } from "@shared/frontmatter-format";
-import { extractLegacyBodyTags } from "@shared/tydora-format";
-import { SIDE_MIN_W, type PullState } from "../../state/useSidebarLayout";
+import { RIGHT_DRAWER_TABS, SIDE_MIN_W, type PullState, type RightDrawerTab } from "../../state/useSidebarLayout";
 import { TagIndexService } from "@/tags/TagIndexService";
 import {
   countMarkdownWords,
@@ -39,9 +30,6 @@ import SlidePageControls from "../slides/SlidePageControls";
 import type { SlideSelectionSnapshot } from "@/Editor/extensions/slide-editor-model";
 import { extractSlideTocFromMarkdown, type SlidePageMetaPatch } from "@shared/slides-format";
 
-export type RightDrawerTab = "search" | "toc" | "meta";
-
-const RIGHT_DRAWER_TABS: ReadonlyArray<RightDrawerTab> = ["search", "toc", "meta"];
 const subscribeTags = (cb: () => void) => TagIndexService.subscribe(cb);
 const getTagsVersion = () => TagIndexService.getVersion();
 
@@ -55,6 +43,7 @@ interface RightDrawerProps {
   pulling: PullState | null;
   pullWidth: number;
   activeSlug: string;
+  activeDocId?: string;
   currentNote: NoteSummary | undefined;
   md: string;
   hasActiveNote: boolean;
@@ -73,15 +62,14 @@ interface RightDrawerProps {
   onTogglePin?: (slug: string, pinned: boolean) => void;
   onPublish?: (slug: string) => void;
   onUnpublish?: (slug: string) => void;
-  onEnableProtection?: (slug: string, token?: string) => Promise<{ ok: boolean; error?: string }>;
-  onUnlockProtection?: (slug: string, token: string) => Promise<{ ok: boolean; error?: string }>;
+  onEnableProtection?: (slug: string) => Promise<{ ok: boolean; error?: string }>;
+  onUnlockProtection?: (slug: string) => Promise<{ ok: boolean; error?: string }>;
   onOpenXhs?: () => void;
   onExport?: () => void;
   pageRequest: number;
   onSlideExport: (format: "pdf" | "html") => void;
   onRequestDelete?: () => void;
   onAddFrontmatter: () => void;
-  onMigrateLegacyTags: () => void;
   onHydrateIndexes: () => void;
 }
 
@@ -99,6 +87,7 @@ export default function RightDrawer({
   pulling,
   pullWidth,
   activeSlug,
+  activeDocId,
   currentNote,
   md,
   hasActiveNote,
@@ -125,15 +114,11 @@ export default function RightDrawer({
   onSlideExport,
   onRequestDelete,
   onAddFrontmatter,
-  onMigrateLegacyTags,
   onHydrateIndexes,
 }: RightDrawerProps) {
   const tagVersion = useSyncExternalStore(subscribeTags, getTagsVersion, getTagsVersion);
   const [activeHeading, setActiveHeading] = useState<string | null>(null);
-  const [unlockToken, setUnlockToken] = useState("");
-  const [showUnlockToken, setShowUnlockToken] = useState(false);
-  const [unlockError, setUnlockError] = useState<string | null>(null);
-  const [unlockBusy, setUnlockBusy] = useState(false);
+  const [protectionBusy, setProtectionBusy] = useState(false);
 
   const lastRequest = React.useRef(pageRequest);
   const pageCard = React.useRef<HTMLElement>(null);
@@ -152,9 +137,7 @@ export default function RightDrawer({
     ], { duration: 1100 });
   }, [pageRequest]);
 
-  // 切换文档或保护状态变化时清空上一次的密钥错误提示
   useEffect(() => {
-    setUnlockError(null);
     setActiveHeading(null);
   }, [activeSlug, currentNote?.protected]);
 
@@ -177,50 +160,19 @@ export default function RightDrawer({
   const hasBrokenFrontmatter = !hasFrontmatter && /^[^\S\n]*---[ \t]*\r?(?:\n|$)/.test(md);
   const showAddFrontmatter = hasActiveNote && !hasFrontmatter && !hasBrokenFrontmatter;
 
-  const pendingLegacyTags = useMemo(() => {
-    if (!hasActiveNote) return [];
-    const yamlTags = new Set(readDocumentMetadata(md).tags);
-    return extractLegacyBodyTags(md).filter((tag) => !yamlTags.has(tag));
-  }, [hasActiveNote, md]);
-  const legacyMigrationPreview = useMemo(
-    () => pendingLegacyTags.length > 0
-      ? patchDocumentMetadata(md, { tags: mergeLegacyTags(md) })
-      : md,
-    [md, pendingLegacyTags],
-  );
-  const showMigrateLegacyTags = hasActiveNote && hasFrontmatter && pendingLegacyTags.length > 0;
-  const canMigrateLegacyTags = legacyMigrationPreview !== md;
-
   const allTags = useMemo(() => {
     void tagVersion;
     return TagIndexService.getAllTags();
   }, [tagVersion]);
 
-  const handleUnlockSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    // 只允许解除当前正在查看的受保护文章，避免误操作其他文章。
-    if (!activeSlug || !currentNote?.protected || unlockBusy || !onUnlockProtection) return;
-    setUnlockBusy(true);
-    setUnlockError(null);
-    const res = await onUnlockProtection(activeSlug, unlockToken);
-    setUnlockBusy(false);
-    if (res.ok) {
-      setUnlockToken("");
-      setUnlockError(null);
-    } else {
-      setUnlockError(res.error || "管理密钥不正确，无法解除只读保护");
-    }
-  };
-
-  const handleEnableSubmit = async () => {
-    if (!activeSlug || !onEnableProtection || unlockBusy) return;
-    setUnlockBusy(true);
-    setUnlockError(null);
-    const res = await onEnableProtection(activeSlug);
-    setUnlockBusy(false);
-    if (res.ok) {
-      setUnlockToken("");
-      setUnlockError(null);
+  const toggleProtection = async () => {
+    const change = currentNote?.protected ? onUnlockProtection : onEnableProtection;
+    if (!activeSlug || !change || protectionBusy) return;
+    setProtectionBusy(true);
+    try {
+      await change(activeSlug);
+    } finally {
+      setProtectionBusy(false);
     }
   };
 
@@ -452,7 +404,8 @@ export default function RightDrawer({
                 {slideSelection && onUpdateSlidePageMeta ? (
                   <div>
                     <SlidePageControls
-                      key={slideSelection.pageIndex}
+                      key={JSON.stringify([activeDocId ?? activeSlug, slideSelection.pageIndex])}
+                      documentKey={activeDocId ?? activeSlug}
                       raw={slideSelection.raw}
                       pageIndex={slideSelection.pageIndex}
                       defaultLayout={slideSelection.defaultLayout}
@@ -493,10 +446,10 @@ export default function RightDrawer({
                 <label>只读保护
                   <button role="switch" aria-checked={!!currentNote?.protected}
                     data-enable-protect={!currentNote?.protected ? "1" : undefined}
-                    disabled={!hasActiveNote || unlockBusy || (currentNote?.protected ? !onUnlockProtection : readOnly || !onEnableProtection)}
-                    onClick={() => currentNote?.protected
-                      ? document.querySelector<HTMLInputElement>("[data-unlock-token-input]")?.focus()
-                      : void handleEnableSubmit()} />
+                    disabled={!hasActiveNote || protectionBusy || (currentNote?.protected ? !onUnlockProtection : readOnly || !onEnableProtection)}
+                    data-unlock-submit={currentNote?.protected ? "1" : undefined}
+                    title={currentNote?.protected && !onUnlockProtection ? "仅管理员可解除只读保护" : undefined}
+                    onClick={() => void toggleProtection()} />
                 </label>
                 <label>博客置顶
                   <button role="switch" aria-checked={!!currentNote?.pinned}
@@ -508,118 +461,24 @@ export default function RightDrawer({
                   <span>{wordCount} 字</span>
                 </div>
               </div>
-
-              {currentNote?.protected && activeSlug && onUnlockProtection && (
-                <form
-                  onSubmit={(e) => void handleUnlockSubmit(e)}
-                  className="rounded-lg bg-t-bg/60 border border-t-border/45 p-3 space-y-2.5"
-                  noValidate
-                >
-                  <div className="text-[11px] font-medium text-[var(--text-secondary)] flex items-center gap-1.5">
-                    <Unlock className="w-3 h-3 text-[var(--accent)] shrink-0" />
-                    <span>解除只读保护（管理密钥）</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <div
-                      className={`flex-1 min-w-0 flex items-center gap-1.5 h-8 px-2 rounded-md bg-[var(--bg-secondary)] border transition-colors ${
-                        unlockError
-                          ? "border-t-danger/70"
-                          : "border-t-border/60 focus-within:border-[var(--accent)]"
-                      }`}
-                    >
-                      <KeyRound className="w-3 h-3 text-[var(--text-tertiary)] shrink-0" />
-                      <input
-                        data-unlock-token-input="1"
-                        type={showUnlockToken ? "text" : "password"}
-                        value={unlockToken}
-                        onChange={(e) => {
-                          setUnlockToken(e.target.value);
-                          if (unlockError) setUnlockError(null);
-                        }}
-                        autoComplete="off"
-                        spellCheck={false}
-                        disabled={unlockBusy}
-                        placeholder="输入管理 Token"
-                        className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[11px] font-mono text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-tertiary)]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowUnlockToken((v) => !v)}
-                        aria-label={showUnlockToken ? "隐藏密钥" : "显示密钥"}
-                        className="p-0.5 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] cursor-pointer"
-                      >
-                        {showUnlockToken ? (
-                          <EyeOff className="w-3 h-3" />
-                        ) : (
-                          <Eye className="w-3 h-3" />
-                        )}
-                      </button>
-                    </div>
-                    <button
-                      type="submit"
-                      data-unlock-submit="1"
-                      disabled={unlockBusy || !activeSlug || !unlockToken.trim()}
-                      className="h-8 px-2.5 rounded-md bg-[var(--accent)] text-[var(--bg-secondary)] text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-40 disabled:pointer-events-none shrink-0"
-                    >
-                      <span>{unlockBusy ? "验证中" : "解除"}</span>
-                    </button>
-                  </div>
-                  {unlockError && (
-                    <div
-                      role="alert"
-                      data-unlock-error="1"
-                      className="flex items-center gap-1 text-[11px] text-[var(--danger)]"
-                    >
-                      <AlertCircle className="w-3 h-3 shrink-0" />
-                      <span>{unlockError}</span>
-                    </div>
-                  )}
-                </form>
-              )}
             </section>
 
-            {(showAddFrontmatter || showMigrateLegacyTags) && (
+            {showAddFrontmatter && (
               <section className="space-y-2" data-frontmatter-migration="1">
                 <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
                   YAML 文档属性
                 </div>
-                {showAddFrontmatter && (
-                  <button
-                    type="button"
-                    data-add-frontmatter="1"
-                    disabled={readOnly}
-                    onClick={onAddFrontmatter}
-                    title={readOnly ? "只读文档不能添加 YAML 文档属性" : "以当前展示标题和旧正文标签初始化 YAML；正文与路径保持不变"}
-                    className="w-full text-left px-2.5 py-2 rounded-md bg-t-bg/60 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    <FilePlus2 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                    <span>添加 YAML 文档属性</span>
-                  </button>
-                )}
-                {showMigrateLegacyTags && (
-                  <>
-                    <button
-                      type="button"
-                      data-migrate-legacy-tags="1"
-                      disabled={readOnly || !canMigrateLegacyTags}
-                      onClick={onMigrateLegacyTags}
-                      title={readOnly
-                        ? "只读文档不能迁移标签"
-                        : canMigrateLegacyTags
-                          ? `将 ${pendingLegacyTags.length} 个旧正文标签合并到 YAML tags；正文保持不变`
-                          : "YAML tags 结构不支持自动合并，请先在源码模式修复"}
-                      className="w-full text-left px-2.5 py-2 rounded-md bg-t-bg/60 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      <Hash className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                      <span>迁移 {pendingLegacyTags.length} 个旧正文标签到 YAML</span>
-                    </button>
-                    {!canMigrateLegacyTags && (
-                      <p className="text-[11px] text-[var(--danger)]" role="alert">
-                        tags 结构不支持自动合并，请先在源码模式修复。
-                      </p>
-                    )}
-                  </>
-                )}
+                <button
+                  type="button"
+                  data-add-frontmatter="1"
+                  disabled={readOnly}
+                  onClick={onAddFrontmatter}
+                  title={readOnly ? "只读文档不能添加 YAML 文档属性" : "以当前展示标题和旧正文标签初始化 YAML；正文与路径保持不变"}
+                  className="w-full text-left px-2.5 py-2 rounded-md bg-t-bg/60 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <FilePlus2 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                  <span>添加 YAML 文档属性</span>
+                </button>
                 <p className="text-[11px] leading-relaxed text-[var(--text-tertiary)]">
                   标签只在 YAML tags 中管理；正文 #tag 仅作为普通文本保留。
                 </p>

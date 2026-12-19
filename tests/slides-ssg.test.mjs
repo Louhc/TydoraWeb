@@ -296,7 +296,8 @@ test("SSG renders ordered slides, shared Markdown features, unique anchors and l
       assert.match(slidesCss, /\.slides-prose \.callout/);
       assert.match(slidesCss, /\.slides-prose \.tydora-math-block/);
       assert.match(slidesCss, /\.slide-has-image \.slide-content/);
-      assert.match(slidesCss, /linear-gradient\(100deg, rgba\(15, 23, 42, 0\.88\)/);
+      assert.match(slidesCss, /--slide-overlay-rgb: 15, 23, 42/);
+      assert.match(slidesCss, /--slide-overlay-rgb: 255, 255, 255/);
       assert.match(slidesCss, /calc\(var\(--slide-w\) \* 9 \/ 16\)/);
       assert.match(slidesCss, /\.slide-layout-default \.slides-prose/);
       assert.match(slidesCss, /\.slide-layout-center \.slide-content/);

@@ -16,7 +16,7 @@ import Sidebar from "./features/sidebar/Sidebar";
 import HeaderBar from "./features/toolbar/HeaderBar";
 import FormatToolbar from "./features/toolbar/FormatToolbar";
 import DemoNoticeBanner, { DEMO_NOTICE_STORAGE_KEY } from "./features/toolbar/DemoNoticeBanner";
-import RightDrawer, { type RightDrawerTab } from "./features/inspector/RightDrawer";
+import RightDrawer from "./features/inspector/RightDrawer";
 import SettingsModal, { type SettingsTabId } from "./features/settings/SettingsModal";
 import { DeleteModal, FindReplaceBar, ToastStack, type ToastItem } from "./features/overlays/Overlays";
 import MathDialog, { type MathDialogState } from "./features/overlays/MathDialog";
@@ -111,8 +111,23 @@ function Workspace({
 }: WorkspaceProps) {
   const layout = useSidebarLayout();
   const [mode, setMode] = useState<EditorMode>(() => settings.defaultMode);
-  const [rightTab, setRightTab] = useState<RightDrawerTab>("toc");
+  const { rightTab, setRightTab } = layout;
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(authRequired);
+  useEffect(() => {
+    if (authRequired || settingsOpen) return;
+    const controller = new AbortController();
+    const refresh = async () => {
+      const status = await notesApi.getAdminStatus(controller.signal).catch(() => null);
+      if (!controller.signal.aborted) setIsAdmin(Boolean(status?.isAdmin));
+    };
+    void refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", refresh);
+    };
+  }, [authRequired, settingsOpen]);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>("general");
 
   const openSettings = useCallback(
@@ -136,6 +151,7 @@ function Workspace({
     heading: string;
     description: string;
   } | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [composeDir, setComposeDir] = useState<string | null>(null);
   const [composeTitle, setComposeTitle] = useState("");
@@ -187,6 +203,15 @@ function Workspace({
   }, []);
 
   const store = useNoteStore({ autoSave: settings.autoSave, onToast: toast });
+  const unlockCurrentNote = async () => {
+    if (!isAdmin || unlocking || !store.currentNote?.protected) return { ok: false };
+    setUnlocking(true);
+    try {
+      return await store.unlockNoteProtection(store.activeSlug);
+    } finally {
+      setUnlocking(false);
+    }
+  };
   const templates = useTemplates({ onToast: toast });
   const notesRef = useRef(store.notes);
   notesRef.current = store.notes;
@@ -195,7 +220,7 @@ function Workspace({
   const handleSaveNow = useCallback(async () => {
     if (!store.activeSlug || store.readOnly) return;
     const saved = await store.flushSave();
-    toast(saved ? "已保存" : "保存失败，请点击顶部状态重试", saved ? "success" : "danger");
+    if (!saved) toast("保存失败，请点击顶部状态重试", "danger");
   }, [store.activeSlug, store.readOnly, store.flushSave, toast]);
 
   const creating = composeDir !== null;
@@ -329,7 +354,7 @@ function Workspace({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [layout.setRightOpen, mode, handleChangeMode, handleSaveNow, creating, store.activeSlug, store.readOnly, toast, isSlides, exportFormat, xhsOpen]);
+  }, [layout.setRightOpen, setRightTab, mode, handleChangeMode, handleSaveNow, creating, store.activeSlug, store.readOnly, toast, isSlides, exportFormat, xhsOpen]);
 
   useEffect(() => {
     if (!layout.isMobile || (!layout.leftOpen && !layout.rightOpen)) return;
@@ -851,7 +876,7 @@ function Workspace({
     setPageRequest(n => n + 1);
     setRightTab("meta");
     layout.setRightOpen(true);
-  }, [layout.setRightOpen]);
+  }, [layout.setRightOpen, setRightTab]);
 
   const handleInsertSlide = useCallback(() => {
     const editor = editorRef.current?.getEditor();
@@ -1024,7 +1049,8 @@ function Workspace({
         <HeaderBar
           leftOpen={layout.leftOpen} rightOpen={layout.rightOpen} mode={mode}
           activeSlug={store.activeSlug} displayTitle={store.displayTitle}
-          saveStatus={store.saveStatus} lastSaved={store.lastSaved} readOnly={store.readOnly}
+          onEditTitle={store.editDocumentTitle}
+          saveStatus={store.saveStatus} readOnly={store.readOnly}
           hasActiveNote={!creating && !!store.activeSlug}
           published={Boolean(store.currentNote?.published)}
           publishing={publishing}
@@ -1090,20 +1116,19 @@ function Workspace({
             <Lock className="w-3 h-3 shrink-0" />
             <span>
               {store.currentNote?.protected
-                ? "此文章已开启只读保护：可浏览，不可修改。"
+                ? "此文章已开启只读保护"
                 : "此文档当前不可修改。"}
             </span>
-            {store.currentNote?.protected && (
+            {store.currentNote?.protected && !isAdmin && <span>仅管理员可解除保护。</span>}
+            {store.currentNote?.protected && isAdmin && (
               <button
                 type="button"
                 data-banner-unlock="1"
-                onClick={() => {
-                  setRightTab("meta");
-                  layout.setRightOpen(true);
-                }}
+                disabled={unlocking}
+                onClick={() => void unlockCurrentNote()}
                 className="px-2 py-0.5 rounded bg-t-accent/15 hover:bg-t-accent/25 text-[var(--accent)] text-[10.5px] font-medium transition-colors cursor-pointer"
               >
-                前往右侧文档栏输入 Token 解除
+                解除只读
               </button>
             )}
           </div>
@@ -1242,6 +1267,7 @@ function Workspace({
         pulling={layout.pulling}
         pullWidth={layout.pullWidth}
         activeSlug={store.activeSlug}
+        activeDocId={store.activeDocId}
         currentNote={store.currentNote}
         md={store.md}
         hasActiveNote={!creating && !!store.activeSlug}
@@ -1261,7 +1287,7 @@ function Workspace({
          onPublish={(slug) => void store.publishNoteBySlug(slug)}
          onUnpublish={(slug) => void store.unpublishNoteBySlug(slug)}
         onEnableProtection={store.enableNoteProtection}
-        onUnlockProtection={store.unlockNoteProtection}
+        onUnlockProtection={isAdmin ? unlockCurrentNote : undefined}
         onOpenXhs={() => {
           restoreSource.current = mode === "source";
           if (mode === "source") handleChangeMode("wysiwym");
@@ -1278,7 +1304,6 @@ function Workspace({
           if (store.activeSlug) requestDeleteSelection({ slugs: [store.activeSlug], dirs: [] });
         }}
         onAddFrontmatter={store.addFrontmatter}
-        onMigrateLegacyTags={store.migrateLegacyTags}
         onHydrateIndexes={() => void store.hydrateUnindexedNotes()}
       />
       <SettingsModal

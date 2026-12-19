@@ -248,13 +248,11 @@ try {
   const sourceIncludes = async (text) => {
     await cdp.waitFor(`(() => { const content = document.querySelector(".cm-content"); if (!content) return false; const lines = [...content.querySelectorAll(".cm-line")]; return (lines.length ? lines.map((line) => line.textContent).join("\\n") : content.textContent).includes(${JSON.stringify(text)}); })()`, `源码包含 ${text}`);
   };
-  const openMore = async () => {
-    if (!await cdp.eval(`!!document.querySelector("[data-more-formats]")`)) await click('button[aria-label^="更多格式："]');
-    await cdp.waitFor(`!!document.querySelector("[data-more-formats]")`, "更多格式菜单");
-  };
-  const clickMore = async (label) => {
-    await openMore();
-    await click(`[data-more-formats] button[aria-label=${JSON.stringify(label)}]`);
+  const clickTool = async (label) => {
+    const selector = `.format-toolbar button[aria-label=${JSON.stringify(label)}]`;
+    await cdp.eval(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ inline: "nearest", block: "nearest" })`);
+    await sleep(100);
+    await click(selector);
   };
   const setFile = async (selector, filePath) => {
     const doc = await cdp.send("DOM.getDocument", { depth: 0 });
@@ -298,7 +296,7 @@ try {
     await setInput("#tydora-login-token", adminToken);
     await clickText("button", "进入写作台");
   }
-  await cdp.waitFor(`document.querySelector('[data-save-status="saved"]')?.textContent?.includes("已保存")`, "临时管理员进入工作台");
+  await cdp.waitFor(`!!document.querySelector('[data-save-status="saved"]')`, "临时管理员进入工作台");
   await measure("desktop-default");
   await shot("01-desktop-default.png");
   assert.equal(await cdp.eval(`document.querySelector('[data-display-title]')?.textContent`), "工作台示例");
@@ -415,18 +413,18 @@ try {
   await sourceIncludes("[示例链接](https://example.com)");
 
   await setSource("");
-  await clickMore("插入表格");
+  await clickTool("插入表格");
   await cdp.waitFor(`!!document.querySelector('[data-table-confirm="1"]')`, "表格对话框");
   await click('[data-table-confirm="1"]');
   await sourceIncludes("| 列 1 |");
 
   await setSource("");
-  await clickMore("插入行内公式");
+  await clickTool("插入行内公式");
   await setInput(".math-dialog-input", "x^2");
   await clickText('.math-dialog button', "确认");
   await sourceIncludes("$x^2$");
   await setSource("");
-  await clickMore("插入块级公式");
+  await clickTool("插入块级公式");
   await setInput(".math-dialog-input", "E=mc^2");
   await clickText('.math-dialog button', "确认");
   await sourceIncludes("$$\nE=mc^2\n$$");
@@ -435,30 +433,30 @@ try {
   await setFile('input[type="file"][accept^="image/"]', path.join(tmp, "pixel.png"));
   await sourceIncludes("![pixel](/assets/");
   await setSource("");
-  await clickMore("下划线样式");
+  await clickTool("下划线样式");
   await cdp.waitFor(`document.querySelector('.format-popover')?.textContent?.includes("清除下划线")`, "下划线浮层");
   await clickContains('.format-popover button', "波浪下划线");
   await sourceIncludes("{{Wavy|");
   await setSource("");
-  await clickMore("文字颜色");
+  await clickTool("文字颜色");
   await click('[data-color-id]');
   await sourceIncludes("{{Color|");
   await setSource("");
-  await clickMore("高亮底色");
+  await clickTool("高亮底色");
   await click('[data-hilite-id]');
   await sourceIncludes("{{Hilite|");
   await setSource("");
-  await clickMore("插入注音（Ruby）");
+  await clickTool("插入注音（Ruby）");
   await setInput('[data-ruby-base="1"]', "東京");
   await setInput('[data-ruby-rt="1"]', "とうきょう");
   await click('[data-ruby-confirm="1"]');
   await sourceIncludes("{{Ruby|東京|とうきょう}}");
-  await openMore();
+  await clickTool("文字颜色");
   await measure("format-popover-desktop");
   assert.equal(await cdp.eval(`(() => { const r = document.querySelector('.format-popover').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; })()`), true);
-  await shot("05-more-formats.png");
+  await shot("05-color-palette.png");
   await cdp.key("Escape", "Escape", 27);
-  results.interactions.push("常用格式、标题、链接及更多菜单中的表格/图片/公式/下划线/颜色/高亮/Ruby 全部执行");
+  results.interactions.push("常用格式、标题、链接及工具栏中的表格/图片/公式/下划线/颜色/高亮/Ruby 全部执行");
 
   await openCreate();
   assert.equal(await cdp.eval(`document.querySelector('[data-blank-template="1"]')?.getAttribute("aria-pressed")`), "true");
@@ -550,8 +548,8 @@ try {
   await viewport(390, 844);
   await measure("editor-390-light");
   await shot("08-editor-mobile-light.png");
-  assert.equal(await cdp.eval(`document.querySelector('[data-save-status]')?.textContent?.trim().length > 0`), true);
-  assert.equal(await cdp.eval(`document.querySelector(".format-toolbar").scrollWidth <= document.querySelector(".format-toolbar").clientWidth + 1`), true);
+  assert.equal(await cdp.eval(`!!document.querySelector('[data-save-status]')`), true);
+  assert.equal(await cdp.eval(`document.querySelector(".format-toolbar").scrollWidth > document.querySelector(".format-toolbar").clientWidth + 1`), true);
   await click('button[aria-label="切换左侧文章栏"]');
   await cdp.waitFor(`document.querySelector(".side-left")?.classList.contains("translate-x-0")`, "移动文件树打开");
   assert.equal(await cdp.eval(`document.querySelector(".side-right")?.classList.contains("translate-x-0") || false`), false);
@@ -572,10 +570,10 @@ try {
   assert.equal(await cdp.eval(`document.querySelector('button[aria-label="关闭右侧栏"]')?.getBoundingClientRect().width >= 44`), true);
   await shot("11-mobile-right-drawer.png");
   await click('button[aria-label="关闭右侧栏"]');
-  await openMore();
-  await measure("mobile-more-390");
+  await clickTool("文字颜色");
+  await measure("mobile-color-390");
   assert.equal(await cdp.eval(`(() => { const r = document.querySelector('.format-popover').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; })()`), true);
-  await shot("12-mobile-more-formats.png");
+  await shot("12-mobile-color-palette.png");
   await cdp.key("Escape", "Escape", 27);
   await viewport(320, 740);
   await measure("editor-320-light");
@@ -586,7 +584,7 @@ try {
   await click('[data-settings-theme="dark"]');
   await closeSettings();
   await shot("14-editor-mobile-dark.png");
-  results.interactions.push("320–1440px 新建页、390/320px 编辑器、互斥抽屉、触控目标、更多浮层和深浅主题");
+  results.interactions.push("320–1440px 新建页、390/320px 编辑器、互斥抽屉、触控目标、颜色浮层和深浅主题");
 
   await new Promise((resolve) => server.close(resolve));
   server = await startBlogServer({ rootDir, staticDir, port: 0, noAuth: true, basePath: "/demo", siteOrigin: "http://127.0.0.1" });
@@ -594,7 +592,7 @@ try {
   buildId = (await (await fetch(`${base}/demo/api/version`)).json()).buildId;
   await viewport(1280, 900);
   await navigate("/demo/edit/?file=welcome", `document.querySelector('[data-display-title]')?.textContent === "工作台示例"`);
-  assert.equal(await cdp.eval(`document.querySelector('[data-save-status]')?.textContent?.includes("已保存")`), true);
+  assert.equal(await cdp.eval(`!!document.querySelector('[data-save-status="saved"]')`), true);
   await openCreate();
   assert.equal(await cdp.eval(`document.querySelector('[data-blank-template="1"]')?.getAttribute("aria-pressed")`), "true");
   assert.equal(await cdp.eval(`document.querySelector('[data-doc-type="normal"]')?.dataset.active`), "1");

@@ -340,13 +340,13 @@ try {
   assert.equal(legacyEditorText.includes(" #legacy"), false);
   assert.equal(await page.eval(`!!document.querySelector(".md-tag, span[data-tag]")`), false);
   await page.eval(`document.querySelector("#right-tab-meta").click()`);
-  await waitFor(() => page.eval(`document.querySelector('[data-migrate-legacy-tags="1"]')?.textContent.includes("迁移 1 个")`), "已有 YAML 的旧标签迁移入口");
-  await page.eval(`document.querySelector('[data-migrate-legacy-tags="1"]').click()`);
-  const migratedLegacy = legacyMd.replace("tags: [yaml] # keep", "tags: [yaml, legacy] # keep");
-  await waitFor(async () => (await api("GET", "/api/notes/p03-legacy")).data.md === migratedLegacy, "已有 YAML 迁移保存");
-  assert.equal((await api("GET", "/api/notes/p03-legacy")).data.md.slice(-"#legacy\n\n#yaml\n".length), "#legacy\n\n#yaml\n");
-  assert.equal(await page.eval(`!!document.querySelector("[data-migrate-legacy-tags]")`), false);
-  console.log("[PASS] 已有 YAML 单独迁移、去重、幂等且正文逐字节不变");
+  async function assertMigrationHidden() {
+    await waitFor(() => page.eval('!!document.querySelector("#right-panel-meta .export-actions")'), "文档面板已打开");
+    assert.equal(await page.eval('!!document.querySelector("[data-frontmatter-migration]")'), false);
+  }
+  await assertMigrationHidden();
+  assert.equal((await api("GET", "/api/notes/p03-legacy")).data.md, legacyMd);
+  console.log("[PASS] 已有 YAML 时隐藏迁移区，旧正文标签保持原样");
 
   await navigate("p03-plain", "Legacy H1");
   assert.equal(await page.eval(`document.querySelector(".ProseMirror").editor.storage.markdown.getMarkdown()`), plainMd);
@@ -354,13 +354,12 @@ try {
   await page.eval(`document.querySelector('[data-add-frontmatter="1"]').click()`);
   const migratedPlain = "---\ntitle: Legacy H1\ntags: [old]\n---\n# Legacy H1\n\n#old\n\nPlain body";
   await waitFor(async () => (await api("GET", "/api/notes/p03-plain")).data.md === migratedPlain, "无 YAML 文档迁移保存");
+  await assertMigrationHidden();
   console.log("[PASS] 无 YAML 文档添加属性仍合并且保留旧正文");
 
   await navigate("p03-read-only", "Read Only");
   await page.eval(`document.querySelector("#right-tab-meta").click()`);
-  await waitFor(() => page.eval(`document.querySelector('[data-migrate-legacy-tags="1"]')?.disabled === true`), "只读迁移按钮禁用");
-  await page.eval(`document.querySelector('[data-migrate-legacy-tags="1"]').click()`);
-  await sleep(250);
+  await assertMigrationHidden();
   assert.equal((await api("GET", "/api/notes/p03-read-only")).data.md, readOnlyMd);
   const denied = await api("PUT", "/api/notes/p03-read-only", {
     title: "Read Only",
@@ -375,10 +374,10 @@ try {
     assert.equal((await api("POST", "/api/publish", { slug })).status, 200);
   }
   const home = await (await fetch(`${origin}/`)).text();
-  for (const tag of ["yaml-only", "search-two", "legacy", "deck-yaml"]) {
+  for (const tag of ["yaml-only", "search-two", "yaml", "deck-yaml"]) {
     assert.ok(home.includes(`data-tag="${tag}"`), `首页缺少 YAML 标签 ${tag}`);
   }
-  for (const tag of ["AI", "body-only", "page-only"]) {
+  for (const tag of ["AI", "legacy", "body-only", "page-only"]) {
     assert.equal(home.includes(`data-tag="${tag}"`), false, `首页误入正文/单页标签 ${tag}`);
   }
   const article = await (await fetch(`${origin}/p03-editor.html`)).text();

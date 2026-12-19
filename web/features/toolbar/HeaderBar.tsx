@@ -1,13 +1,10 @@
+import { useState } from "react";
 import {
   AlertCircle,
-  Check,
-  ChevronRight,
   Code2,
   Eye,
   FileText,
-  Folder,
   Loader2,
-  Lock,
   PanelLeft,
   PanelRight,
   RefreshCw,
@@ -23,8 +20,8 @@ interface HeaderBarProps {
   mode: EditorMode;
   activeSlug: string;
   displayTitle: string;
+  onEditTitle: (title: string) => void;
   saveStatus: SaveStatus;
-  lastSaved: string;
   readOnly: boolean;
   hasActiveNote: boolean;
   published?: boolean;
@@ -36,13 +33,54 @@ interface HeaderBarProps {
   onPublish: () => void;
 }
 
+function DocumentTitle({
+  displayTitle, readOnly, onEditTitle,
+}: Pick<HeaderBarProps, "displayTitle" | "readOnly" | "onEditTitle">) {
+  const [editing, setEditing] = useState(false);
+  if (editing && !readOnly) {
+    return (
+      <input
+        autoFocus
+        aria-label="文档标题"
+        className="header-title-editor w-full min-w-0 rounded-md bg-[var(--bg-secondary)] text-center outline-1 outline-[var(--accent)]"
+        defaultValue={displayTitle}
+        onFocus={(event) => event.currentTarget.select()}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") event.currentTarget.value = displayTitle;
+          else if (event.key !== "Enter") return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.blur();
+        }}
+        onBlur={(event) => {
+          const title = event.currentTarget.value.trim();
+          setEditing(false);
+          if (title && title !== displayTitle) onEditTitle(title);
+        }}
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      data-display-title
+      disabled={readOnly}
+      title={readOnly ? displayTitle : `点击修改标题 · ${displayTitle}`}
+      className="max-w-full truncate rounded-md px-2 enabled:cursor-text enabled:hover:bg-[var(--bg-hover)] focus-visible:outline-[var(--accent)]"
+      onClick={() => setEditing(true)}
+    >
+      {displayTitle}
+    </button>
+  );
+}
+
 function SaveIndicator({
   status,
-  lastSaved,
   onSaveNow,
 }: {
   status: SaveStatus;
-  lastSaved: string;
   onSaveNow?: () => void;
 }) {
   if (status === "dirty" || status === "error") {
@@ -65,23 +103,11 @@ function SaveIndicator({
     );
   }
 
-  const saving = status === "saving";
+  if (status === "saved") return <span data-save-status="saved" hidden />;
   return (
-    <div
-      data-save-status={status}
-      className={`min-h-8 px-1.5 inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap ${
-        saving ? "text-[var(--accent)]" : "text-[var(--text-secondary)]"
-      }`}
-    >
-      {saving ? (
-        <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
-      ) : (
-        <Check className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--status-published)" }} />
-      )}
-      <span>{saving ? "保存中…" : "已保存"}</span>
-      {!saving && lastSaved && lastSaved !== "--:--:--" && (
-        <span className="font-mono text-[10px] text-[var(--text-tertiary)] hidden xl:inline">{lastSaved}</span>
-      )}
+    <div data-save-status={status} className="min-h-8 px-1.5 inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap text-[var(--accent)]">
+      <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+      <span>保存中…</span>
     </div>
   );
 }
@@ -92,8 +118,8 @@ export default function HeaderBar({
   mode,
   activeSlug,
   displayTitle,
+  onEditTitle,
   saveStatus,
-  lastSaved,
   readOnly,
   hasActiveNote,
   published = false,
@@ -104,8 +130,6 @@ export default function HeaderBar({
   onSaveNow,
   onPublish,
 }: HeaderBarProps) {
-  const slugParts = activeSlug ? activeSlug.split("/") : [];
-  const dirPath = slugParts.length > 1 ? slugParts.slice(0, -1).join("/") : "";
   const frontendUrl = hasActiveNote && published && activeSlug ? buildPostFrontendUrl(activeSlug) : BLOG_FRONTEND_URL;
   const frontendLabel = hasActiveNote && published ? "前台查看已发布文章" : "打开博客前台主页";
 
@@ -125,56 +149,45 @@ export default function HeaderBar({
       </div>
 
       <div className="header-save flex items-center" role="status" aria-live="polite" aria-atomic="true">
-        {hasActiveNote && <SaveIndicator status={saveStatus} lastSaved={lastSaved} onSaveNow={onSaveNow} />}
+        {hasActiveNote && <SaveIndicator status={saveStatus} onSaveNow={onSaveNow} />}
       </div>
 
-      <div className="header-document min-w-0 flex items-center px-1 sm:px-3">
+      <div className="header-document min-w-0 flex items-center justify-center text-[13px] font-medium text-[var(--text-primary)]">
         {hasActiveNote && (
-          <div className="min-w-0 max-w-full w-full" title={`文档路径：${activeSlug}.tydora`}>
-            <div className="min-w-0 flex items-center gap-1 text-[13px] font-medium text-[var(--text-primary)]">
-              {dirPath && (
-                <>
-                  <span className="hidden lg:inline-flex items-center gap-1 text-[10px] font-normal text-[var(--text-tertiary)] truncate max-w-[120px] shrink-0">
-                    <Folder className="w-3 h-3 opacity-70 shrink-0" />
-                    <span className="truncate">{dirPath}</span>
-                  </span>
-                  <ChevronRight className="hidden lg:block w-3 h-3 text-t-muted/60 shrink-0" />
-                </>
-              )}
-              {readOnly && <Lock className="w-3 h-3 text-[var(--text-tertiary)] shrink-0" />}
-              <span data-display-title aria-label="博客展示标题" className="truncate">{displayTitle}</span>
-            </div>
+          <>
+            <DocumentTitle key={JSON.stringify([activeSlug, displayTitle, readOnly])}
+              displayTitle={displayTitle} readOnly={readOnly} onEditTitle={onEditTitle} />
             <span className="sr-only">文档路径：{activeSlug}.tydora</span>
-          </div>
+          </>
         )}
       </div>
 
-      <div className="header-actions flex items-center justify-end gap-1 sm:gap-1.5">
-        <div className="flex items-center p-0.5 rounded-md bg-[var(--bg-secondary)]" role="group" aria-label="编辑模式">
-          <button
-            type="button"
-            onClick={() => onChangeMode("wysiwym")}
-            disabled={!hasActiveNote}
-            aria-pressed={mode === "wysiwym"}
-            title="即时渲染 (Ctrl+/)"
-            className={`workspace-mode-button ${mode === "wysiwym" ? "workspace-mode-active" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>即时</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeMode("source")}
-            disabled={!hasActiveNote}
-            aria-pressed={mode === "source"}
-            title="源码模式 (Ctrl+/)"
-            className={`workspace-mode-button ${mode === "source" ? "workspace-mode-active" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}
-          >
-            <Code2 className="w-3.5 h-3.5" />
-            <span>源码</span>
-          </button>
-        </div>
+      <div className="header-mode flex items-center p-0.5 rounded-md bg-[var(--bg-secondary)]" role="group" aria-label="编辑模式">
+        <button
+          type="button"
+          onClick={() => onChangeMode("wysiwym")}
+          disabled={!hasActiveNote}
+          aria-pressed={mode === "wysiwym"}
+          title="即时渲染 (Ctrl+/)"
+          className={`workspace-mode-button ${mode === "wysiwym" ? "workspace-mode-active" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}
+        >
+          <FileText className="w-3.5 h-3.5" />
+          <span>即时</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onChangeMode("source")}
+          disabled={!hasActiveNote}
+          aria-pressed={mode === "source"}
+          title="源码模式 (Ctrl+/)"
+          className={`workspace-mode-button ${mode === "source" ? "workspace-mode-active" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}
+        >
+          <Code2 className="w-3.5 h-3.5" />
+          <span>源码</span>
+        </button>
+      </div>
 
+      <div className="header-actions flex items-center justify-end gap-1 sm:gap-1.5">
         <button
           type="button"
           data-frontend-url={frontendUrl}
@@ -184,31 +197,31 @@ export default function HeaderBar({
           className="workspace-preview-button"
         >
           <Eye className="w-3.5 h-3.5" />
-          <span className="hidden min-[480px]:inline">前台</span>
+          <span>前台</span>
         </button>
 
         <button
           type="button"
           onClick={onPublish}
           disabled={readOnly || !hasActiveNote || publishing}
-          title={published ? "保存并重新发布当前文章" : "保存并正式发布当前文章"}
+          title={published ? "保存并重发当前文章" : "保存并正式发布当前文章"}
           className="workspace-publish-button"
         >
           <Send className="w-3.5 h-3.5" />
-          <span>{publishing ? "发布中" : published ? "重新发布" : "发布"}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleRight}
-          title="右侧工具栏（搜索 · 大纲 · 文档）"
-          aria-label="切换右侧栏"
-          aria-expanded={rightOpen}
-          className={`workspace-icon-button ${rightOpen ? "text-[var(--accent)] bg-[var(--bg-hover)]" : "text-[var(--text-secondary)]"}`}
-        >
-          <PanelRight className="w-4 h-4" />
+          <span>{publishing ? "发布中" : published ? "重发" : "发布"}</span>
         </button>
       </div>
+
+      <button
+        type="button"
+        onClick={onToggleRight}
+        title="右侧工具栏（搜索 · 大纲 · 文档）"
+        aria-label="切换右侧栏"
+        aria-expanded={rightOpen}
+        className={`header-trailing workspace-icon-button ${rightOpen ? "text-[var(--accent)] bg-[var(--bg-hover)]" : "text-[var(--text-secondary)]"}`}
+      >
+        <PanelRight className="w-4 h-4" />
+      </button>
     </header>
   );
 }

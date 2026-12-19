@@ -155,6 +155,44 @@ try {
   await cdp.send("Page.navigate", { url: `${base}/edit/` });
   await cdp.waitFor(`Boolean(document.querySelector(".ProseMirror"))`, "首次进入后台编辑器加载");
 
+  const toggle = 'button[aria-label="切换右侧栏"]';
+  const click = selector => cdp.eval(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const checkTab = (tab, open) => cdp.waitFor(
+    `document.querySelector('#right-tab-${tab}')?.getAttribute("aria-selected") === "true" &&
+      document.querySelector('${toggle}')?.getAttribute("aria-expanded") === "${open}"`,
+    `右栏恢复 ${tab}，展开状态 ${open}`,
+  );
+  async function reloadEditor() {
+    await cdp.eval("window.beforeReload = true");
+    await cdp.send("Page.reload");
+    await cdp.waitFor('!window.beforeReload && !!document.querySelector(".ProseMirror")', "刷新后编辑器加载");
+  }
+
+  await checkTab("toc", false);
+  await click(toggle);
+  await click("#right-tab-meta");
+  await checkTab("meta", true);
+  await click(toggle);
+  await checkTab("meta", false);
+  await click(toggle);
+  await checkTab("meta", true);
+  await reloadEditor();
+  await checkTab("meta", true);
+  await click(toggle);
+  await checkTab("meta", false);
+  await reloadEditor();
+  await checkTab("meta", false);
+  await click(toggle);
+  await checkTab("meta", true);
+  for (const tab of ["search", "toc"]) {
+    await click("#right-tab-" + tab);
+    await reloadEditor();
+    await checkTab(tab, true);
+  }
+  await click(toggle);
+  await checkTab("toc", false);
+  console.log("[PASS] 右栏文档、搜索、大纲在收起重开和刷新后恢复");
+
   const switched = await cdp.eval(`(() => {
     const items = Array.from(document.querySelectorAll("aside button, aside [role='treeitem'], [data-note-slug]"));
     const betaBtn = items.find((el) => (el.textContent || "").includes("beta") || (el.getAttribute("data-note-slug") === "beta"));

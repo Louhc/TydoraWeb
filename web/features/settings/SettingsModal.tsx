@@ -444,9 +444,10 @@ export default function SettingsModal({
     setAdminNotice("");
     try {
       const res = await notesApi.login(candidate);
+      if (!res.isAdmin) throw new Error("管理员密钥无效，请核对后重试");
       setAdminStatus({ authRequired: res.authRequired, isAdmin: Boolean(res.isAdmin) });
       setAdminTokenInput("");
-      setAdminNotice("管理员身份已生效，现在可以删除资源或修改受保护文档。");
+      setAdminNotice("管理员身份已生效，现在可以删除资源或解除只读保护。");
     } catch (err) {
       setAdminError(err instanceof Error && err.message ? err.message : "管理员密钥无效，请核对后重试");
     } finally {

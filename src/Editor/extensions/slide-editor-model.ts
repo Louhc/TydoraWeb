@@ -164,7 +164,7 @@ export function scrollToSlide(editor: Editor, pageIndex: number): boolean {
   } catch {
     return false;
   }
-  editor.commands.focus();
   editor.view.dispatch(editor.state.tr.setSelection(selection).scrollIntoView());
+  editor.commands.focus();
   return true;
 }

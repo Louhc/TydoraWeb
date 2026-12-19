@@ -24,7 +24,7 @@ async function createTempEnv() {
   };
 }
 
-test("P2-2: Demo enables protection without admin key like Prod; unlocking still requires admin key; protected notes block all mutations", async () => {
+test("P2-2: Demo enables protection without admin key like Prod; unlocking requires admin access; protected notes block all mutations", async () => {
   const env = await createTempEnv();
   const extraAdminTokenFile = path.join(env.tmp, "prod-admin-token");
   const prodAdminToken = "prod-master-secret-token-for-demo-admin";
@@ -126,7 +126,7 @@ test("P2-2: Demo enables protection without admin key like Prod; unlocking still
     });
     assert.equal(deleteFolderProtected.status, 403);
 
-    // 4. 未提供管理密钥或提供错误密钥时，不能解除只读保护
+    // 4. 访客无法解锁，请求体密钥不能代替管理员身份
     const guestUnlockNoToken = await fetch(`${base}/api/notes/protect`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: guestCookie },
@@ -137,15 +137,15 @@ test("P2-2: Demo enables protection without admin key like Prod; unlocking still
     const guestUnlock = await fetch(`${base}/api/notes/protect`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: guestCookie },
-      body: JSON.stringify({ slug: "box/guest-draft", protected: false, token: "wrong" }),
+      body: JSON.stringify({ slug: "box/guest-draft", protected: false, token: prodAdminToken }),
     });
     assert.equal(guestUnlock.status, 403);
 
-    // 5. 提供有效管理密钥（body.token）解除保护后：普通访客与管理员都可继续共享编辑
+    // 5. 管理员使用 Bearer解除保护后：普通访客与管理员都可继续共享编辑
     const adminUnlock = await fetch(`${base}/api/notes/protect`, {
       method: "POST",
-      headers: { "content-type": "application/json", cookie: guestCookie },
-      body: JSON.stringify({ slug: "box/guest-draft", protected: false, token: prodAdminToken }),
+      headers: { "content-type": "application/json", authorization: `Bearer ${prodAdminToken}` },
+      body: JSON.stringify({ slug: "box/guest-draft", protected: false }),
     });
     assert.equal(adminUnlock.status, 200);
     assert.equal((await adminUnlock.json()).protected, false);
@@ -180,7 +180,7 @@ test("P2-2: Demo enables protection without admin key like Prod; unlocking still
   }
 });
 
-test("P2-2: Prod and Demo share identical protection UI flow (no-token enable, token-gated unlock)", async () => {
+test("P2-2: Prod and Demo share identical protection UI flow (no-token enable, admin session unlock)", async () => {
   const env = await createTempEnv();
   const server = await startBlogServer({
     rootDir: env.rootDir,
@@ -220,18 +220,18 @@ test("P2-2: Prod and Demo share identical protection UI flow (no-token enable, t
     });
     assert.equal(lockRes.status, 200);
 
-    // 解除保护仍需核对管理 token 防误触
+    // 正式版拒绝未登录请求，已登录管理员直接解除保护
     const unlockBad = await fetch(`${base}/api/notes/protect`, {
       method: "POST",
-      headers: { "content-type": "application/json", cookie },
-      body: JSON.stringify({ slug: "prod-doc", protected: false, token: "wrong" }),
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ slug: "prod-doc", protected: false }),
     });
-    assert.equal(unlockBad.status, 403);
+    assert.equal(unlockBad.status, 401);
 
     const unlockOk = await fetch(`${base}/api/notes/protect`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie },
-      body: JSON.stringify({ slug: "prod-doc", protected: false, token }),
+      body: JSON.stringify({ slug: "prod-doc", protected: false }),
     });
     assert.equal(unlockOk.status, 200);
 
@@ -247,7 +247,7 @@ test("P2-2: Prod and Demo share identical protection UI flow (no-token enable, t
     });
     assert.equal(editAfter.status, 200);
 
-    // 前端 UI 校验：Demo 与 Prod 使用一致的免密钥「开启只读保护」入口，解除仍统一要求输入管理密钥
+    // 前端 UI 校验：Demo 与 Prod 使用一致的免密钥「开启只读保护」入口，解除使用管理员会话
     const sidebarSrc = await readFile(path.join(REPO_ROOT, "web", "features", "sidebar", "Sidebar.tsx"), "utf8");
     const rightDrawerSrc = await readFile(path.join(REPO_ROOT, "web", "features", "inspector", "RightDrawer.tsx"), "utf8");
     assert.doesNotMatch(sidebarSrc, /!IS_DEMO[\s\S]{0,120}开启只读保护/, "Sidebar must not gate enable protection menu behind !IS_DEMO");
@@ -255,7 +255,7 @@ test("P2-2: Prod and Demo share identical protection UI flow (no-token enable, t
     assert.doesNotMatch(rightDrawerSrc, /data-enable-protect-token="1"/, "RightDrawer must not require an admin token input to enable protection");
     assert.doesNotMatch(rightDrawerSrc, /\bIS_DEMO\b/, "RightDrawer protection UI must not branch on IS_DEMO");
     assert.match(rightDrawerSrc, /data-enable-protect=\{!currentNote\?\.protected \? "1" : undefined\}/, "Only unprotected notes expose the enable switch");
-    assert.match(rightDrawerSrc, /currentNote\?\.protected && activeSlug && onUnlockProtection/, "RightDrawer must unlock only the current protected note");
+    assert.doesNotMatch(rightDrawerSrc, /data-unlock-token-input/);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await rm(env.tmp, { recursive: true, force: true });

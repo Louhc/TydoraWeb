@@ -360,9 +360,7 @@ export async function handleNoteRoutes(ctx) {
   }
 
   // 开启/解除只读保护 POST /api/notes/protect
-  // 权限模型（Demo 与正式版保持一致）：
-  // - 开启只读保护：正式版已登录管理员与 Demo 模式均可直接开启，无需额外输入管理密钥；
-  // - 解除只读保护：正式版与 Demo 模式均需核对管理密钥（body.token；Demo 兼容管理员 Bearer 头）防误操作。
+  // Demo 访客可开启保护，解除始终要求管理员会话或管理员 Bearer。
   if (req.method === "POST" && seg[0] === "notes" && seg[1] === "protect" && seg.length === 2) {
     if (!ensureFreshClient() || !enforceDemoRate()) return true;
 
@@ -380,44 +378,20 @@ export async function handleNoteRoutes(ctx) {
         return { status: 404, payload: { error: "not found", message: "文章不存在" } };
       }
 
-      const isAdminHeader = await auth.hasAdminAccess(req);
-      const tokenValid = await auth.verifyAdminToken(body.token);
-
-      if (wantProtected) {
-        if (!auth.noAuth && !isAdminHeader && !tokenValid) {
-          return {
-            status: 403,
-            payload: {
-              error: "admin_required",
-              message: "仅管理员可变更只读保护状态",
-            },
-          };
-        }
-        await auth.setProtected(slug, true);
-        if (auth.noAuth) {
-          await vault.setMetaEntry(slug, { owner: auth.ADMIN_OWNER });
-        } else if (vault.getMetaEntry(slug)?.owner) {
-          await vault.setMetaEntry(slug, { owner: "" });
-        }
-        console.log(`[protect] ${slug} protected=true`);
-        return { status: 200, payload: { ok: true, slug, protected: true } };
-      }
-
-      // 解除只读保护：正式版与 Demo 均要求输入管理 Token 防误触（Demo 兼容管理员 Bearer 头）
-      if (!tokenValid && !(auth.noAuth && isAdminHeader)) {
+      if (!isAdmin && (!auth.noAuth || !wantProtected)) {
         return {
           status: 403,
-          payload: { error: "invalid_token", message: "管理密钥不正确，无法解除只读保护" },
+          payload: { error: "admin_required", message: "仅管理员可解除只读保护" },
         };
       }
-      await auth.setProtected(slug, false);
+      await auth.setProtected(slug, wantProtected);
       if (auth.noAuth) {
         await vault.setMetaEntry(slug, { owner: auth.ADMIN_OWNER });
       } else if (vault.getMetaEntry(slug)?.owner) {
         await vault.setMetaEntry(slug, { owner: "" });
       }
-      console.log(`[protect] ${slug} protected=false`);
-      return { status: 200, payload: { ok: true, slug, protected: false } };
+      console.log(`[protect] ${slug} protected=${wantProtected}`);
+      return { status: 200, payload: { ok: true, slug, protected: wantProtected } };
     });
 
     reply(result.status, result.payload);

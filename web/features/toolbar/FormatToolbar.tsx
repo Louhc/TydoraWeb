@@ -5,6 +5,8 @@ import {
   Bold,
   CheckSquare,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Code,
   Eraser,
   FileCode,
@@ -16,11 +18,11 @@ import {
   Link2,
   List,
   ListOrdered,
-  MoreHorizontal,
   Palette,
   Presentation,
   Quote,
   Sigma,
+  SquareSigma,
   Strikethrough,
   Table2,
   Waves,
@@ -85,7 +87,7 @@ export function collectToolbarScrollTargets(barEl: HTMLElement | null): {
   return { ancestorTargets, workspaceScope };
 }
 
-type PopoverKind = "heading" | "more" | "underline" | "color" | "hl";
+type PopoverKind = "heading" | "underline" | "color" | "hl";
 
 interface PopoverState {
   kind: PopoverKind;
@@ -191,7 +193,9 @@ function ToolBtn({
   expanded,
   onClick,
   onHoverTip,
+  disabled,
 }: {
+  disabled: boolean;
   icon?: React.ComponentType<{ className?: string }>;
   label?: string;
   tip: string;
@@ -215,11 +219,11 @@ function ToolBtn({
   return (
     <button
       type="button"
+      disabled={disabled}
       aria-label={shortcut ? `${tip} (${shortcut})` : tip}
       aria-pressed={active}
-      aria-haspopup={hasDropdown ? "menu" : undefined}
+      aria-haspopup={hasDropdown ? "dialog" : undefined}
       aria-expanded={hasDropdown ? Boolean(expanded) : undefined}
-      onMouseDown={(e) => e.preventDefault()}
       onMouseEnter={(e) => showTip(e.currentTarget)}
       onMouseLeave={() => onHoverTip(null)}
       onFocus={(e) => showTip(e.currentTarget)}
@@ -241,37 +245,6 @@ function ToolBtn({
   );
 }
 
-function MoreMenuItem({
-  icon: Icon,
-  label,
-  active = false,
-  onClick,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  label: string;
-  active?: boolean;
-  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      aria-label={label}
-      aria-pressed={active}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={onClick}
-      className={`w-full min-h-10 px-3 py-2 rounded-md text-left text-xs flex items-center gap-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
-        active
-          ? "text-[var(--accent)] bg-t-accent/15"
-          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-      }`}
-    >
-      <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-      <span>{label}</span>
-    </button>
-  );
-}
-
 export default function FormatToolbar({
   cmdCtx,
   editor = null,
@@ -287,6 +260,94 @@ export default function FormatToolbar({
   const popoverRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const popoverOpen = popover !== null;
+
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    const frame = bar?.parentElement;
+    if (!bar || !frame) return;
+
+    const update = () => {
+      // 按包含箭头的整行宽度判定是否溢出，避免箭头本身导致无法收起。
+      const overflow = bar.scrollWidth > frame.clientWidth + 1;
+      setCanScrollLeft(overflow && bar.scrollLeft > 1);
+      setCanScrollRight(overflow && bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(frame);
+    observer.observe(bar);
+    for (const button of bar.querySelectorAll("button")) observer.observe(button);
+    bar.addEventListener("scroll", update, { passive: true });
+    update();
+    return () => {
+      observer.disconnect();
+      bar.removeEventListener("scroll", update);
+    };
+  }, [slides, cmdCtx.mode]);
+
+  // 保留触控板原生横滚和浏览器缩放，普通鼠标滚轮用于浏览溢出的工具。
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY || bar.scrollWidth <= bar.clientWidth) return;
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 32
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? bar.clientWidth : 1;
+      event.preventDefault();
+      bar.scrollLeft += event.deltaY * unit;
+    };
+    bar.addEventListener("wheel", onWheel, { passive: false });
+    return () => bar.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // 在原按钮上捕获鼠标，短按保持点击语义，横向拖动后拦截松手产生的 click。
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    let drag: { id: number; x: number; left: number } | null = null;
+    let dragged = false;
+    const start = (event: PointerEvent) => {
+      dragged = false;
+      if (event.pointerType !== "mouse" || event.button !== 0 || bar.scrollWidth <= bar.clientWidth) return;
+      const target = event.target instanceof Element ? event.target.closest("button") : null;
+      (target ?? bar).setPointerCapture(event.pointerId);
+      drag = { id: event.pointerId, x: event.clientX, left: bar.scrollLeft };
+    };
+    const move = (event: PointerEvent) => {
+      if (drag?.id !== event.pointerId) return;
+      const dx = event.clientX - drag.x;
+      if (!dragged) {
+        if (Math.abs(dx) < 5) return;
+        dragged = true;
+        bar.dataset.dragging = "true";
+        setTooltip(null);
+        setPopover(null);
+      }
+      bar.scrollLeft = drag.left - dx;
+    };
+    const end = (event: PointerEvent) => {
+      if (drag?.id !== event.pointerId) return;
+      drag = null;
+      delete bar.dataset.dragging;
+    };
+    const preventDragClick = (event: MouseEvent) => {
+      if (!dragged || event.detail === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      dragged = false;
+    };
+    bar.addEventListener("pointerdown", start);
+    bar.addEventListener("pointermove", move);
+    bar.addEventListener("lostpointercapture", end);
+    bar.addEventListener("click", preventDragClick, true);
+    return () => {
+      bar.removeEventListener("pointerdown", start);
+      bar.removeEventListener("pointermove", move);
+      bar.removeEventListener("lostpointercapture", end);
+      bar.removeEventListener("click", preventDragClick, true);
+    };
+  }, []);
 
   // 切换文章、切换编辑模式或进入只读态时，立即关闭工具栏浮层与提示，防止跨文档残留
   useEffect(() => {
@@ -334,7 +395,7 @@ export default function FormatToolbar({
 
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node | null;
-      if (target && (barRef.current?.contains(target) || popoverRef.current?.contains(target))) {
+      if (target && (popoverRef.current?.contains(target) || (target instanceof Element && target.closest(".format-tool-button[aria-haspopup]")))) {
         return;
       }
       closeOverlays();
@@ -428,22 +489,26 @@ export default function FormatToolbar({
     void uploadAndInsertImage(cmdCtx, file);
   };
 
+  const toolProps = { disabled, onHoverTip: setTooltip };
   const sep = <div className="format-toolbar-separator h-4 w-px bg-t-border/60 mx-1 shrink-0" aria-hidden="true" />;
   const slideShortcut = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
     ? "⌘+Enter"
     : "Ctrl+Enter";
 
-  return (
+  const toolbar = (
     <div
       ref={barRef}
       role="toolbar"
       aria-label="编辑格式工具栏"
+      onMouseDown={(event) => {
+        if (event.button === 0 && event.currentTarget.contains(event.target as Node)) event.preventDefault();
+      }}
       onScroll={() => {
         if (popover) setPopover(null);
         if (tooltip) setTooltip(null);
       }}
-      className={`format-toolbar px-2 sm:px-4 py-1 bg-t-panel/55 border-b border-t-border/25 flex items-center gap-0.5 flex-wrap overflow-visible shrink-0 z-10 ${
-        disabled ? "pointer-events-none opacity-40" : ""
+      className={`format-toolbar px-2 sm:px-4 py-1 flex flex-1 items-center gap-0.5 min-w-0 flex-nowrap overflow-x-auto overflow-y-hidden no-scrollbar overscroll-x-contain ${
+        disabled ? "opacity-40 [&>button]:pointer-events-none" : ""
       }`}
     >
       <input
@@ -460,7 +525,7 @@ export default function FormatToolbar({
         tip="加粗"
         shortcut="⌘B"
         active={active.bold}
-        onHoverTip={setTooltip}
+        {...toolProps}
         onClick={() => runInlineFormat(cmdCtx, "bold")}
       />
       <ToolBtn
@@ -468,14 +533,14 @@ export default function FormatToolbar({
         tip="斜体"
         shortcut="⌘I"
         active={active.italic}
-        onHoverTip={setTooltip}
+        {...toolProps}
         onClick={() => runInlineFormat(cmdCtx, "italic")}
       />
       <ToolBtn
         icon={Strikethrough}
         tip="删除线"
         active={active.strike}
-        onHoverTip={setTooltip}
+        {...toolProps}
         onClick={() => runInlineFormat(cmdCtx, "strike")}
       />
       <ToolBtn
@@ -483,7 +548,7 @@ export default function FormatToolbar({
         tip="行内代码"
         shortcut="⌘E"
         active={active.code}
-        onHoverTip={setTooltip}
+        {...toolProps}
         onClick={() => runInlineFormat(cmdCtx, "code")}
       />
 
@@ -497,35 +562,35 @@ export default function FormatToolbar({
         active={popover?.kind === "heading" || active.headingLevel !== null}
         hasDropdown
         expanded={popover?.kind === "heading"}
-        onHoverTip={setTooltip}
+        {...toolProps}
         onClick={(e) => togglePopover("heading", 136, e)}
       />
       <ToolBtn
         icon={List}
         tip="无序列表"
         active={active.bullet}
-        onHoverTip={setTooltip}
+        {...toolProps}
         onClick={() => runBlockFormat(cmdCtx, "bullet")}
       />
       <ToolBtn
         icon={ListOrdered}
         tip="有序列表"
         active={active.ordered}
-        onHoverTip={setTooltip}
+        {...toolProps}
         onClick={() => runBlockFormat(cmdCtx, "ordered")}
       />
       <ToolBtn
         icon={CheckSquare}
         tip="任务列表"
         active={active.task}
-        onHoverTip={setTooltip}
+        {...toolProps}
         onClick={() => runBlockFormat(cmdCtx, "task")}
       />
       <ToolBtn
         icon={Quote}
         tip="引用块"
         active={active.quote}
-        onHoverTip={setTooltip}
+        {...toolProps}
         onClick={() => runBlockFormat(cmdCtx, "quote")}
       />
 
@@ -536,7 +601,7 @@ export default function FormatToolbar({
         icon={FileCode}
         tip="代码块"
         active={active.codeblock}
-        onHoverTip={setTooltip}
+        {...toolProps}
         onClick={() => runBlockFormat(cmdCtx, "codeblock")}
       />
       <ToolBtn
@@ -544,33 +609,57 @@ export default function FormatToolbar({
         tip="超链接"
         shortcut="⌘K"
         active={active.link}
-        onHoverTip={setTooltip}
+        {...toolProps}
         onClick={() => runInsertLink(cmdCtx)}
       />
       {sep}
 
       {slides && cmdCtx.mode === "wysiwym" && (
         <>
-          {sep}
           <ToolBtn
             icon={Presentation}
             tip="插入下一页"
             shortcut={slideShortcut}
-            onHoverTip={setTooltip}
+            {...toolProps}
             onClick={() => onInsertSlide?.()}
           />
+          {sep}
         </>
       )}
 
+      <ToolBtn {...toolProps} icon={ImageIcon} tip="上传图片" onClick={() => fileRef.current?.click()} />
+      <ToolBtn {...toolProps} icon={Table2} tip="插入表格" onClick={() => runBlockFormat(cmdCtx, "table")} />
+      <ToolBtn {...toolProps} icon={Sigma} tip="插入行内公式" onClick={() => runInsertMath(cmdCtx, false)} />
+      <ToolBtn {...toolProps} icon={SquareSigma} tip="插入块级公式" onClick={() => runInsertMath(cmdCtx, true)} />
+      {sep}
       <ToolBtn
-        icon={MoreHorizontal}
-        tip="更多格式：图片、表格、公式、颜色与注音"
-        active={popover?.kind === "more" || active.underline || active.textColor || active.highlight}
+        {...toolProps}
+        icon={Waves}
+        tip="下划线样式"
+        active={active.underline}
         hasDropdown
-        expanded={popover?.kind === "more"}
-        onHoverTip={setTooltip}
-        onClick={(e) => togglePopover("more", 232, e)}
+        expanded={popover?.kind === "underline"}
+        onClick={(e) => togglePopover("underline", 156, e)}
       />
+      <ToolBtn
+        {...toolProps}
+        icon={Palette}
+        tip="文字颜色"
+        active={active.textColor}
+        hasDropdown
+        expanded={popover?.kind === "color"}
+        onClick={(e) => togglePopover("color", 176, e)}
+      />
+      <ToolBtn
+        {...toolProps}
+        icon={Highlighter}
+        tip="高亮底色"
+        active={active.highlight}
+        hasDropdown
+        expanded={popover?.kind === "hl"}
+        onClick={(e) => togglePopover("hl", 176, e)}
+      />
+      <ToolBtn {...toolProps} icon={FileText} tip="插入注音（Ruby）" onClick={() => runInsertRuby(cmdCtx)} />
 
       {/* 零延迟自定义悬浮提示（含快捷键角标） */}
       {tooltip &&
@@ -601,39 +690,11 @@ export default function FormatToolbar({
           <div
             ref={popoverRef}
             style={{ left: popover.left, top: popover.top }}
-            role={popover.kind === "more" ? "menu" : "dialog"}
-            aria-label={popover.kind === "more" ? "更多格式" : "格式选项"}
+            role="dialog"
+            aria-label="格式选项"
             className="format-popover fixed z-50 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)] overflow-y-auto"
             onMouseDown={(e) => e.preventDefault()}
           >
-            {popover.kind === "more" && (
-              <div className="w-[232px] rounded-lg bg-[var(--bg-surface)] border border-t-border/60 shadow-xl p-1.5" data-more-formats="1">
-                <MoreMenuItem icon={ImageIcon} label="上传图片" onClick={() => {
-                  setPopover(null);
-                  fileRef.current?.click();
-                }} />
-                <MoreMenuItem icon={Table2} label="插入表格" onClick={() => {
-                  setPopover(null);
-                  runBlockFormat(cmdCtx, "table");
-                }} />
-                <MoreMenuItem icon={Sigma} label="插入行内公式" onClick={() => {
-                  setPopover(null);
-                  runInsertMath(cmdCtx, false);
-                }} />
-                <MoreMenuItem icon={Sigma} label="插入块级公式" onClick={() => {
-                  setPopover(null);
-                  runInsertMath(cmdCtx, true);
-                }} />
-                <div className="my-1 border-t border-t-border/40" />
-                <MoreMenuItem icon={Waves} label="下划线样式" active={active.underline} onClick={(e) => togglePopover("underline", 156, e)} />
-                <MoreMenuItem icon={Palette} label="文字颜色" active={active.textColor} onClick={(e) => togglePopover("color", 176, e)} />
-                <MoreMenuItem icon={Highlighter} label="高亮底色" active={active.highlight} onClick={(e) => togglePopover("hl", 176, e)} />
-                <MoreMenuItem icon={FileText} label="插入注音（Ruby）" onClick={() => {
-                  setPopover(null);
-                  runInsertRuby(cmdCtx);
-                }} />
-              </div>
-            )}
             {popover.kind === "heading" && (
               <div className="w-34 rounded-lg bg-[var(--bg-surface)] border border-t-border/60 shadow-xl py-1">
                 {[1, 2, 3].map((lvl) => (
@@ -781,6 +842,39 @@ export default function FormatToolbar({
           </div>,
           document.body,
         )}
+    </div>
+  );
+
+  const scrollButton = (direction: -1 | 1) => {
+    if (!canScrollLeft && !canScrollRight) return null;
+    const left = direction === -1;
+    const Arrow = left ? ChevronLeft : ChevronRight;
+    return (
+      <button
+        type="button"
+        aria-label={left ? "向左滚动格式工具栏" : "向右滚动格式工具栏"}
+        disabled={left ? !canScrollLeft : !canScrollRight}
+        className="flex w-7 shrink-0 items-center justify-center text-[var(--text-secondary)] enabled:cursor-pointer enabled:hover:bg-[var(--bg-hover)] enabled:hover:text-[var(--accent)] disabled:opacity-30 focus-visible:outline-offset-[-3px]"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          const bar = barRef.current;
+          if (!bar) return;
+          bar.scrollBy({
+            left: direction * Math.max(40, bar.clientWidth - 48),
+            behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+          });
+        }}
+      >
+        <Arrow className="w-4 h-4" aria-hidden="true" />
+      </button>
+    );
+  };
+
+  return (
+    <div className="format-toolbar-frame flex min-w-0 shrink-0 z-10 bg-t-panel/55 border-b border-t-border/25">
+      {scrollButton(-1)}
+      {toolbar}
+      {scrollButton(1)}
     </div>
   );
 }

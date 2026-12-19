@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { startBlogServer } from "../server/index.mjs";
 
 const BROWSER_CANDIDATES = [
@@ -42,7 +42,8 @@ const browserProc = spawn(
   [
     "--headless=new",
     "--disable-gpu",
-    "--no-sandbox",
+    "--no-first-run",
+    "--no-default-browser-check",
     "--remote-debugging-port=0",
     `--user-data-dir=${profileDir}`,
     "--window-size=1280,900",
@@ -51,23 +52,17 @@ const browserProc = spawn(
   { stdio: ["ignore", "pipe", "pipe"] },
 );
 
-const wsUrl = await new Promise((resolve, reject) => {
-  let buf = "";
-  const onData = (chunk) => {
-    buf += chunk.toString();
-    const m = buf.match(/DevTools listening on (ws:\/\/[^\s]+)/);
-    if (m) {
-      browserProc.stderr.off("data", onData);
-      resolve(m[1]);
-    }
-  };
-  browserProc.stderr.on("data", onData);
-  setTimeout(() => reject(new Error("Browser CDP startup timeout")), 15000);
-});
-
-const debugOrigin = new URL(wsUrl).origin.replace(/^ws:/, "http:");
-
 async function connectTab() {
+  const portFile = path.join(profileDir, "DevToolsActivePort");
+  let debugPort;
+  for (let i = 0; i < 100; i++) {
+    const data = await readFile(portFile, "utf8").catch(() => "");
+    debugPort = Number(data.split("\n")[0]);
+    if (debugPort) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert(debugPort, "Browser CDP startup timeout");
+  const debugOrigin = `http://127.0.0.1:${debugPort}`;
   const targets = await (await fetch(`${debugOrigin}/json/list`)).json();
   const pageTarget = targets.find((t) => t.type === "page");
   assert(pageTarget, "No page target");
@@ -155,12 +150,6 @@ try {
 
       const ed = document.querySelector('.tiptap-editor .ProseMirror');
       if (!ed) throw new Error('ProseMirror editor not found');
-      const more = document.querySelector('.format-toolbar button[aria-label^="更多格式："]');
-      if (more) {
-        more.click();
-        await new Promise((r) => setTimeout(r, 80));
-      }
-
       const placeCaretInText = async (needle) => {
         const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
         let node;
@@ -186,7 +175,7 @@ try {
       const getToolbarState = () => {
         const bar = document.querySelector('.format-toolbar');
         const map = {};
-        for (const b of document.querySelectorAll('.format-toolbar button[aria-label], [data-more-formats] button[aria-label]')) {
+        for (const b of bar.querySelectorAll('button[aria-label]')) {
           const label = b.getAttribute('aria-label');
           const cs = getComputedStyle(b);
           map[label] = {
@@ -210,7 +199,7 @@ try {
   };
 
   // 1. 首屏加载第一篇文章后验证
-  const resA = await runScenario("第一篇文章", [
+  const resA = await runScenario("doc-a", [
     { needle: "甲篇加粗文本" },
     { needle: "甲篇斜体文本" },
   ]);
@@ -226,7 +215,7 @@ try {
   assert.equal(resA[1].state["加粗 (⌘B)"].pressed, false, "移出加粗后加粗按钮应熄灭");
 
   // 2. 切换至第二篇文章（触发 WebEditor key 重建）后逐项验证
-  const resB = await runScenario("第二篇文章", [
+  const resB = await runScenario("doc-b", [
     { needle: "乙篇二级标题" },
     { needle: "乙篇加粗" },
     { needle: "乙篇代码" },
@@ -252,6 +241,108 @@ try {
   assert.equal(resB[6].state["无序列表"].pressed, true, "切文章后无序列表按钮应点亮");
   assert.equal(resB[7].state["引用块"].pressed, true, "切文章后引用块按钮应点亮");
 
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const measure = () => ev(`(() => {
+    const bar = document.querySelector(".format-toolbar");
+    const buttons = [...bar.querySelectorAll("button")];
+    const rect = bar.getBoundingClientRect();
+    return {
+      width: bar.clientWidth, total: bar.scrollWidth, offset: bar.scrollLeft,
+      y: Math.round(rect.top + rect.height / 2), scrollbar: getComputedStyle(bar).scrollbarWidth,
+      rows: new Set(buttons.map(b => b.offsetTop)).size, count: buttons.length,
+      lastVisible: buttons.at(-1).getBoundingClientRect().right <= rect.right,
+    };
+  })()`);
+  const arrowState = () => ev(`[...document.querySelectorAll(".format-toolbar-frame > button")].map(b => b.disabled)`);
+  const clickArrow = async (side) => {
+    await ev(`document.querySelector(".format-toolbar-frame > button:${side}-child").click()`);
+    await pause(550);
+  };
+  const wide = await measure();
+  assert.deepEqual(await arrowState(), []);
+  assert.ok(wide.lastVisible && wide.rows === 1 && wide.count === 19, JSON.stringify(wide));
+  await send("Emulation.setDeviceMetricsOverride", { width: 920, height: 800, deviceScaleFactor: 1, mobile: false });
+  await pause(400);
+  const desktop = await measure();
+  assert.ok(desktop.total > desktop.width, JSON.stringify(desktop));
+  const selection = () => ev('document.querySelector(".ProseMirror").editor.state.selection.toJSON()');
+  const before = await selection();
+  const mouse = async (type, x) => {
+    const result = await send("Input.dispatchMouseEvent", {
+      type, x, y: desktop.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1,
+    });
+    assert.equal(result.error, undefined);
+  };
+  const heading = await ev(`(() => {
+    const rect = document.querySelector('.format-tool-button[aria-label="标题级别"]').getBoundingClientRect();
+    return Math.round(rect.left + rect.width / 2);
+  })()`);
+  const drag = async (from, to) => {
+    await mouse("mousePressed", from);
+    await mouse("mouseMoved", to);
+    await mouse("mouseReleased", to);
+    await pause(150);
+  };
+  await drag(heading, heading - 60);
+  const scrolled = await measure();
+  assert.ok(scrolled.offset > 0, JSON.stringify(scrolled));
+  assert.equal(await ev('!!document.querySelector(".format-popover")'), false);
+  await drag(heading, heading + 100);
+  assert.equal((await measure()).offset, 0);
+  assert.deepEqual(await selection(), before);
+  await drag(heading, heading + 2);
+  assert.equal(await ev('!!document.querySelector(".format-popover")'), true);
+  await mouse("mousePressed", heading);
+  await mouse("mouseReleased", heading);
+  await pause(120);
+  assert.equal(await ev('!!document.querySelector(".format-popover")'), false);
+  console.log("PASS desktop drag, selection and click", scrolled);
+  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await pause(450);
+  const narrow = await measure();
+  assert.equal(narrow.scrollbar, "none");
+  assert.ok(narrow.rows === 1 && narrow.total > narrow.width, JSON.stringify(narrow));
+  const savedSelection = await selection();
+  assert.deepEqual(await arrowState(), [true, false]);
+  await clickArrow("last");
+  assert.deepEqual(await arrowState(), [false, false]);
+  assert.ok((await measure()).offset > 0);
+  await clickArrow("last");
+  assert.ok((await measure()).lastVisible);
+  assert.deepEqual(await arrowState(), [false, true]);
+  await clickArrow("first");
+  await clickArrow("first");
+  assert.deepEqual(await arrowState(), [true, false]);
+  assert.deepEqual(await selection(), savedSelection);
+  console.log("PASS toolbar arrows, boundaries and selection");
+  await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 150, y: narrow.y, deltaX: 0, deltaY: 1200 });
+  await pause(300);
+  const end = await measure();
+  assert.ok(end.offset > 0 && end.lastVisible, JSON.stringify(end));
+  await ev('document.querySelector(".format-toolbar [aria-label=文字颜色]").click()');
+  await pause(120);
+  assert.ok(await ev(`(() => {
+    const rect = document.querySelector(".format-popover")?.getBoundingClientRect();
+    return rect && rect.left >= 0 && rect.right <= innerWidth;
+  })()`));
+  await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 150, y: narrow.y, deltaX: -1200, deltaY: 0 });
+  await pause(300);
+  assert.equal((await measure()).offset, 0);
+  assert.equal(await ev('!!document.querySelector(".format-popover")'), false);
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  for (const x of [300, 250, 200, 150, 100]) {
+    await send("Input.dispatchTouchEvent", {
+      type: x === 300 ? "touchStart" : "touchMove", touchPoints: [{ x, y: narrow.y }],
+    });
+    await pause(40);
+  }
+  await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await pause(250);
+  assert.ok((await measure()).offset > 0, "触摸滑动应横向滚动");
+  await send("Emulation.clearDeviceMetricsOverride");
+  await pause(450);
+  assert.deepEqual(await arrowState(), []);
+  console.log("PASS toolbar scroll", { wide, narrow, end });
   console.log("PASS probe-toolbar-active", {
     docAChecks: resA.length,
     docBChecks: resB.length,

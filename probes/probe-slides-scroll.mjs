@@ -858,13 +858,22 @@ try {
       if (page === 6) assert.equal(await cdp.eval(`document.querySelectorAll('#slide-6 .table-scroll thead th').length`), 3);
       if (page === 7) {
         assert((await cdp.eval(`getComputedStyle(document.querySelector('#slide-7 .slide')).backgroundImage`)).includes("/demo/assets/slide-background.svg"));
-        const backgroundContrast = await cdp.eval(`(() => {
-          const content = document.querySelector('#slide-7 .slide-content');
-          return { color: getComputedStyle(content).color, heading: getComputedStyle(content.querySelector('h2')).color, overlay: getComputedStyle(content).backgroundImage };
-        })()`);
-        assert.equal(backgroundContrast.color, "rgb(248, 250, 252)");
-        assert.equal(backgroundContrast.heading, "rgb(248, 250, 252)");
-        assert(backgroundContrast.overlay.includes("linear-gradient"), JSON.stringify(backgroundContrast));
+        for (const [theme, site, light] of [["auto", "white", true], ["light", "dark", true], ["dark", "white", false], ["auto", "dark", false]]) {
+          const contrast = await cdp.eval(`(() => {
+            const shell = document.querySelector('.slides-shell');
+            const root = document.documentElement;
+            const content = document.querySelector('#slide-7 .slide-content');
+            const previous = [shell.dataset.slidesTheme, root.dataset.theme];
+            shell.dataset.slidesTheme = '${theme}';
+            root.dataset.theme = '${site}';
+            const result = [getComputedStyle(content).color, getComputedStyle(content.querySelector('h2')).color, getComputedStyle(content).backgroundImage];
+            [shell.dataset.slidesTheme, root.dataset.theme] = previous;
+            return result;
+          })()`);
+          const text = light ? "rgb(0, 0, 0)" : "rgb(248, 250, 252)";
+          assert.deepEqual(contrast.slice(0, 2), [text, text], theme + "/" + site);
+          assert.ok(contrast[2].includes(light ? "rgba(255, 255, 255, 0.88)" : "rgba(15, 23, 42, 0.88)"), contrast[2]);
+        }
         assert.equal(await cdp.eval(`fetch('${base}/assets/slide-background.svg').then((response) => response.ok)`), true);
       }
       if (page === 8) assert.equal(await cdp.eval(`document.getElementById('slide-8').innerText.includes('P05-LONG-SLIDE-END')`), true);

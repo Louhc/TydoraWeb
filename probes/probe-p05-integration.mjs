@@ -419,11 +419,11 @@ try {
     const current = await demo.api("GET", "/notes/p05-paper");
     const currentMeta = shared.parsePaperMeta(current.data.md);
     persistedPage = currentMeta?.readingProgress?.pageIndex ?? -1;
-    if (persistedPage === 2 && await cdp.eval(`document.querySelector('[data-save-status="saved"]')?.textContent.includes('已保存')`)) break;
+    if (persistedPage === 2 && await cdp.eval(`!!document.querySelector('[data-save-status="saved"]')`)) break;
     await sleep(180);
   }
   assert.equal(persistedPage, 2, "重载前第三页阅读进度必须真实保存到 .tydora");
-  results.interactions.progressPersistedBeforeReload = "PDF 第 3 页已写入临时 .tydora，且工作台显示已保存";
+  results.interactions.progressPersistedBeforeReload = "PDF 第 3 页已写入临时 .tydora，且工作台保存完成";
 
   const verifyWorkspaceRestore = async (name, screenshot) => {
     await cdp.click('.paper-mobile-tabs button[aria-selected="false"]');

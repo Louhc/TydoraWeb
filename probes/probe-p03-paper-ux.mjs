@@ -312,7 +312,7 @@ try {
       assert.equal(response.status, 200);
       const current = await response.json();
       persistedPage = shared.parsePaperMeta(current.md)?.readingProgress?.pageIndex ?? -1;
-      if (persistedPage === pageNumber - 1 && await cdp.eval(`document.querySelector('[data-save-status="saved"]')?.textContent.includes('已保存')`)) break;
+      if (persistedPage === pageNumber - 1 && await cdp.eval(`!!document.querySelector('[data-save-status="saved"]')`)) break;
       await sleep(180);
     }
     assert.equal(persistedPage, pageNumber - 1, `重载前第 ${pageNumber} 页阅读进度必须真实保存`);
@@ -611,7 +611,7 @@ try {
   await shot("12-workspace-mobile-more");
   results.interactions.workspaceMobile = "手机默认适应宽度、44px 触控目标、滚动恢复及引用/替换入口均正常";
   await persistWorkspacePage(3);
-  results.interactions.progressPersistedBeforeReload = "手机重载前已通过临时 API 确认第 2 页和第 3 页进度落盘，并显示已保存";
+  results.interactions.progressPersistedBeforeReload = "手机重载前已通过临时 API 确认第 2 页和第 3 页进度落盘，并确认保存完成";
   const workspacePageBeforeDark = await cdp.eval(`Number(document.querySelector('.pdf-page-input input').value)`);
   assert.equal(workspacePageBeforeDark, 3);
   await cdp.eval(`localStorage.setItem('tydora-web-theme', 'black-yellow')`);

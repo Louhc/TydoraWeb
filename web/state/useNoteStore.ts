@@ -5,7 +5,6 @@ import {
   extractRawFrontmatterBlock,
   mergeLegacyTags,
   patchDocumentMetadata,
-  readDocumentMetadata,
 } from "@shared/frontmatter-format";
 import { useAutoSave } from "./useAutoSave";
 import { createTabSyncBus, type TabSyncBus } from "./tabSync";
@@ -185,6 +184,7 @@ export function useNoteStore({
 
   const {
     status: saveStatus,
+    getKnownVersion,
     lastSaved,
     schedule: scheduleSave,
     flush: flushSave,
@@ -491,28 +491,18 @@ export function useNoteStore({
     [isSlugDeleting, scheduleEditBroadcast, scheduleSave],
   );
 
-  const addFrontmatter = useCallback(() => {
+  const updateDocumentTitle = useCallback((title?: string) => {
     const slug = activeSlugRef.current;
     const currentMd = mdRef.current;
     if (!slug || readOnlyRef.current || clientOutdatedRef.current || conflictSlugRef.current === slug) return;
-    if (extractRawFrontmatterBlock(currentMd) || /^[^\S\n]*---[ \t]*\r?(?:\n|$)/.test(currentMd)) return;
+    const existing = extractRawFrontmatterBlock(currentMd);
+    if (existing && title === undefined) return;
     const nextMd = patchDocumentMetadata(currentMd, {
-      title: resolveNoteDisplayTitle(slug, titleRef.current, currentMd),
-      tags: mergeLegacyTags(currentMd),
+      title: title ?? resolveNoteDisplayTitle(slug, titleRef.current, currentMd),
+      tags: existing ? undefined : mergeLegacyTags(currentMd),
     });
     if (nextMd !== currentMd) editMd(nextMd);
-  }, [editMd]);
-
-  const migrateLegacyTags = useCallback(() => {
-    const slug = activeSlugRef.current;
-    const currentMd = mdRef.current;
-    if (!slug || readOnlyRef.current || clientOutdatedRef.current || conflictSlugRef.current === slug) return;
-    if (!extractRawFrontmatterBlock(currentMd)) return;
-    const currentTags = readDocumentMetadata(currentMd).tags;
-    const mergedTags = mergeLegacyTags(currentMd);
-    if (currentTags.length === mergedTags.length && currentTags.every((tag, index) => tag === mergedTags[index])) return;
-    const nextMd = patchDocumentMetadata(currentMd, { tags: mergedTags });
-    if (nextMd !== currentMd) editMd(nextMd);
+    else onToastRef.current("无法更新文档，请检查源码中的 YAML 头部", "danger");
   }, [editMd]);
 
   const createNote = useCallback(
@@ -959,65 +949,30 @@ export function useNoteStore({
     }
   }, []);
 
-  const enableNoteProtection = useCallback(
-    async (slug: string, token?: string): Promise<{ ok: boolean; error?: string }> => {
+  const setNoteProtection = useCallback(
+    async (slug: string, locked: boolean) => {
       if (!slug) return { ok: false, error: "未指定文章" };
-      if (activeSlugRef.current === slug && !readOnlyRef.current) {
-        await flushSave();
-      }
+      const action = locked ? "开启" : "解除";
       try {
-        await notesApi.setProtected(slug, true, token);
-        setNotes((prev) =>
-          prev.map((n) =>
-            n.slug === slug ? { ...n, protected: true, canEdit: false, owner: "" } : n,
-          ),
-        );
-        tabSyncRef.current?.post({
-          type: "note-meta",
-          slug,
-          patch: { protected: true, canEdit: false, owner: "" },
-        });
+        if (locked && activeSlugRef.current === slug && !readOnlyRef.current) await flushSave();
+        await notesApi.setProtected(slug, locked);
+        const patch = { protected: locked, canEdit: !locked, owner: "" };
+        setNotes((prev) => prev.map((n) => n.slug === slug ? { ...n, ...patch } : n));
+        tabSyncRef.current?.post({ type: "note-meta", slug, patch });
         const target = notesRef.current.find((n) => n.slug === slug);
-        onToastRef.current(`《${target ? getNoteDisplayTitle(target) : slug}》已开启只读保护`, "info");
+        onToastRef.current(`《${target ? getNoteDisplayTitle(target) : slug}》已${action}只读保护`, locked ? "info" : "success");
         return { ok: true };
       } catch (e) {
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
-        const msg = (e as Error).message || "开启只读保护失败";
-        onToastRef.current(`开启只读保护失败：${msg}`, "danger");
-        return { ok: false, error: msg };
+        const error = (e as Error).message || "请求失败";
+        onToastRef.current(`${action}只读保护失败：${error}`, "danger");
+        return { ok: false, error };
       }
     },
     [flushSave],
   );
-
-  const unlockNoteProtection = useCallback(
-    async (slug: string, token: string): Promise<{ ok: boolean; error?: string }> => {
-      if (!slug) return { ok: false, error: "未指定文章" };
-      const cleanToken = token.trim();
-      if (!cleanToken) return { ok: false, error: "请输入管理密钥" };
-      try {
-        await notesApi.setProtected(slug, false, cleanToken);
-        setNotes((prev) =>
-          prev.map((n) =>
-            n.slug === slug ? { ...n, protected: false, canEdit: true, owner: "" } : n,
-          ),
-        );
-        tabSyncRef.current?.post({
-          type: "note-meta",
-          slug,
-          patch: { protected: false, canEdit: true, owner: "" },
-        });
-        const target = notesRef.current.find((n) => n.slug === slug);
-        onToastRef.current(`《${target ? getNoteDisplayTitle(target) : slug}》已解除只读保护`, "success");
-        return { ok: true };
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
-        const msg = (e as Error).message || "解除只读保护失败";
-        return { ok: false, error: msg };
-      }
-    },
-    [],
-  );
+  const enableNoteProtection = useCallback((slug: string) => setNoteProtection(slug, true), [setNoteProtection]);
+  const unlockNoteProtection = useCallback((slug: string) => setNoteProtection(slug, false), [setNoteProtection]);
 
   const hydrateUnindexedNotes = useCallback(async () => {
     if (hydratingRef.current) return;
@@ -1051,6 +1006,7 @@ export function useNoteStore({
     notes,
     folders,
     activeSlug,
+    activeDocId: getKnownVersion(activeSlug)?.docId,
     currentNote,
     title,
     displayTitle,
@@ -1065,8 +1021,8 @@ export function useNoteStore({
     open,
     reloadActiveNote,
     editMd,
-    addFrontmatter,
-    migrateLegacyTags,
+    addFrontmatter: () => updateDocumentTitle(),
+    editDocumentTitle: updateDocumentTitle,
     flushSave,
     createNote,
     createFolder,

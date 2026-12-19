@@ -605,7 +605,7 @@ export async function createAuthService({
   }
 
   /**
-   * 显式校验管理密钥（用于登录、解除只读保护、全站重建等高危操作）：
+   * 显式校验管理密钥（用于登录、全站重建等高危操作）：
    * - 匹配当前实例 `rootDir/token`；
    * - 若配置了 `BLOG_ADMIN_TOKEN_FILE`（如 demo 指向 prod 的 `/root/blog/token`），同时支持该主密钥。
    */
@@ -706,7 +706,7 @@ export async function createAuthService({
       return {
         status: 403,
         error: "protected",
-        message: "该文章已开启只读保护，请前往设置输入 Token 解除后再修改",
+        message: "该文章已开启只读保护，请由管理员解除保护后再修改",
       };
     }
     // Demo 不采用文档所有权模型：所有访客共享编辑，只有显式只读保护例外。

@@ -2,6 +2,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { IS_DEMO } from "../api/notesApi";
 
 const SIDE_KEY = IS_DEMO ? "tydora-demo-side-v2" : "tydora-side-v2";
+const RIGHT_TAB_KEY = `${SIDE_KEY}-tab`;
+export const RIGHT_DRAWER_TABS = ["search", "toc", "meta"] as const;
+export type RightDrawerTab = typeof RIGHT_DRAWER_TABS[number];
+
+function loadRightTab(): RightDrawerTab {
+  try {
+    const stored = localStorage.getItem(RIGHT_TAB_KEY);
+    return RIGHT_DRAWER_TABS.find(tab => tab === stored) ?? "toc";
+  } catch {
+    return "toc";
+  }
+}
+
 export const SIDE_MIN_W = 190;
 export const SIDE_MAX_W = 480;
 const SIDE_COLLAPSE_W = 120;
@@ -53,6 +66,16 @@ export function useSidebarLayout() {
   const [initial] = useState(loadSideConfig);
   const [leftOpen, setLeftOpenRaw] = useState(() => (checkIsMobile() ? false : initial.lo));
   const [rightOpen, setRightOpenRaw] = useState(() => (checkIsMobile() ? false : initial.ro));
+  // 栏目偏好也适用于移动端，与桌面的展开状态和宽度分开保存。
+  const [rightTab, setRightTabRaw] = useState(loadRightTab);
+  const setRightTab = useCallback((tab: RightDrawerTab) => {
+    setRightTabRaw(tab);
+    try {
+      localStorage.setItem(RIGHT_TAB_KEY, tab);
+    } catch {
+      // 存储不可用时仍允许切换栏目。
+    }
+  }, []);
   const [leftWidth, setLeftWidth] = useState(initial.lw);
   const [rightWidth, setRightWidth] = useState(initial.rw);
 
@@ -205,6 +228,8 @@ export function useSidebarLayout() {
     isMobile,
     leftOpen,
     rightOpen,
+    rightTab,
+    setRightTab,
     setLeftOpen,
     setRightOpen,
     closeAll,

@@ -370,6 +370,75 @@ try {
   );
   assert.equal((await headerState(pageA)).metadataTitle, null);
 
+  const visiblePublishLabel = () => pageA.eval(`(() => {
+    const label = document.querySelector(".workspace-publish-button span");
+    const box = label.getBoundingClientRect();
+    const button = label.parentElement.getBoundingClientRect();
+    const plane = label.parentElement.querySelector("svg").getBoundingClientRect();
+    return plane.width >= 12 && plane.left >= button.left && plane.right <= box.left
+      && box.width >= 20 && box.left >= button.left && box.right <= button.right
+      && getComputedStyle(label).clipPath === "none" ? label.textContent : null;
+  })()`);
+  for (const width of [1440, 1050, 780, 430, 390, 375, 320]) {
+    await pageA.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(350);
+    if (width <= 430) {
+      await pageA.eval(`document.querySelector('.header-leading button[aria-expanded="true"]')?.click()`);
+      await sleep(300);
+    }
+    const metrics = await pageA.eval(`(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const bar = rect(".workspace-header");
+      const title = rect("[data-display-title]");
+      const area = rect(".header-document");
+      const left = rect(".header-leading button");
+      const right = rect(".header-trailing");
+      const verticalDelta = (left.top + left.bottom - right.top - right.bottom) / 2;
+      const insetDelta = (left.left - bar.left) - (bar.right - right.right);
+      const overlaps = [".header-save", ".header-mode", ".header-actions", ".header-leading", ".header-trailing"].some(selector => {
+        const r = rect(selector);
+        return area.left < r.right && area.right > r.left && area.top < r.bottom && area.bottom > r.top;
+      });
+      const controls = [...document.querySelectorAll(".header-mode button, .header-actions button")];
+      const rows = new Set([left, ...controls.map(b => b.getBoundingClientRect())].map(r => Math.round(r.top + r.height / 2))).size;
+      const overflow = controls.some(button => button.getBoundingClientRect().right > bar.right);
+      return { width: bar.width, rows, verticalDelta, insetDelta, overflow, delta: (title.left + title.right - bar.left - bar.right) / 2, overlaps };
+    })()`);
+    console.log("Title layout", metrics);
+    assert.equal(await visiblePublishLabel(), "发布");
+    if (metrics.width >= 320) assert.equal(metrics.rows, 1);
+    assert.equal(await pageA.eval('document.querySelector(".workspace-header").innerText.includes("已保存")'), false);
+    assert.ok(Math.abs(metrics.verticalDelta) < 1 && Math.abs(metrics.insetDelta) < 1);
+    assert.ok(Math.abs(metrics.delta) < 1 && !metrics.overlaps && !metrics.overflow);
+  }
+  assert.equal((await api("POST", "/api/publish", { slug: renamedSlug })).status, 200);
+  await navigate(pageA, `${origin}/edit/?file=${encodeURIComponent(renamedSlug)}`, "浏览器新 YAML 标题");
+  await waitFor(async () => (await visiblePublishLabel()) === "重发", "窄屏发布后显示重发");
+  await pageA.send("Emulation.clearDeviceMetricsOverride");
+  await sleep(350);
+  assert.equal(await visiblePublishLabel(), "重发");
+  console.log("PASS 发布和重发在窄屏和宽屏均可见");
+  async function editHeader(value, key) {
+    await pageA.eval('document.querySelector("[data-display-title]").click()');
+    await waitFor(() => pageA.eval('!!document.querySelector(".header-title-editor")'), "标题输入框");
+    await selectAllAndInsert(pageA, ".header-title-editor", value);
+    if (key) {
+      await pageA.send("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: key === "Escape" ? 27 : 13 });
+      await pageA.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key });
+    } else await pageA.eval('document.activeElement.blur()');
+  }
+  await editHeader("放弃修改", "Escape");
+  assert.equal((await headerState(pageA)).displayTitle, "浏览器新 YAML 标题");
+  await editHeader("  顶栏修改  ", "Enter");
+  await waitFor(async () => (await api("GET", `/api/notes/${renamedSlug}`)).data.md === finalMd.replace("浏览器新 YAML 标题", "顶栏修改"), "顶栏仅修改 YAML 标题");
+  const legacy = "browser/legacy";
+  const body = "# 初始 H1\n\n保留正文";
+  assert.equal((await api("POST", "/api/notes", { slug: legacy, title: "备用", md: body })).status, 201);
+  await navigate(pageA, `${origin}/edit/?file=${encodeURIComponent(legacy)}`, "初始 H1");
+  await editHeader("失焦标题");
+  await waitFor(async () => (await api("GET", `/api/notes/${legacy}`)).data.displayTitle === "失焦标题", "失焦保存");
+  assert.ok((await api("GET", `/api/notes/${legacy}`)).data.md.endsWith(body));
+
   const readOnlySlug = "browser/p02-read-only";
   const readOnlyMd = "# 只读展示 H1\n\n只读正文";
   const readOnlyCreated = await api("POST", "/api/notes", {
@@ -382,6 +451,7 @@ try {
   await navigate(pageA, `${origin}/edit/?file=${encodeURIComponent(readOnlySlug)}`, "只读展示 H1");
   state = await headerState(pageA);
   assert.equal(state.displayTitle, "只读展示 H1");
+  assert.equal(await pageA.eval('document.querySelector("[data-display-title]").disabled'), true);
   assert.equal(state.metadataTitle, null);
   assert.ok(await pageA.eval(`document.body.innerText.includes("此文章已开启只读保护")`));
   await pageA.eval(`document.querySelector('#right-tab-meta').click()`);
@@ -412,5 +482,5 @@ try {
   second?.cdp.close();
   if (server) await new Promise((resolve) => server.close(resolve));
   await sleep(200);
-  await rm(tmpRoot, { recursive: true, force: true });
+  await rm(tmpRoot, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
 }

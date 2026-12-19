@@ -8,10 +8,15 @@
 <link rel="icon" type="image/png" sizes="32x32" href="../static/favicon-32x32.png" />
 <link rel="icon" type="image/png" sizes="16x16" href="../static/favicon-16x16.png" />
 <link rel="apple-touch-icon" href="../static/apple-touch-icon.png" />
+<script src="./theme-init.js"></script>
 <style>
-/* boot loader：样式与脚本就绪前遮罩＋转圈，避免未尺寸化图标闪现 */
-#boot{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:var(--bg-primary,#0b0d12)}
-#boot .spin{width:28px;height:28px;border-radius:50%;border:3px solid rgba(128,128,128,.35);border-top-color:var(--accent,#f6d679);animation:bootspin .8s linear infinite}
+/* boot loader：样式与脚本就绪前遮罩＋转圈，跟随已保存的后台主题 */
+html{--boot-bg:#1e1e2e;--boot-accent:#89b4fa;--boot-track:rgba(137,180,250,.22)}
+html[data-theme="black-yellow"]{--boot-bg:#1c1b1a;--boot-accent:#f4cb69;--boot-track:rgba(244,203,105,.22)}
+html[data-theme="white"]{--boot-bg:#ffffff;--boot-accent:#2563eb;--boot-track:rgba(37,99,235,.18)}
+html,body{margin:0;background:var(--bg-primary,var(--boot-bg))}
+#boot{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:var(--bg-primary,var(--boot-bg))}
+#boot .spin{width:28px;height:28px;border-radius:50%;border:3px solid var(--boot-track);border-top-color:var(--accent,var(--boot-accent));animation:bootspin .8s linear infinite}
 @keyframes bootspin{to{transform:rotate(360deg)}}
 </style>
 </head>

@@ -3,13 +3,11 @@
  * 1) 开启只读免管理密钥：
  *    - 右侧文档栏不展示 `[data-enable-protect-token="1"]`，`[data-enable-protect="1"]` 直接可点击；
  *    - 左侧文件树右键菜单展示「开启只读保护」，可直接点击开启；
- *    - 开启后编辑器立即切换为只读（contenteditable="false"），出现 `[data-banner-unlock="1"]` 横幅。
- * 2) 解除只读仍需管理密钥（防误触）：
- *    - 输入错误密钥点击解除 → 展示 `[data-unlock-error="1"]`，保持只读；
- *    - 输入正确管理密钥（验证 `BLOG_ADMIN_TOKEN_FILE`）→ 成功解除，恢复可编辑且横幅消失；
- *    - 再次通过右侧文档栏 `[data-enable-protect="1"]` 免密钥开启只读保护成功。
+ *    - 开启后编辑器立即切换为只读（contenteditable="false"）。
+ * 2) 访客无法解锁，管理员会话可直接解锁并重新开启保护。
  * 3) 全程 0 运行时异常。
  */
+import { checkAdminUnlock } from "./check-admin-unlock.mjs";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -24,13 +22,14 @@ const CDP_BASE = `http://127.0.0.1:${CDP_PORT}`;
 const ADMIN_TOKEN = "demo-protect-admin-secret-2026";
 
 const CHROME_CANDIDATES = [
+  process.env.TYDORA_SLIDES_BROWSER,
   "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
   "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
 ];
 
-const chromePath = CHROME_CANDIDATES.find((p) => existsSync(p));
+const chromePath = CHROME_CANDIDATES.find((p) => p && existsSync(p));
 assert.ok(chromePath, "Chrome/Edge executable not found");
 
 const tmpRoot = await mkdtemp(path.join(os.tmpdir(), "tydora-probe-demo-protect-"));
@@ -183,7 +182,7 @@ try {
 
   await cdp("Page.enable");
   await cdp("Runtime.enable");
-  await cdp("Page.navigate", { url: `${BASE_URL}/edit/?note=demo-doc` });
+  await cdp("Page.navigate", { url: `${BASE_URL}/edit/?file=demo-doc` });
 
   // 等待编辑器与 Demo 横幅渲染完成
   for (let i = 0; i < 40; i++) {
@@ -278,44 +277,16 @@ try {
     hasUnlockInput: Boolean(document.querySelector('[data-unlock-token-input="1"]')),
   }))()`);
   assert.equal(afterCtxProtect.pmEditable, "false", "开启保护后编辑器应变为只读");
-  assert.equal(afterCtxProtect.hasUnlockBanner, true, "开启保护后应展示只读横幅");
-  assert.equal(afterCtxProtect.hasUnlockInput, true, "开启保护后右侧栏应展示管理密钥解除输入框");
-
-  // 3) 输入错误密钥解除失败，保持只读
-  await ev(`(() => {
-    const input = document.querySelector('[data-unlock-token-input="1"]');
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-    setter.call(input, 'wrong-secret');
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  })()`);
-  await sleep(100);
-  await ev(`document.querySelector('[data-unlock-submit="1"]').click()`);
-  await sleep(500);
-
-  const afterWrongUnlock = await ev(`(() => ({
-    pmEditable: document.querySelector('.ProseMirror')?.getAttribute('contenteditable'),
-    errorText: document.querySelector('[data-unlock-error="1"]')?.textContent?.trim() || '',
-  }))()`);
-  assert.equal(afterWrongUnlock.pmEditable, "false", "错误密钥不得解除只读保护");
-  assert.ok(afterWrongUnlock.errorText.length > 0, "错误密钥应展示错误提示");
-
-  // 4) 输入正确管理密钥解除成功
-  await ev(`(() => {
-    const input = document.querySelector('[data-unlock-token-input="1"]');
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-    setter.call(input, ${JSON.stringify(ADMIN_TOKEN)});
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  })()`);
-  await sleep(100);
-  await ev(`document.querySelector('[data-unlock-submit="1"]').click()`);
-  await sleep(500);
+  assert.equal(afterCtxProtect.hasUnlockBanner, false);
+  assert.equal(afterCtxProtect.hasUnlockInput, false);
+  await checkAdminUnlock(ev, BASE_URL, ADMIN_TOKEN);
 
   const afterValidUnlock = await ev(`(() => ({
     pmEditable: document.querySelector('.ProseMirror')?.getAttribute('contenteditable'),
     hasUnlockBanner: Boolean(document.querySelector('[data-banner-unlock="1"]')),
     hasEnableBtn: Boolean(document.querySelector('[data-enable-protect="1"]')),
   }))()`);
-  assert.equal(afterValidUnlock.pmEditable, "true", "正确管理密钥应解除只读保护并恢复可编辑");
+  assert.equal(afterValidUnlock.pmEditable, "true", "管理员会话应解除只读保护并恢复可编辑");
   assert.equal(afterValidUnlock.hasUnlockBanner, false, "解除保护后只读横幅应消失");
   assert.equal(afterValidUnlock.hasEnableBtn, true, "解除保护后右侧栏应恢复显示开启保护按钮");
 
@@ -334,8 +305,7 @@ try {
 
   console.log("PASS probe-demo-protect", {
     ctxMenuEnableNoToken: true,
-    wrongTokenRejected: afterWrongUnlock.errorText,
-    validTokenUnlocked: true,
+    adminSessionUnlocked: true,
     rightDrawerEnableNoToken: true,
     pageErrors: pageErrors.length,
   });
