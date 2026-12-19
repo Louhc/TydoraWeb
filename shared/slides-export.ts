@@ -71,7 +71,11 @@ export function frames(slides: PrintSlide[], images: Pixel[], links?: Map<BodyNo
     if (typeof background === "number") {
       classes += " slide-has-image";
       style = "background-image:url(" + src(background) + ")";
-    } else if (background) style = "background-color:" + background;
+    } else if (background) {
+      style = /^linear-gradient\(/i.test(background)
+        ? "background-image:" + background
+        : "background-color:" + background;
+    }
     return '<section class="slide-frame"><article class="' + classes + '" style="' + escape(style)
       + '"><div class="slide-content slides-prose">' + nodes.map(render).join("") + "</div></article></section>";
   }).join("");

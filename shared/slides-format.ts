@@ -158,9 +158,56 @@ function validImageUrl(value: string): boolean {
   }
 }
 
+function splitTopLevelCommas(input: string): string[] | null {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") {
+      depth--;
+      if (depth < 0) return null;
+    } else if (ch === "," && depth === 0) {
+      parts.push(input.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  if (depth !== 0) return null;
+  parts.push(input.slice(start).trim());
+  return parts;
+}
+
+function validGradientStop(stop: string): boolean {
+  if (!stop) return false;
+  const match = stop.match(/^(.+?)(?:\s+(\d+(?:\.\d+)?%))?$/);
+  if (!match) return false;
+  if (match[2] && Number(match[2].slice(0, -1)) > 100) return false;
+  return validColor(match[1].trim());
+}
+
+export function isSlideGradientBackground(value: string): boolean {
+  const normalized = value.trim();
+  if (normalized !== value || /[;"'\\]/.test(normalized)) return false;
+  const match = normalized.match(/^linear-gradient\(\s*([\s\S]+?)\s*\)$/i);
+  if (!match) return false;
+  const parts = splitTopLevelCommas(match[1]);
+  if (!parts || parts.length < 2 || parts.length > 7) return false;
+  let stopStart = 0;
+  if (/^(?:[+-]?\d+(?:\.\d+)?deg|to\s+(?:top|bottom|left|right)(?:\s+(?:top|bottom|left|right))?)$/i.test(parts[0])) {
+    stopStart = 1;
+  }
+  const stops = parts.slice(stopStart);
+  return stops.length >= 2 && stops.length <= 6 && stops.every(validGradientStop);
+}
+
 export function isValidSlideBackground(value: string): boolean {
   const normalized = value.trim();
-  return normalized === value && Boolean(normalized) && (validColor(normalized) || validImageUrl(normalized));
+  return (
+    normalized === value &&
+    Boolean(normalized) &&
+    (validColor(normalized) || isSlideGradientBackground(normalized) || validImageUrl(normalized))
+  );
 }
 
 function defaultMeta(): SlideDeckMeta {

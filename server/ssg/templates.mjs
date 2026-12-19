@@ -581,6 +581,9 @@ function renderSlideBackgroundStyles(slides, basePath) {
         .replace(/&/g, "\\26 ");
       return [`#${slide.id} .slide{background-image:url(${url});}`];
     }
+    if (/^linear-gradient\(/i.test(slide.background)) {
+      return [`#${slide.id} .slide{background-image:${slide.background};}`];
+    }
     return [`#${slide.id} .slide{background-color:${slide.background};}`];
   });
   return rules.length ? `<style class="slides-backgrounds">${rules.join("")}</style>` : "";

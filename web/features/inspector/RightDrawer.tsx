@@ -318,7 +318,7 @@ export default function RightDrawer({
         role="tabpanel"
         id={`right-panel-${tab}`}
         aria-labelledby={`right-tab-${tab}`}
-        className="flex-1 overflow-y-auto px-3 pb-3 min-h-0 flex flex-col"
+        className="no-scrollbar flex-1 overflow-y-auto px-3 pb-3 min-h-0 flex flex-col"
       >
         {tab === "search" ? (
           <GlobalSearchPanel

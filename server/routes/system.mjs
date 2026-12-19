@@ -153,6 +153,7 @@ export async function handlePublicSystemRoutes(ctx) {
       {
         authRequired: !auth.noAuth,
         authenticated: auth.isAuthenticated(req),
+        isAdmin: await auth.hasAdminAccess(req),
       },
       { "cache-control": "no-store" },
     );
@@ -162,7 +163,27 @@ export async function handlePublicSystemRoutes(ctx) {
   // 登录签发 HttpOnly 会话 Cookie POST /api/auth/login
   if (req.method === "POST" && seg[0] === "auth" && seg[1] === "login" && seg.length === 2) {
     if (auth.noAuth) {
-      reply(200, { ok: true, authRequired: false, authenticated: true });
+      const raw = await readUtf8Body(req, 64 * 1024);
+      const body = raw.trim() ? JSON.parse(raw) : {};
+      const candidate = String(body?.token || "").trim();
+      if (!candidate) {
+        reply(
+          200,
+          { ok: true, authRequired: false, authenticated: true, isAdmin: await auth.hasAdminAccess(req) },
+          { "cache-control": "no-store" },
+        );
+        return true;
+      }
+      if (!(await auth.verifyAdminToken(candidate))) {
+        reply(401, { error: "invalid_token", message: "管理员密钥无效，请核对后重试" });
+        return true;
+      }
+      reply(
+        200,
+        { ok: true, authRequired: false, authenticated: true, isAdmin: true },
+        { "cache-control": "no-store" },
+        [auth.createSessionCookie(req)],
+      );
       return true;
     }
     const body = JSON.parse(await readUtf8Body(req, 64 * 1024));
@@ -173,7 +194,7 @@ export async function handlePublicSystemRoutes(ctx) {
     }
     reply(
       200,
-      { ok: true, authRequired: true, authenticated: true },
+      { ok: true, authRequired: true, authenticated: true, isAdmin: true },
       { "cache-control": "no-store" },
       [auth.createSessionCookie(req)],
     );
@@ -273,6 +294,49 @@ export async function handleSystemRoutes(ctx) {
     } catch {
       reply(500, { error: "render_failed" }, RENDER_NO_STORE);
     }
+    return true;
+  }
+
+  // 列出静态资源 GET /api/assets
+  if (req.method === "GET" && seg[0] === "assets" && seg.length === 1) {
+    const assets = await vault.listAssets();
+    reply(200, { assets }, { "cache-control": "no-store" });
+    return true;
+  }
+
+  // 删除静态资源 DELETE /api/assets/:name（支持 papers/<id>/<hash>.pdf）
+  if (req.method === "DELETE" && seg[0] === "assets" && seg.length >= 2) {
+    if (!ensureFreshClient() || !enforceDemoRate(2)) return true;
+    if (auth.noAuth && !isAdmin) {
+      reply(403, { error: "forbidden", message: "Demo 访客不可删除资源，仅管理员可清理。" });
+      return true;
+    }
+    let name = "";
+    try {
+      name = seg.slice(1).map((part) => decodeURIComponent(part)).join("/");
+    } catch {
+      reply(400, { error: "invalid_asset_name", message: "资源路径编码无效" });
+      return true;
+    }
+    const force = url.searchParams.get("force") === "1" || url.searchParams.get("force") === "true";
+    const result = await vault.deleteAsset(name, { force });
+    if (result.error === "invalid_asset_name") {
+      reply(400, { error: result.error, message: "无效的资源路径" });
+      return true;
+    }
+    if (result.error === "not_found") {
+      reply(404, { error: result.error, message: "资源不存在" });
+      return true;
+    }
+    if (result.error === "asset_in_use") {
+      reply(409, {
+        error: result.error,
+        usedBy: result.usedBy,
+        message: `该资源正被 ${result.usedBy.length} 篇文章引用`,
+      });
+      return true;
+    }
+    reply(200, { ok: true, deleted: result.deleted });
     return true;
   }
 

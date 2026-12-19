@@ -2853,6 +2853,167 @@ export async function createVaultStore({
     }
   }
 
+  const ASSET_URL_RE = /\/assets\/(?:papers\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/[a-f0-9]{64}\.pdf|[^\s"'<>()\\]+)/gi;
+  const PAPER_ASSET_PATH_RE = /^papers\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/[a-f0-9]{64}\.pdf$/;
+
+  async function collectAssetUsageMap() {
+    const usage = new Map();
+    const allNotes = await listNotes();
+    for (const note of allNotes) {
+      const slug = note.slug;
+      let body = "";
+      try {
+        const doc = await readDoc(slug);
+        body = doc?.body || "";
+      } catch {
+        continue;
+      }
+      if (!body.includes("/assets/")) continue;
+      ASSET_URL_RE.lastIndex = 0;
+      let match;
+      while ((match = ASSET_URL_RE.exec(body)) !== null) {
+        const rawUrl = match[0].replace(/[.,;:!?]+$/, "");
+        let decoded = rawUrl;
+        try {
+          decoded = decodeURIComponent(rawUrl);
+        } catch {
+          // keep raw
+        }
+        let set = usage.get(decoded);
+        if (!set) {
+          set = new Set();
+          usage.set(decoded, set);
+        }
+        set.add(slug);
+      }
+    }
+    return usage;
+  }
+
+  async function listAssets() {
+    const usage = await collectAssetUsageMap();
+    const items = [];
+    let rootEntries = [];
+    try {
+      rootEntries = await fsOps.readdir(assetsDir, { withFileTypes: true });
+    } catch (err) {
+      if (err?.code !== "ENOENT") throw err;
+    }
+
+    for (const entry of rootEntries) {
+      if (!entry.isFile() || entry.name.startsWith(".")) continue;
+      const ext = path.extname(entry.name).slice(1).toLowerCase();
+      if (!EXT_TO_MIME[ext]) continue;
+      const fullPath = path.join(assetsDir, entry.name);
+      try {
+        const info = await fsOps.stat(fullPath);
+        if (!info.isFile()) continue;
+        const url = `/assets/${entry.name}`;
+        items.push({
+          name: entry.name,
+          filename: entry.name,
+          kind: "image",
+          url,
+          size: info.size,
+          updated: Math.round(info.mtimeMs),
+          usedBy: Array.from(usage.get(url) || []).sort(),
+        });
+      } catch {
+        continue;
+      }
+    }
+
+    const papersRoot = path.join(assetsDir, "papers");
+    let paperDirs = [];
+    try {
+      paperDirs = await fsOps.readdir(papersRoot, { withFileTypes: true });
+    } catch (err) {
+      if (err?.code !== "ENOENT") throw err;
+    }
+    for (const dir of paperDirs) {
+      if (!dir.isDirectory() || dir.name.startsWith(".")) continue;
+      const subDir = path.join(papersRoot, dir.name);
+      let files = [];
+      try {
+        files = await fsOps.readdir(subDir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const file of files) {
+        if (!file.isFile() || !file.name.endsWith(".pdf")) continue;
+        const relName = `papers/${dir.name}/${file.name}`;
+        if (!PAPER_ASSET_PATH_RE.test(relName)) continue;
+        try {
+          const info = await fsOps.stat(path.join(subDir, file.name));
+          if (!info.isFile()) continue;
+          const url = `/assets/${relName}`;
+          items.push({
+            name: relName,
+            filename: file.name,
+            kind: "paper",
+            url,
+            size: info.size,
+            updated: Math.round(info.mtimeMs),
+            usedBy: Array.from(usage.get(url) || []).sort(),
+          });
+        } catch {
+          continue;
+        }
+      }
+    }
+
+    items.sort((a, b) => b.updated - a.updated || a.name.localeCompare(b.name));
+    return items;
+  }
+
+  async function deleteAsset(rawName, { force = false } = {}) {
+    if (globalQuarantine) assertNotQuarantined();
+    const name = String(rawName || "").replace(/^\/+/, "");
+    if (!name || name.includes("..") || name.includes("\\")) {
+      return { error: "invalid_asset_name" };
+    }
+    const isPaper = PAPER_ASSET_PATH_RE.test(name);
+    const isRootImage = !name.includes("/") && !name.startsWith(".") && Boolean(EXT_TO_MIME[path.extname(name).slice(1).toLowerCase()]);
+    if (!isPaper && !isRootImage) {
+      return { error: "invalid_asset_name" };
+    }
+
+    const root = path.resolve(assetsDir);
+    const fullPath = path.resolve(assetsDir, name);
+    if (!fullPath.startsWith(root + path.sep)) {
+      return { error: "invalid_asset_name" };
+    }
+
+    try {
+      const info = await fsOps.stat(fullPath);
+      if (!info.isFile()) return { error: "not_found" };
+    } catch (err) {
+      if (err?.code === "ENOENT") return { error: "not_found" };
+      throw err;
+    }
+
+    const url = `/assets/${name}`;
+    if (!force) {
+      const usage = await collectAssetUsageMap();
+      const usedBy = Array.from(usage.get(url) || []).sort();
+      if (usedBy.length > 0) {
+        return { error: "asset_in_use", usedBy };
+      }
+    }
+
+    await fsOps.unlink(fullPath);
+    if (isPaper) {
+      const parentDir = path.dirname(fullPath);
+      try {
+        const rest = await fsOps.readdir(parentDir);
+        if (rest.length === 0) await fsOps.rmdir(parentDir);
+      } catch {
+        // ignore cleanup failure
+      }
+    }
+    return { ok: true, deleted: name };
+  }
+
   // 在对外提供任何读写服务前完成全部遗留事务日志的启动恢复
   await recoverPendingJournals();
 
@@ -2925,6 +3086,8 @@ export async function createVaultStore({
     readImageAsset,
     savePaperAsset,
     statPaperAsset,
+    listAssets,
+    deleteAsset,
     writeAtomic: writeAtomicBound,
     syncDir,
     readFileStrict,

@@ -2237,7 +2237,7 @@ export default function Sidebar({
           e.preventDefault();
           setCtxMenu({ kind: "blank", x: e.clientX, y: e.clientY });
         }}
-        className={`sidebar-tree-body relative flex-1 overflow-y-auto px-2 pt-[5px] pb-24 min-h-0 outline-none select-none${
+        className={`sidebar-tree-body no-scrollbar relative flex-1 overflow-y-auto px-2 pt-[5px] pb-24 min-h-0 outline-none select-none${
           dragGhost ? " dragging" : ""
         }${dragOverDir === "" ? " drag-over-root" : ""}${
           marqueeBox ? " marquee-selecting" : ""

@@ -3,6 +3,7 @@ import {
   Check,
   ExternalLink,
   FilePlus2,
+  Images,
   Info,
   Keyboard,
   LayoutTemplate,
@@ -18,7 +19,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { BLOG_FRONTEND_URL, CLIENT_BUILD_ID, IS_DEMO } from "../../api/notesApi";
+import { BLOG_FRONTEND_URL, CLIENT_BUILD_ID, IS_DEMO, notesApi } from "../../api/notesApi";
 import { THEME_OPTIONS, type ThemeId } from "../../state/useTheme";
 import {
   CODE_FONT_PRESETS,
@@ -32,11 +33,13 @@ import {
 import { type ArticleTemplate } from "../../state/useTemplates";
 import { CODE_THEMES, type CodeTheme } from "@/themes/codeThemes";
 import TemplateEditorForm from "./TemplateEditorForm";
+import AssetsManagerPanel from "./AssetsManagerPanel";
 
 export type SettingsTabId =
   | "general"
   | "editor"
   | "templates"
+  | "assets"
   | "theme"
   | "actions"
   | "shortcuts"
@@ -89,6 +92,12 @@ const NAV_ITEMS: ReadonlyArray<NavDef> = [
     label: "文章模板",
     icon: LayoutTemplate,
     keywords: ["模板", "template", "新建", "自定义模板", "变量", "占位符"],
+  },
+  {
+    id: "assets",
+    label: "资源管理",
+    icon: Images,
+    keywords: ["资源", "assets", "图片", "附件", "pdf", "清理", "存储", "文件"],
   },
   {
     id: "theme",
@@ -399,6 +408,65 @@ export default function SettingsModal({
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
   const [navSearch, setNavSearch] = useState("");
   const [shortcutFilter, setShortcutFilter] = useState("");
+  const [adminStatus, setAdminStatus] = useState<{ authRequired: boolean; isAdmin: boolean }>({
+    authRequired: showLogout,
+    isAdmin: showLogout,
+  });
+  const [adminTokenInput, setAdminTokenInput] = useState("");
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [adminError, setAdminError] = useState("");
+  const [adminNotice, setAdminNotice] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    setAdminError("");
+    setAdminNotice("");
+    notesApi
+      .getAdminStatus()
+      .then((res) => {
+        if (alive) {
+          setAdminStatus({ authRequired: res.authRequired, isAdmin: Boolean(res.isAdmin) });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [open]);
+
+  const handleVerifyAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const candidate = adminTokenInput.trim();
+    if (!candidate || adminBusy) return;
+    setAdminBusy(true);
+    setAdminError("");
+    setAdminNotice("");
+    try {
+      const res = await notesApi.login(candidate);
+      setAdminStatus({ authRequired: res.authRequired, isAdmin: Boolean(res.isAdmin) });
+      setAdminTokenInput("");
+      setAdminNotice("管理员身份已生效，现在可以删除资源或修改受保护文档。");
+    } catch (err) {
+      setAdminError(err instanceof Error && err.message ? err.message : "管理员密钥无效，请核对后重试");
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  const handleExitAdmin = async () => {
+    if (adminBusy) return;
+    setAdminBusy(true);
+    setAdminError("");
+    setAdminNotice("");
+    try {
+      await notesApi.logout();
+      setAdminStatus((prev) => ({ ...prev, isAdmin: false }));
+      setAdminNotice("已退出管理员身份。");
+    } finally {
+      setAdminBusy(false);
+    }
+  };
   const [tplDraft, setTplDraft] = useState<
     | { mode: "create"; label: string; desc: string; md: string }
     | { mode: "edit"; id: string; label: string; desc: string; md: string }
@@ -977,6 +1045,13 @@ export default function SettingsModal({
               </>
             )}
 
+            {activeTab === "assets" && (
+              <AssetsManagerPanel
+                canDelete={adminStatus.authRequired || adminStatus.isAdmin}
+                onGoToAccount={() => setActiveTab("actions")}
+              />
+            )}
+
             {activeTab === "theme" && (
               <>
                 <section className="space-y-2.5">
@@ -1118,21 +1193,75 @@ export default function SettingsModal({
               <>
                 <SettingsCard title="账号状态">
                   <SettingsRow
-                    title={IS_DEMO ? "公开演示模式（免登录）" : "管理员会话"}
+                    title={IS_DEMO ? "公开演示模式（免登录）" : showLogout ? "管理员会话" : "免鉴权模式"}
                     desc={
-                      IS_DEMO
-                        ? "当前处于演示沙盒环境，无需登录；浏览器 HttpOnly Cookie 会在 30 天内保持你的访客归属身份。"
-                        : showLogout
-                          ? "当前浏览器已通过管理员密钥认证并签发 HttpOnly 会话。"
-                          : "当前实例未启用登录鉴权。"
+                      adminStatus.isAdmin
+                        ? "当前浏览器已通过管理员密钥认证并签发 HttpOnly 会话，可执行删除资源等管理操作。"
+                        : IS_DEMO
+                          ? "当前处于演示沙盒环境，无需登录；输入管理员密钥后可获得管理权限。"
+                          : "当前实例未启用登录门禁；验证管理员密钥后可删除资源或解除只读保护。"
                     }
                     control={
                       <span className="px-2.5 py-1 rounded-lg bg-t-accent/14 text-[var(--accent)] text-[11px] font-medium inline-flex items-center gap-1">
                         <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>{IS_DEMO ? "访客演示" : showLogout ? "已登录" : "免鉴权"}</span>
+                        <span>{adminStatus.isAdmin ? "管理员" : IS_DEMO ? "访客演示" : "访客"}</span>
                       </span>
                     }
                   />
+                  {!adminStatus.authRequired && (
+                    <div className="px-4 py-3 border-t border-t-border/35 space-y-2.5">
+                      {adminStatus.isAdmin ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11.5px] text-[var(--text-secondary)]">
+                            已启用管理员权限（HttpOnly 会话）
+                          </span>
+                          <button
+                            type="button"
+                            disabled={adminBusy}
+                            onClick={() => void handleExitAdmin()}
+                            className="px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-danger/60 hover:text-[var(--danger)] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                            <span>退出管理员身份</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <form onSubmit={(e) => void handleVerifyAdmin(e)} className="space-y-2">
+                          <div className="text-[11.5px] font-medium text-t-fg">切换为管理员</div>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="password"
+                              value={adminTokenInput}
+                              onChange={(e) => {
+                                setAdminTokenInput(e.target.value);
+                                setAdminError("");
+                              }}
+                              placeholder="输入管理员密钥（Token）"
+                              autoComplete="current-password"
+                              className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-t-bg border border-t-border/60 text-xs text-t-fg placeholder:text-[var(--text-tertiary)] focus:outline-none focus:border-[var(--accent)]"
+                            />
+                            <button
+                              type="submit"
+                              disabled={adminBusy || !adminTokenInput.trim()}
+                              className="px-3 h-8 rounded-lg bg-[var(--accent)] text-[#181a1f] text-xs font-medium hover:opacity-90 disabled:opacity-50 transition-opacity shrink-0 cursor-pointer"
+                            >
+                              {adminBusy ? "验证中…" : "验证"}
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                      {adminError && (
+                        <div role="alert" className="text-[11px] text-[var(--danger)]">
+                          {adminError}
+                        </div>
+                      )}
+                      {adminNotice && !adminError && (
+                        <div role="status" className="text-[11px] text-emerald-400">
+                          {adminNotice}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {showLogout && (
                     <SettingsRow
                       title="退出登录"

@@ -638,7 +638,7 @@ export async function createAuthService({
   async function hasAdminAccess(req) {
     const bearer = extractBearer(req);
     if (bearer && (await verifyAdminToken(bearer))) return true;
-    if (!noAuth && hasValidSessionCookie(req)) return true;
+    if (hasValidSessionCookie(req)) return true;
     return false;
   }
 

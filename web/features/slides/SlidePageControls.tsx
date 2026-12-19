@@ -1,6 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Code2 } from "lucide-react";
 import {
+  AlertTriangle,
+  Check,
+  Code2,
+  ImageUp,
+  LayoutPanelLeft,
+  Loader2,
+  Palette,
+  Pipette,
+  Plus,
+  Upload,
+} from "lucide-react";
+import {
+  isSlideGradientBackground,
   isValidSlideBackground,
   parseSlidePageFrontmatter,
   SLIDE_CLASS_NAMES,
@@ -9,6 +21,7 @@ import {
   type SlideLayout,
   type SlidePageMetaPatch,
 } from "@shared/slides-format";
+import { notesApi, resolveAssetUrl } from "../../api/notesApi";
 
 export const SLIDE_LAYOUT_LABELS: Record<SlideLayout, string> = {
   default: "默认",
@@ -17,6 +30,33 @@ export const SLIDE_LAYOUT_LABELS: Record<SlideLayout, string> = {
   section: "章节",
 };
 
+type BgMode = "none" | "color" | "gradient" | "image";
+
+const SOLID_PRESETS = [
+  { label: "深海蓝", value: "#172554" },
+  { label: "午夜灰", value: "#0f172a" },
+  { label: "深墨绿", value: "#064e3b" },
+  { label: "暗酒红", value: "#4c1d24" },
+  { label: "石墨黑", value: "#18181b" },
+  { label: "暖纸白", value: "#faf8f5" },
+  { label: "浅云灰", value: "#f1f5f9" },
+  { label: "纯白", value: "#ffffff" },
+];
+
+const GRADIENT_PRESETS = [
+  { label: "晨雾紫蓝", value: "linear-gradient(135deg, #5d647d 0%, #c6b6c0 48%, #8ea4d2 100%)" },
+  { label: "深海极光", value: "linear-gradient(135deg, #0f172a 0%, #1e3a8a 52%, #0f766e 100%)" },
+  { label: "暮光暖金", value: "linear-gradient(135deg, #27272a 0%, #78350f 55%, #b45309 100%)" },
+  { label: "星夜靛紫", value: "linear-gradient(135deg, #111827 0%, #312e81 55%, #581c87 100%)" },
+  { label: "森林青黛", value: "linear-gradient(135deg, #052e16 0%, #065f46 55%, #0f766e 100%)" },
+  { label: "柔雾浅蓝", value: "linear-gradient(135deg, #f8fafc 0%, #e0f2fe 55%, #ede9fe 100%)" },
+  { label: "暖沙晨曦", value: "linear-gradient(135deg, #fffbeb 0%, #fef3c7 50%, #fde68a 100%)" },
+  { label: "石板柔灰", value: "linear-gradient(135deg, #1f2937 0%, #374151 50%, #111827 100%)" },
+];
+
+const DEFAULT_GRADIENT_PREVIEW = GRADIENT_PRESETS[0].value;
+const BACKGROUND_ERROR = "背景必须是受支持的颜色、渐变或图片 URL";
+
 interface BackgroundFieldProps {
   value: string;
   disabled: boolean;
@@ -24,7 +64,6 @@ interface BackgroundFieldProps {
   onCommit: (value: string | null) => void;
 }
 
-const BACKGROUND_ERROR = "背景必须是受支持的颜色值或图片 URL";
 let colorContext: CanvasRenderingContext2D | null | undefined;
 
 function channelHex(value: number): string {
@@ -53,7 +92,7 @@ function hslColorToHex(value: string): string | null {
   if (!match) return null;
   const parts = match[1].split(",").map((part) => part.trim());
   if ((parts.length !== 3 && parts.length !== 4) || !opaqueAlpha(parts[3])) return null;
-  const hue = ((Number.parseFloat(parts[0]) % 360) + 360) % 360 / 360;
+  const hue = (((Number.parseFloat(parts[0]) % 360) + 360) % 360) / 360;
   const saturation = Number.parseFloat(parts[1]) / 100;
   const lightness = Number.parseFloat(parts[2]) / 100;
   if (![hue, saturation, lightness].every(Number.isFinite)) return null;
@@ -82,7 +121,9 @@ function hslColorToHex(value: string): string | null {
 }
 
 function colorInputValue(value: string): string | null {
-  if (!isValidSlideBackground(value)) return null;
+  if (!value || !isValidSlideBackground(value) || isSlideGradientBackground(value) || /^(?:\/assets\/|https?:\/\/)/i.test(value)) {
+    return null;
+  }
   const hex = value.match(/^#([\da-f]+)$/i)?.[1];
   if (hex) {
     if (hex.length === 3) return `#${hex.split("").map((part) => part.repeat(2)).join("")}`.toLowerCase();
@@ -104,112 +145,344 @@ function colorInputValue(value: string): string | null {
   return normalized === value ? null : rgbColorToHex(normalized) || (/^#[\da-f]{6}$/i.test(normalized) ? normalized : null);
 }
 
+function detectMode(value: string): BgMode {
+  const trimmed = value.trim();
+  if (!trimmed) return "none";
+  if (/^(?:\/assets\/|https?:\/\/)/i.test(trimmed)) return "image";
+  if (isSlideGradientBackground(trimmed)) return "gradient";
+  return "color";
+}
+
 function BackgroundField({ value, disabled, ariaLabel, onCommit }: BackgroundFieldProps) {
   const [draft, setDraft] = useState(value);
+  const [mode, setMode] = useState<BgMode>(() => detectMode(value));
   const [error, setError] = useState("");
+  const [uploading, setUploading] = useState(false);
   const editingRef = useRef(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!editingRef.current) {
       setDraft(value);
+      setMode(detectMode(value));
       setError("");
     }
   }, [value]);
 
   const valid = !draft || isValidSlideBackground(draft);
-  const image = valid && /^(?:\/assets\/|https?:\/\/)/i.test(draft);
-  const kind = !draft ? "default" : !valid ? "invalid" : image ? "image" : "color";
-  const pickerValue = useMemo(() => kind === "color" ? colorInputValue(draft) : null, [draft, kind]);
+  const actualKind = !draft ? "default" : !valid ? "invalid" : detectMode(draft);
+  const pickerValue = useMemo(() => colorInputValue(draft) || "#172554", [draft]);
   const shownError = error || (!valid ? BACKGROUND_ERROR : "");
-  const previewLabel = kind === "image"
-    ? `${ariaLabel}图片预览：${draft}`
-    : kind === "color"
-      ? `${ariaLabel}颜色预览：${draft}`
-      : kind === "invalid"
-        ? `${ariaLabel}无效，无法预览`
-        : `${ariaLabel}默认背景`;
 
-  const commit = () => {
+  const commitValue = (next: string | null) => {
     editingRef.current = false;
-    if (draft && !isValidSlideBackground(draft)) {
+    const clean = (next || "").trim();
+    if (clean && !isValidSlideBackground(clean)) {
       setError(BACKGROUND_ERROR);
       return;
     }
+    setDraft(clean);
     setError("");
-    onCommit(draft || null);
+    onCommit(clean || null);
   };
+
+  const handleSelectMode = (nextMode: BgMode) => {
+    if (disabled) return;
+    setMode(nextMode);
+    setError("");
+    if (nextMode === "none") {
+      commitValue(null);
+      return;
+    }
+    if (nextMode === "color" && detectMode(draft) !== "color") {
+      commitValue(SOLID_PRESETS[0].value);
+    } else if (nextMode === "gradient" && detectMode(draft) !== "gradient") {
+      commitValue(GRADIENT_PRESETS[0].value);
+    }
+  };
+
+  const handleUploadFile = async (file: File | undefined) => {
+    if (!file || disabled) return;
+    setUploading(true);
+    setError("");
+    try {
+      const res = await notesApi.uploadAsset(file);
+      if (res?.url) {
+        setMode("image");
+        commitValue(res.url);
+      } else {
+        setError("图片上传失败，请重试");
+      }
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "图片上传失败，请重试");
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const colorThumbStyle = actualKind === "color" ? { backgroundColor: draft } : undefined;
+  const gradientThumbStyle = {
+    backgroundImage: actualKind === "gradient" ? draft : DEFAULT_GRADIENT_PREVIEW,
+  };
+  const imageThumbStyle = actualKind === "image"
+    ? { backgroundImage: `url("${resolveAssetUrl(draft)}")` }
+    : undefined;
 
   return (
     <div className="fm-slides-meta-item fm-slide-page-background">
       <span>背景</span>
-      <div className="fm-slide-background-controls">
-        <span
-          className="fm-slide-background-preview"
-          role="img"
-          aria-label={previewLabel}
-          data-slide-page-background-preview={kind}
-          style={kind === "image" ? { backgroundImage: `url("${draft}")` } : kind === "color" ? { backgroundColor: draft } : undefined}
-        />
-        <input
-          value={draft}
-          disabled={disabled}
-          aria-label={ariaLabel}
-          aria-invalid={Boolean(shownError)}
-          data-slide-page-background="1"
-          placeholder="默认（无背景）"
-          onFocus={() => { editingRef.current = true; }}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            setError("");
-          }}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              event.currentTarget.blur();
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              editingRef.current = false;
-              setDraft(value);
-              setError("");
-              event.currentTarget.blur();
-            }
-          }}
-        />
-        <input
-          className="fm-slide-background-color"
-          type="color"
-          value={pickerValue || "#ffffff"}
-          disabled={disabled || !pickerValue}
-          aria-label={`${ariaLabel}颜色选择器`}
-          title={pickerValue ? "选择背景颜色" : "当前背景不是可转换的不透明颜色"}
-          data-slide-page-background-color="1"
-          onChange={(event) => {
-            const next = event.target.value;
-            editingRef.current = false;
-            setDraft(next);
-            setError("");
-            onCommit(next);
-          }}
-        />
+
+      {/* 4 格视觉背景类型卡片 */}
+      <div
+        className="slide-bg-grid"
+        role="radiogroup"
+        aria-label={`${ariaLabel}类型`}
+        data-slide-page-background-preview={actualKind}
+      >
         <button
           type="button"
-          className="fm-slide-background-reset"
-          disabled={disabled || (!draft && !value)}
+          role="radio"
+          aria-checked={mode === "none"}
           aria-label={`${ariaLabel}恢复默认`}
           data-slide-page-background-reset="1"
-          onClick={() => {
-            editingRef.current = false;
-            setDraft("");
-            setError("");
-            onCommit(null);
-          }}
-        >默认</button>
+          className={`slide-bg-card${mode === "none" ? " is-active" : ""}`}
+          disabled={disabled}
+          onClick={() => handleSelectMode("none")}
+        >
+          <span className="slide-bg-thumb slide-bg-thumb-none">
+            <span className="slide-bg-badge">默认</span>
+            {mode === "none" && (
+              <span className="slide-bg-check" aria-hidden="true">
+                <Check size={12} strokeWidth={3} />
+              </span>
+            )}
+          </span>
+          <span className="slide-bg-label">无背景</span>
+        </button>
+
+        <button
+          type="button"
+          role="radio"
+          aria-checked={mode === "color"}
+          className={`slide-bg-card${mode === "color" ? " is-active" : ""}`}
+          disabled={disabled}
+          onClick={() => handleSelectMode("color")}
+        >
+          <span className="slide-bg-thumb slide-bg-thumb-color" style={colorThumbStyle}>
+            {actualKind !== "color" && (
+              <>
+                <span className="slide-bg-plus" aria-hidden="true"><Plus size={10} /></span>
+                <span className="slide-bg-wheel" aria-hidden="true">
+                  <Pipette size={11} />
+                </span>
+              </>
+            )}
+            {mode === "color" && actualKind === "color" && (
+              <span className="slide-bg-check" aria-hidden="true">
+                <Check size={12} strokeWidth={3} />
+              </span>
+            )}
+          </span>
+          <span className="slide-bg-label">纯色</span>
+        </button>
+
+        <button
+          type="button"
+          role="radio"
+          aria-checked={mode === "gradient"}
+          className={`slide-bg-card${mode === "gradient" ? " is-active" : ""}`}
+          disabled={disabled}
+          onClick={() => handleSelectMode("gradient")}
+        >
+          <span className="slide-bg-thumb slide-bg-thumb-gradient" style={gradientThumbStyle}>
+            {mode === "gradient" && (
+              <span className="slide-bg-check" aria-hidden="true">
+                <Check size={12} strokeWidth={3} />
+              </span>
+            )}
+          </span>
+          <span className="slide-bg-label">渐变</span>
+        </button>
+
+        <button
+          type="button"
+          role="radio"
+          aria-checked={mode === "image"}
+          className={`slide-bg-card${mode === "image" ? " is-active" : ""}`}
+          disabled={disabled}
+          onClick={() => handleSelectMode("image")}
+        >
+          <span className={`slide-bg-thumb slide-bg-thumb-image${actualKind === "image" ? " has-photo" : ""}`} style={imageThumbStyle}>
+            {actualKind !== "image" && (
+              <span className="slide-bg-image-icon" aria-hidden="true">
+                <ImageUp size={16} />
+              </span>
+            )}
+            {mode === "image" && actualKind === "image" && (
+              <span className="slide-bg-check" aria-hidden="true">
+                <Check size={12} strokeWidth={3} />
+              </span>
+            )}
+          </span>
+          <span className="slide-bg-label">图片</span>
+        </button>
       </div>
-      <small className="fm-slide-background-kind">
-        {kind === "image" ? "图片背景" : kind === "color" ? pickerValue ? "颜色背景，可使用颜色选择器" : "颜色背景（含透明度）" : kind === "invalid" ? "请修正背景值" : "跟随演示默认背景"}
-      </small>
-      {shownError && <small role="alert">{shownError}</small>}
+
+      {/* 展开的子配置面板 */}
+      {mode === "color" && (
+        <div className="slide-bg-panel">
+          <div className="slide-bg-swatches">
+            {SOLID_PRESETS.map((preset) => (
+              <button
+                key={preset.value}
+                type="button"
+                className={`slide-bg-swatch${draft.toLowerCase() === preset.value ? " is-selected" : ""}`}
+                style={{ backgroundColor: preset.value }}
+                title={`${preset.label} (${preset.value})`}
+                aria-label={preset.label}
+                disabled={disabled}
+                onClick={() => commitValue(preset.value)}
+              />
+            ))}
+          </div>
+          <div className="slide-bg-input-row">
+            <input
+              className="fm-slide-background-color"
+              type="color"
+              value={pickerValue}
+              disabled={disabled}
+              aria-label={`${ariaLabel}颜色选择器`}
+              title="自定义背景颜色"
+              data-slide-page-background-color="1"
+              onChange={(event) => commitValue(event.target.value)}
+            />
+            <input
+              className="slide-bg-text-input"
+              value={draft}
+              disabled={disabled}
+              aria-label={ariaLabel}
+              aria-invalid={Boolean(shownError)}
+              data-slide-page-background="1"
+              placeholder="#172554 或 rgb(...)"
+              onFocus={() => { editingRef.current = true; }}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                setError("");
+              }}
+              onBlur={() => commitValue(draft)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  editingRef.current = false;
+                  setDraft(value);
+                  setError("");
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {mode === "gradient" && (
+        <div className="slide-bg-panel">
+          <div className="slide-bg-gradient-list">
+            {GRADIENT_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                className={`slide-bg-gradient-swatch${draft === preset.value ? " is-selected" : ""}`}
+                style={{ backgroundImage: preset.value }}
+                title={preset.label}
+                aria-label={preset.label}
+                disabled={disabled}
+                onClick={() => commitValue(preset.value)}
+              />
+            ))}
+          </div>
+          <input
+            className="slide-bg-text-input"
+            value={draft}
+            disabled={disabled}
+            aria-label={ariaLabel}
+            aria-invalid={Boolean(shownError)}
+            data-slide-page-background="1"
+            placeholder="linear-gradient(135deg, #0f172a, #1e3a8a)"
+            onFocus={() => { editingRef.current = true; }}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setError("");
+            }}
+            onBlur={() => commitValue(draft)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                event.currentTarget.blur();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                editingRef.current = false;
+                setDraft(value);
+                setError("");
+                event.currentTarget.blur();
+              }
+            }}
+          />
+        </div>
+      )}
+
+      {mode === "image" && (
+        <div className="slide-bg-panel">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
+            hidden
+            onChange={(event) => void handleUploadFile(event.target.files?.[0])}
+          />
+          <button
+            type="button"
+            className="slide-bg-upload-btn"
+            disabled={disabled || uploading}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            {uploading ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+            <span>{uploading ? "上传中…" : "上传背景图片"}</span>
+          </button>
+          <input
+            className="slide-bg-text-input"
+            value={draft}
+            disabled={disabled}
+            aria-label={ariaLabel}
+            aria-invalid={Boolean(shownError)}
+            data-slide-page-background="1"
+            placeholder="/assets/... 或 https://..."
+            onFocus={() => { editingRef.current = true; }}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setError("");
+            }}
+            onBlur={() => commitValue(draft)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                event.currentTarget.blur();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                editingRef.current = false;
+                setDraft(value);
+                setError("");
+                event.currentTarget.blur();
+              }
+            }}
+          />
+        </div>
+      )}
+
+      {shownError && <small className="slide-bg-error" role="alert">{shownError}</small>}
     </div>
   );
 }
@@ -258,7 +531,7 @@ export function readSlidePageMeta(raw: string, defaultLayout: SlideLayout) {
   const backgroundValid = !backgroundField || isValidSlideBackground(backgroundValue);
   const valueErrors = [
     !layoutValid ? `layout 仅支持 ${SLIDE_LAYOUTS.join("、")}` : "",
-    !backgroundValid ? "background 必须是受支持的颜色值或图片 URL" : "",
+    !backgroundValid ? "background 必须是受支持的颜色、渐变或图片 URL" : "",
     !classValid ? `class 仅支持 ${SLIDE_CLASS_NAMES.join("、")}` : "",
   ].filter(Boolean);
   return { structuralError, layoutValue, backgroundValue, classValue, layoutValid, classValid, backgroundValid, valueErrors };
@@ -303,39 +576,47 @@ export default function SlidePageControls({
       <div className="fm-slides-meta-grid fm-slide-page-grid">
         <label className="fm-slides-meta-item">
           <span>布局</span>
-          <select
-            aria-label={`第 ${pageNumber} 页布局`}
-            data-slide-page-layout="1"
-            value={state.layoutValid ? state.layoutValue : "__invalid__"}
-            disabled={disabled}
-            onChange={(event) => onPatch({ layout: event.target.value as SlideLayout })}
-          >
-            {!state.layoutValid && <option value="__invalid__" disabled>无效值：{state.layoutValue}</option>}
-            {SLIDE_LAYOUTS.map((layout) => <option key={layout} value={layout}>{SLIDE_LAYOUT_LABELS[layout]}</option>)}
-          </select>
+          <div className="slide-select-wrap">
+            <LayoutPanelLeft size={14} className="slide-select-icon" aria-hidden="true" />
+            <select
+              aria-label={`第 ${pageNumber} 页布局`}
+              data-slide-page-layout="1"
+              value={state.layoutValid ? state.layoutValue : "__invalid__"}
+              disabled={disabled}
+              onChange={(event) => onPatch({ layout: event.target.value as SlideLayout })}
+            >
+              {!state.layoutValid && <option value="__invalid__" disabled>无效值：{state.layoutValue}</option>}
+              {SLIDE_LAYOUTS.map((layout) => <option key={layout} value={layout}>{SLIDE_LAYOUT_LABELS[layout]}</option>)}
+            </select>
+          </div>
         </label>
+
         <BackgroundField
           value={state.backgroundValue}
           disabled={disabled}
           ariaLabel={`第 ${pageNumber} 页背景`}
           onCommit={(background) => onPatch({ background })}
         />
+
         <label className="fm-slides-meta-item">
           <span>样式</span>
-          <select
-            aria-label={`第 ${pageNumber} 页样式`}
-            data-slide-page-class="1"
-            value={state.classValid ? state.classValue || "__default__" : "__invalid__"}
-            disabled={disabled}
-            onChange={(event) => onPatch({
-              className: event.target.value === "__default__" ? null : event.target.value as SlideClassName,
-            })}
-          >
-            {!state.classValid && <option value="__invalid__" disabled>无效值：{state.classValue}</option>}
-            <option value="__default__">默认</option>
-            <option value="lead">强调</option>
-            <option value="compact">紧凑</option>
-          </select>
+          <div className="slide-select-wrap">
+            <Palette size={14} className="slide-select-icon" aria-hidden="true" />
+            <select
+              aria-label={`第 ${pageNumber} 页样式`}
+              data-slide-page-class="1"
+              value={state.classValid ? state.classValue || "__default__" : "__invalid__"}
+              disabled={disabled}
+              onChange={(event) => onPatch({
+                className: event.target.value === "__default__" ? null : event.target.value as SlideClassName,
+              })}
+            >
+              {!state.classValid && <option value="__invalid__" disabled>无效值：{state.classValue}</option>}
+              <option value="__default__">默认</option>
+              <option value="lead">强调</option>
+              <option value="compact">紧凑</option>
+            </select>
+          </div>
         </label>
       </div>
       {state.valueErrors.length > 0 && (

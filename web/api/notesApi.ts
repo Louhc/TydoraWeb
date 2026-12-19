@@ -221,6 +221,16 @@ export interface UploadAssetResponse {
   name: string;
 }
 
+export interface AssetSummary {
+  name: string;
+  filename: string;
+  kind: "image" | "paper";
+  url: string;
+  size: number;
+  updated: number;
+  usedBy: string[];
+}
+
 export interface UploadPaperResponse {
   ok: boolean;
   url: string;
@@ -233,6 +243,7 @@ export interface UploadPaperResponse {
 export interface AuthStatusResponse {
   authRequired: boolean;
   authenticated: boolean;
+  isAdmin?: boolean;
 }
 
 export const AUTH_EXPIRED_EVENT = "tydora-auth-expired";
@@ -382,6 +393,7 @@ export const notesApi = {
       return {
         authRequired: data.authRequired !== false,
         authenticated: Boolean(data.authenticated),
+        isAdmin: Boolean(data.isAdmin),
       };
     }
     if (res.status === 404) {
@@ -420,6 +432,25 @@ export const notesApi = {
     return {
       authRequired: data.authRequired !== false,
       authenticated: Boolean(data.authenticated),
+      isAdmin: Boolean(data.isAdmin),
+    };
+  },
+
+  async getAdminStatus(signal?: AbortSignal): Promise<AuthStatusResponse> {
+    const res = await fetch(resolveApiUrl("/api/auth/status"), {
+      method: "GET",
+      headers: buildAuthHeaders(),
+      credentials: "same-origin",
+      signal,
+    });
+    if (!res.ok) {
+      return { authRequired: !IS_DEMO, authenticated: IS_DEMO, isAdmin: false };
+    }
+    const data = (await res.json()) as Partial<AuthStatusResponse>;
+    return {
+      authRequired: data.authRequired !== false,
+      authenticated: Boolean(data.authenticated),
+      isAdmin: Boolean(data.isAdmin),
     };
   },
 
@@ -569,6 +600,22 @@ export const notesApi = {
       { slug, protected: isProtected, token },
       { signal },
     );
+  },
+
+  async listAssets(signal?: AbortSignal): Promise<AssetSummary[]> {
+    const res = await requestJson<{ assets: AssetSummary[] }>("GET", "/api/assets", undefined, { signal });
+    return Array.isArray(res.assets) ? res.assets : [];
+  },
+
+  async deleteAsset(
+    name: string,
+    options?: { force?: boolean; signal?: AbortSignal },
+  ): Promise<{ ok: true; deleted: string }> {
+    const encoded = name.split("/").map((seg) => encodeURIComponent(seg)).join("/");
+    const query = options?.force ? "?force=1" : "";
+    return requestJson<{ ok: true; deleted: string }>("DELETE", `/api/assets/${encoded}${query}`, undefined, {
+      signal: options?.signal,
+    });
   },
 
   async uploadAsset(file: File, signal?: AbortSignal): Promise<UploadAssetResponse> {
