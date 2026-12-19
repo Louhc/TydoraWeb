@@ -60,6 +60,38 @@ test("P02 excerpt separates section headings and table containers remain keyboar
   assert.equal(markdown, original);
 });
 
+test("raw HTML tables (including Tiptap tables) are wrapped once in .table-scroll and never overflow prose", async () => {
+  const markdown = [
+    "前文说明：",
+    "",
+    '<table style="min-width: 50px;">',
+    "<tbody>",
+    '<tr><th><p>景点 / 项目</p></th><th><p>官方成人票价</p></th><th><p>冬季开放时间</p></th></tr>',
+    '<tr><td><p><strong>鼓浪屿核心景点</strong></p></td><td><p>五景点联票 90元（单买：日光岩50、菽庄花园30、皓月园10–15、风琴馆15、刻字馆5–10）</p></td><td><p>日光岩/菽庄花园/皓月园 8:00–17:30；八卦楼/管风琴中心 8:15–17:45</p></td></tr>',
+    "</tbody>",
+    "</table>",
+    "",
+    '<div class="table-scroll"><table><tbody><tr><td>已包裹</td></tr></tbody></table></div>',
+    "",
+    "```html",
+    "<table><tr><td>代码块示例</td></tr></table>",
+    "```",
+  ].join("\n");
+
+  const rendered = renderTydoraMarkdown(markdown, { title: "表格测试", titleSource: "metadata" });
+  const wrappers = rendered.html.match(/class="table-scroll"/g) || [];
+  assert.equal(wrappers.length, 2, "原生 HTML 表格应被包裹一次，已包裹表格不应重复包裹，代码块内表格不应被误包裹");
+  assert.match(
+    rendered.html,
+    /<div class="table-scroll" tabindex="0" role="region" aria-label="表格，可横向滚动"><table>\s*<tbody>[\s\S]*鼓浪屿核心景点[\s\S]*<\/table><\/div>/,
+  );
+  assert.doesNotMatch(rendered.html, /class="table-scroll"[^>]*>\s*<div class="table-scroll"/);
+
+  const proseCss = await readFile(new URL("../server/ssg/styles/prose.css", import.meta.url), "utf8");
+  assert.doesNotMatch(proseCss, /\.prose\s+table\s*\{[^}]*width:\s*max-content/);
+  assert.match(proseCss, /\.prose\s+table\s*\{[^}]*width:\s*100%/);
+});
+
 test("P02 not-found template keeps site navigation and return actions", () => {
   const html = renderNotFoundPage({ searchIndex: [], basePath: "/demo", assetVersion: "test" });
   assert.match(html, /<title>页面不存在 · LOUHC&#39;s BLOG<\/title>/);

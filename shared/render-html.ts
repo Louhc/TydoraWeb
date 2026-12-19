@@ -669,6 +669,69 @@ export function sanitizeRenderedHtml(rawHtml: string, stashInlineMath?: (latex: 
   });
 }
 
+const TABLE_SCROLL_OPEN = '<div class="table-scroll" tabindex="0" role="region" aria-label="表格，可横向滚动">';
+const TABLE_SCROLL_CLOSE = "</div>";
+const TABLE_OR_DIV_TAG_RE = /<(\/?)(table|div)\b[^>]*>/gi;
+const TABLE_SCROLL_CLASS_RE = /\bclass\s*=\s*(?:"[^"]*\btable-scroll\b[^"]*"|'[^']*\btable-scroll\b[^']*')/i;
+
+/**
+ * 统一为所有顶层 `<table>`（含 GFM 表格与 Tiptap/手写原生 HTML 表格）包裹 `.table-scroll` 容器，
+ * 避免裸表格撑破正文容器或溢出屏幕；已处于 `.table-scroll` 内或嵌套表格不重复包裹。
+ */
+function wrapTablesWithScrollContainer(html: string): string {
+  if (!/<table\b/i.test(html)) return html;
+
+  TABLE_OR_DIV_TAG_RE.lastIndex = 0;
+  let out = "";
+  let lastIndex = 0;
+  let tableDepth = 0;
+  let wrappedCurrentTable = false;
+  let scrollDivDepth = 0;
+  const divStack: boolean[] = [];
+
+  let match: RegExpExecArray | null;
+  while ((match = TABLE_OR_DIV_TAG_RE.exec(html)) !== null) {
+    const full = match[0];
+    const isClose = match[1] === "/";
+    const tag = match[2].toLowerCase();
+
+    if (tag === "div") {
+      if (isClose) {
+        if (divStack.pop()) scrollDivDepth--;
+      } else {
+        const isScrollDiv = TABLE_SCROLL_CLASS_RE.test(full);
+        divStack.push(isScrollDiv);
+        if (isScrollDiv) scrollDivDepth++;
+      }
+      continue;
+    }
+
+    // tag === "table"
+    if (!isClose) {
+      if (tableDepth === 0 && scrollDivDepth === 0) {
+        out += html.slice(lastIndex, match.index) + TABLE_SCROLL_OPEN;
+        lastIndex = match.index;
+        wrappedCurrentTable = true;
+      }
+      tableDepth++;
+    } else if (tableDepth > 0) {
+      tableDepth--;
+      if (tableDepth === 0 && wrappedCurrentTable) {
+        const end = match.index + full.length;
+        out += html.slice(lastIndex, end) + TABLE_SCROLL_CLOSE;
+        lastIndex = end;
+        wrappedCurrentTable = false;
+      }
+    }
+  }
+
+  out += html.slice(lastIndex);
+  if (wrappedCurrentTable) {
+    out += TABLE_SCROLL_CLOSE;
+  }
+  return out;
+}
+
 // ── Callout（15 种类型，与 src/Editor/extensions/callout.ts 同步） ─────────
 
 const CALLOUT_TYPES: Record<string, { icon: string; label: string }> = {
@@ -1031,10 +1094,6 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
   md.renderer.rules.code_block = (tokens: any, idx: number) =>
     renderCodeCard(tokens[idx].content, "text");
 
-  // 表格横向滚动容器
-  md.renderer.rules.table_open = () => `<div class="table-scroll" tabindex="0" role="region" aria-label="表格，可横向滚动"><table>\n`;
-  md.renderer.rules.table_close = () => `</table></div>\n`;
-
   // 标题尾部悬浮锚点
   const defaultHeadingClose =
     md.renderer.rules.heading_close ||
@@ -1055,6 +1114,7 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
     hasMath = true;
     return stashKatex(renderKatex(latex, false));
   });
+  html = wrapTablesWithScrollContainer(html);
   for (const [placeholder, katexHtml] of katexPlaceholders) {
     html = html.split(placeholder).join(katexHtml);
   }

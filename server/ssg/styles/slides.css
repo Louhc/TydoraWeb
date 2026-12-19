@@ -869,8 +869,7 @@ html[data-theme="white"] .slides-shell[data-slides-theme="auto"] {
 }
 
 .slides-prose table {
-  width: max-content;
-  min-width: 100%;
+  width: 100%;
   border-collapse: collapse;
   font-size: var(--slides-table-size);
   line-height: 1.45;
@@ -884,6 +883,7 @@ html[data-theme="white"] .slides-shell[data-slides-theme="auto"] {
 .slides-prose th {
   padding: 0.65em 0.85em;
   border-bottom: 1px solid var(--border);
+  background: var(--bg-primary);
   color: var(--text-primary);
   font-weight: 650;
 }
@@ -892,6 +892,21 @@ html[data-theme="white"] .slides-shell[data-slides-theme="auto"] {
   padding: 0.65em 0.85em;
   border-top: 1px solid var(--border);
   color: var(--text-secondary);
+}
+
+.slides-prose th,
+.slides-prose td {
+  overflow-wrap: break-word;
+}
+
+.slides-prose th > p:first-child,
+.slides-prose td > p:first-child {
+  margin-top: 0;
+}
+
+.slides-prose th > p:last-child,
+.slides-prose td > p:last-child {
+  margin-bottom: 0;
 }
 
 .slides-prose tbody tr:first-child td {
