@@ -138,23 +138,75 @@ async function safeSvg(blob: Blob) {
   return new Blob([new XMLSerializer().serializeToString(root)], { type: "image/svg+xml" });
 }
 
+const MAX_EXPORT_IMAGE_EDGE = 2240;
+
+function loadExternalImageElement(url: URL, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    const fail = () => {
+      cleanup();
+      reject(Error());
+    };
+    const cleanup = () => {
+      signal.removeEventListener("abort", fail);
+      img.onload = null;
+      img.onerror = null;
+    };
+    signal.addEventListener("abort", fail, { once: true });
+    img.crossOrigin = "anonymous";
+    img.referrerPolicy = "no-referrer";
+    img.onload = () => {
+      cleanup();
+      resolve(img);
+    };
+    img.onerror = fail;
+    img.src = url.href;
+  });
+}
+
+function encodeImageToPng(image: HTMLImageElement) {
+  if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > 16000000) {
+    throw Error();
+  }
+  const maxEdge = Math.max(image.naturalWidth, image.naturalHeight);
+  const scale = maxEdge > MAX_EXPORT_IMAGE_EDGE ? MAX_EXPORT_IMAGE_EDGE / maxEdge : 1;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png").split(",")[1];
+}
+
 export async function readImage(resource: Resource, signal: AbortSignal) {
   resource.state = "checking";
   try {
     const url = new URL(resource.canonicalKey);
-    let blob = url.origin === location.origin ? await (await local(url.href, signal)).blob() : await external(url, signal);
-    if (blob.size > 12 * 1024 * 1024 || !/^image\/(png|jpeg|webp|gif|svg\+xml)$/.test(blob.type)) throw Error();
-    if (blob.type === "image/svg+xml") blob = await safeSvg(blob);
-    const image = new Image();
-    image.src = "data:" + blob.type + ";base64," + await base64(blob);
-    await image.decode();
-    if (!image.naturalWidth || image.naturalWidth * image.naturalHeight > 16000000) throw Error();
-    const canvas = document.createElement("canvas");
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
-    canvas.getContext("2d")!.drawImage(image, 0, 0);
+    let image: HTMLImageElement;
+    if (url.origin === location.origin) {
+      let blob = await (await local(url.href, signal)).blob();
+      if (blob.size > 12 * 1024 * 1024 || !/^image\/(png|jpeg|webp|gif|avif|svg\+xml)$/.test(blob.type)) throw Error();
+      if (blob.type === "image/svg+xml") blob = await safeSvg(blob);
+      image = new Image();
+      image.src = "data:" + blob.type + ";base64," + await base64(blob);
+      await image.decode();
+    } else {
+      try {
+        let blob = await external(url, signal);
+        if (blob.size > 12 * 1024 * 1024 || !/^image\/(png|jpeg|webp|gif|avif|svg\+xml)$/.test(blob.type)) throw Error();
+        if (blob.type === "image/svg+xml") blob = await safeSvg(blob);
+        image = new Image();
+        image.src = "data:" + blob.type + ";base64," + await base64(blob);
+        await image.decode();
+      } catch {
+        // Fallback through <img> (governed by img-src rather than worker connect-src 'self')
+        // while still enforcing anonymous CORS & no-referrer before canvas readback.
+        image = await loadExternalImageElement(url, signal);
+        if (typeof image.decode === "function") await image.decode();
+      }
+    }
     resource.mime = "image/png";
-    resource.bytes = canvas.toDataURL().split(",")[1];
+    resource.bytes = encodeImageToPng(image);
     resource.state = "ready";
   } catch {
     resource.state = "failed";

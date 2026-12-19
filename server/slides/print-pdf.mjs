@@ -254,6 +254,31 @@ async function measure(dimensions) {
     rt.replaceChildren(svg);
   }
 
+  // Fit content images within remaining slide height before enforcing strict overflow checks.
+  for (const frame of pages) {
+    const content = frame.querySelector(".slide-content");
+    const imgs = content ? [...content.querySelectorAll("img")] : [];
+    if (!content || !imgs.length) continue;
+    const box = frame.getBoundingClientRect();
+    for (let step = 0; step < 6; step++) {
+      const overflowY = Math.max(
+        content.scrollHeight - content.clientHeight,
+        ...[...content.children].map(el => el.getBoundingClientRect().bottom - box.bottom),
+      );
+      if (overflowY <= 1) break;
+      const totalImgHeight = imgs.reduce((sum, img) => sum + img.getBoundingClientRect().height, 0);
+      if (totalImgHeight <= imgs.length * 80) break;
+      const ratio = Math.max(0.25, (totalImgHeight - overflowY - 4) / totalImgHeight);
+      for (const img of imgs) {
+        const current = img.getBoundingClientRect().height;
+        if (current > 80) {
+          img.style.maxHeight = Math.max(80, Math.floor(current * ratio)) + "px";
+        }
+      }
+      void content.offsetHeight;
+    }
+  }
+
   for (const [i, frame] of pages.entries()) {
     const box = frame.getBoundingClientRect();
     const outside = r => r.width && r.height && (r.left < box.left - .6 || r.top < box.top - .6

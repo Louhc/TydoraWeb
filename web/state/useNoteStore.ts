@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, CLIENT_BUILD_ID, getNoteDisplayTitle, isReadOnlyNote, notesApi, type NoteSummary } from "../api/notesApi";
+import { ApiError, CLIENT_BUILD_ID, IS_DEMO, getNoteDisplayTitle, isReadOnlyNote, notesApi, type NoteSummary } from "../api/notesApi";
 import { resolveArticleTitle } from "@shared/article-title";
 import {
   extractRawFrontmatterBlock,
@@ -24,6 +24,24 @@ interface UseNoteStoreOptions {
   autoSave?: boolean;
   onToast: (text: string, type?: "success" | "info" | "danger") => void;
   onBeforeSwitch?: (closingSlug: string) => void;
+}
+
+const LAST_ACTIVE_SLUG_KEY = IS_DEMO ? "tydora-demo-last-active-slug" : "tydora-last-active-slug";
+
+function loadLastActiveSlug(): string {
+  try {
+    return (localStorage.getItem(LAST_ACTIVE_SLUG_KEY) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function saveLastActiveSlug(slug: string): void {
+  try {
+    if (slug) localStorage.setItem(LAST_ACTIVE_SLUG_KEY, slug);
+  } catch {
+    // 隐私模式或存储受限时静默忽略
+  }
 }
 
 function resolveNoteDisplayTitle(slug: string, metadataTitle: string, md: string): string {
@@ -198,6 +216,13 @@ export function useNoteStore({
   const readOnly = useMemo(() => isReadOnlyNote(currentNote), [currentNote]);
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
+
+  // 记忆当前实例最近打开的文章 slug，供下次从前台点击「写作」进入后台时恢复
+  useEffect(() => {
+    if (enabled && activeSlug) {
+      saveLastActiveSlug(activeSlug);
+    }
+  }, [enabled, activeSlug]);
 
   // 切回标签页时检测服务端版本，并同步跨设备折叠/星标状态
   useEffect(() => {
@@ -419,8 +444,13 @@ export function useNoteStore({
           LinkIndexService.ensureFileByName(getNoteDisplayTitle(n), n.slug);
         }
         const want = new URLSearchParams(location.search).get("file") || "";
+        const remembered = loadLastActiveSlug();
         const target =
-          want && list.some((n) => n.slug === want) ? want : list[0]?.slug ?? "";
+          want && list.some((n) => n.slug === want)
+            ? want
+            : remembered && list.some((n) => n.slug === remembered)
+              ? remembered
+              : list[0]?.slug ?? "";
         if (target) await open(target);
       })
       .catch((e) => {

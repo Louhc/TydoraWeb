@@ -265,6 +265,26 @@ button {
   line-height: 1.7;
 }
 
+.hero-hitokoto {
+  min-height: 1.7em;
+  cursor: pointer;
+  transition: opacity 0.2s ease, color 0.15s ease;
+}
+
+.hero-hitokoto:hover {
+  color: var(--text-primary);
+}
+
+.hero-hitokoto.is-loading {
+  opacity: 0.55;
+}
+
+.hitokoto-from {
+  margin-left: 0.6em;
+  font-size: 0.88em;
+  color: var(--text-tertiary);
+}
+
 .hero-accent {
   color: var(--accent);
   font-family: var(--font-mono);

@@ -114,6 +114,38 @@ export async function handlePublicSystemRoutes(ctx) {
     return true;
   }
 
+  // 一言代理 GET /api/hitokoto（同源代理 https://v1.hitokoto.cn/，满足严格 connect-src 'self' CSP）
+  if (req.method === "GET" && seg[0] === "hitokoto" && seg.length === 1) {
+    const upstreamUrl = String(process.env.TYDORA_HITOKOTO_URL || "https://v1.hitokoto.cn/?encode=json").trim();
+    try {
+      const upstream = await fetch(upstreamUrl, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!upstream.ok) {
+        reply(502, { error: "hitokoto_unavailable" }, { "cache-control": "no-store" });
+        return true;
+      }
+      const data = await upstream.json();
+      const hitokoto = typeof data?.hitokoto === "string" ? data.hitokoto.trim() : "";
+      if (!hitokoto) {
+        reply(502, { error: "hitokoto_invalid" }, { "cache-control": "no-store" });
+        return true;
+      }
+      const from = typeof data?.from === "string" ? data.from.trim() : "";
+      const fromWho = typeof data?.from_who === "string" ? data.from_who.trim() : "";
+      const uuid = typeof data?.uuid === "string" ? data.uuid.trim() : "";
+      reply(
+        200,
+        { hitokoto, from, from_who: fromWho, uuid },
+        { "cache-control": "no-store" },
+      );
+    } catch {
+      reply(502, { error: "hitokoto_unavailable" }, { "cache-control": "no-store" });
+    }
+    return true;
+  }
+
   // 鉴权状态探针 GET /api/auth/status
   if (req.method === "GET" && seg[0] === "auth" && seg[1] === "status" && seg.length === 2) {
     reply(

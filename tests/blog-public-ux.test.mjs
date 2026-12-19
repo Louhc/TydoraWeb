@@ -37,6 +37,7 @@ test("P02 home template exposes navigation state, independent tag filters and on
   assert.match(html, /<a class="site-footer-beian" href="https:\/\/beian\.miit\.gov\.cn\/" target="_blank" rel="noopener noreferrer">浙ICP备2026112363号<\/a>/);
   assert.doesNotMatch(html, /static · zero runtime framework/);
   assert.match(html, /data-clear-filter>查看全部文章<\/button>/);
+  assert.match(html, /id="hero-hitokoto"[^>]*data-hitokoto-api="\/demo\/api\/hitokoto"/);
 });
 
 test("P02 excerpt separates section headings and table containers remain keyboard scrollable without mutating Markdown", () => {
@@ -135,6 +136,66 @@ test("P02 local static server returns the generated HTML 404 with a real 404 sta
     assert.match(apiResponse.headers.get("content-type"), /^application\/json/);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("hitokoto proxy endpoint is public even with auth enabled, sanitizes fields and degrades cleanly", async () => {
+  const { createServer } = await import("node:http");
+  let mode = "ok";
+  const upstream = createServer((_req, res) => {
+    if (mode === "error") {
+      res.writeHead(503, { "content-type": "text/plain" });
+      res.end("down");
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({
+      id: 1,
+      uuid: "test-uuid-1",
+      hitokoto: "愿你历尽千帆，归来仍是少年。",
+      from: "网络",
+      from_who: "佚名",
+      extra_field: "should-be-stripped",
+    }));
+  });
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  const upstreamPort = upstream.address().port;
+  const prevUrl = process.env.TYDORA_HITOKOTO_URL;
+  process.env.TYDORA_HITOKOTO_URL = `http://127.0.0.1:${upstreamPort}/`;
+
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "tydora-hitokoto-"));
+  const server = await startBlogServer({
+    rootDir: path.join(tmp, "blog"),
+    staticDir: path.join(tmp, "static"),
+    port: 0,
+    noAuth: false,
+    token: "secret-test-token",
+    buildId: "dev",
+  });
+
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const res = await fetch(`${base}/api/hitokoto`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    const json = await res.json();
+    assert.deepEqual(json, {
+      hitokoto: "愿你历尽千帆，归来仍是少年。",
+      from: "网络",
+      from_who: "佚名",
+      uuid: "test-uuid-1",
+    });
+
+    mode = "error";
+    const errRes = await fetch(`${base}/api/hitokoto`);
+    assert.equal(errRes.status, 502);
+    assert.equal(errRes.headers.get("cache-control"), "no-store");
+  } finally {
+    if (prevUrl === undefined) delete process.env.TYDORA_HITOKOTO_URL;
+    else process.env.TYDORA_HITOKOTO_URL = prevUrl;
+    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => upstream.close(resolve));
     await rm(tmp, { recursive: true, force: true });
   }
 });

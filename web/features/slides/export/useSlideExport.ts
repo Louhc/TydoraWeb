@@ -114,7 +114,14 @@ export function useSlideExport(store: Draft, format: Format, onSuccess: (message
       if (!downloadName) prepared.current?.stage?.dispose();
       const known = error instanceof ApiError ||
         (error instanceof Error && "code" in error && error.code === "RESOURCE_FAILED");
-      const reason = signal.aborted ? "操作超时，请重试" : known ? error.message : "请检查网络与资源后重试";
+      const staleChunk = error instanceof Error && /dynamically imported module|module script failed|Loading chunk/i.test(error.message);
+      const reason = signal.aborted
+        ? "操作超时，请重试"
+        : known
+          ? error.message
+          : staleChunk
+            ? "后台已更新，请刷新页面后重试"
+            : "请检查网络与资源后重试";
       setStatus(phase + "失败。" + reason);
     } finally {
       controller.abort();

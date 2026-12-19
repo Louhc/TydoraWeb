@@ -503,8 +503,76 @@
     });
   }
 
+  // ── 首页一言（Hitokoto） ─────────────────────────────────────────────
+  function initHitokoto() {
+    var box = document.getElementById("hero-hitokoto");
+    if (!box) return;
+    var textEl = box.querySelector(".hitokoto-text");
+    var fromEl = box.querySelector(".hitokoto-from");
+    var apiUrl = box.getAttribute("data-hitokoto-api") || "/api/hitokoto";
+    if (!textEl || !fromEl) return;
+
+    var FALLBACK_TEXT = "笔记、密码学、语言与随笔";
+    var loading = false;
+
+    function formatSource(fromWho, from) {
+      var who = String(fromWho || "").trim();
+      var work = String(from || "").trim();
+      if (who && work && who !== work) return "—— " + who + " · " + work;
+      if (who) return "—— " + who;
+      if (work) return "—— " + work;
+      return "";
+    }
+
+    function fetchSentence() {
+      if (loading) return;
+      loading = true;
+      box.classList.add("is-loading");
+      fetch(apiUrl, { headers: { Accept: "application/json" } })
+        .then(function (res) {
+          if (!res.ok) throw new Error("http_" + res.status);
+          return res.json();
+        })
+        .then(function (data) {
+          var sentence = data && typeof data.hitokoto === "string" ? data.hitokoto.trim() : "";
+          if (!sentence) throw new Error("empty");
+          textEl.textContent = sentence;
+          var source = formatSource(data.from_who, data.from);
+          if (source) {
+            fromEl.textContent = source;
+            fromEl.hidden = false;
+          } else {
+            fromEl.textContent = "";
+            fromEl.hidden = true;
+          }
+        })
+        .catch(function () {
+          if (!textEl.textContent) {
+            textEl.textContent = FALLBACK_TEXT;
+            fromEl.textContent = "";
+            fromEl.hidden = true;
+          }
+        })
+        .finally(function () {
+          loading = false;
+          box.classList.remove("is-loading");
+        });
+    }
+
+    box.addEventListener("click", fetchSentence);
+    box.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fetchSentence();
+      }
+    });
+
+    fetchSentence();
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initTheme();
+    initHitokoto();
     initSearch();
     initTagFilter();
     initArticleFeatures();

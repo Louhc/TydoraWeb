@@ -308,7 +308,7 @@ export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
   const bodyHtml = `<main class="page-wrap">
     <section class="hero">
       <h1 class="hero-title">LOUHC's BLOG</h1>
-      <p class="hero-desc">笔记、密码学、语言与随笔 — Written &amp; Rendered with <span class="hero-accent">.tydora</span></p>
+      <p id="hero-hitokoto" class="hero-desc hero-hitokoto" data-hitokoto-api="${escHtml(basePath)}/api/hitokoto" title="点击换一句" role="button" tabindex="0" aria-live="polite"><span class="hitokoto-text"></span><span class="hitokoto-from" hidden></span></p>
       <div id="tag-filter" class="tag-filter-bar" role="toolbar" aria-label="按标签筛选文章">
         ${tagPillsHtml}
       </div>
