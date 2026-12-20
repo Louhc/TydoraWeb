@@ -11,8 +11,7 @@
 import crypto from "node:crypto";
 
 export const PBKDF2_ITERATIONS = 210_000;
-const UNLOCK_TTL_MS = 12 * 60 * 60 * 1000;
-const UNLOCK_SECRET = crypto.randomBytes(32);
+export const UNLOCK_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 天免重复输入密码
 
 export function isValidEncryptionRecord(rec) {
   return Boolean(
@@ -89,22 +88,23 @@ export function encryptStaticPayload(rec, payloadObj) {
   };
 }
 
-/** 签发短期后台会话解锁令牌（绑定 slug 与当前 keyHash，不含密码） */
-export function mintUnlockToken(slug, keyHash) {
+/** 签发 30 天后台会话解锁令牌（以文章派生密钥签名、绑定 slug 与 keyHash，重启不失效且不含密码） */
+export function mintUnlockToken(slug, rec) {
+  if (!isValidEncryptionRecord(rec)) return "";
   const exp = Date.now() + UNLOCK_TTL_MS;
-  const payload = Buffer.from(JSON.stringify({ slug, keyHash, exp }), "utf8").toString("base64url");
-  const sig = crypto.createHmac("sha256", UNLOCK_SECRET).update(payload).digest("base64url");
+  const payload = Buffer.from(JSON.stringify({ slug, keyHash: rec.keyHash, exp }), "utf8").toString("base64url");
+  const sig = crypto.createHmac("sha256", Buffer.from(rec.key, "base64")).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
 
 /** 校验后台会话解锁令牌 */
-export function verifyUnlockToken(token, slug, keyHash) {
-  if (typeof token !== "string" || !token || !slug || !keyHash) return false;
+export function verifyUnlockToken(token, slug, rec) {
+  if (typeof token !== "string" || !token || !slug || !isValidEncryptionRecord(rec)) return false;
   const dot = token.indexOf(".");
   if (dot <= 0) return false;
   const payload = token.slice(0, dot);
   const sig = token.slice(dot + 1);
-  const expectedSig = crypto.createHmac("sha256", UNLOCK_SECRET).update(payload).digest("base64url");
+  const expectedSig = crypto.createHmac("sha256", Buffer.from(rec.key, "base64")).update(payload).digest("base64url");
   const sigBuf = Buffer.from(sig);
   const expBuf = Buffer.from(expectedSig);
   if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
@@ -114,7 +114,7 @@ export function verifyUnlockToken(token, slug, keyHash) {
     const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     return (
       parsed.slug === slug &&
-      parsed.keyHash === keyHash &&
+      parsed.keyHash === rec.keyHash &&
       typeof parsed.exp === "number" &&
       parsed.exp > Date.now()
     );

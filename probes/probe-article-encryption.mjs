@@ -109,15 +109,16 @@ try {
   await ev(`document.querySelector('[data-toggle-encrypt="1"]')?.click()`);
   await sleep(150);
   assert.equal(await ev(`!!document.querySelector('[data-encrypt-modal="1"]')`), true, "未弹出密码设置浮窗");
+  assert.equal(await ev(`document.querySelector('[data-encrypt-public-title="1"]')?.value`), "加密演示", "显示标题默认值应为原标题");
 
   await ev(`(() => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    const pt = document.querySelector('[data-encrypt-public-title="1"]');
     const p1 = document.querySelector('[data-encrypt-password="1"]');
-    const p2 = document.querySelector('[data-encrypt-confirm="1"]');
+    setter.call(pt, '隐藏后的展示标题');
+    pt.dispatchEvent(new Event('input', { bubbles: true }));
     setter.call(p1, ${JSON.stringify(pass)});
     p1.dispatchEvent(new Event('input', { bubbles: true }));
-    setter.call(p2, ${JSON.stringify(pass)});
-    p2.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   await sleep(100);
   await ev(`document.querySelector('[data-encrypt-submit="1"]').click()`);
@@ -127,15 +128,17 @@ try {
   }
   assert.equal(await ev(`document.querySelector('[data-toggle-encrypt="1"]')?.getAttribute('aria-checked')`), "true");
   assert.equal(await ev(`document.querySelector('[data-toggle-encrypt="1"]')?.disabled`), true, "非管理员开启加密后开关应禁止关闭");
-  console.log("[PASS] 后台文章属性胶囊开关弹出浮窗设置密码并锁定取消权限");
+  assert.equal(await ev(`!!document.querySelector('aside [data-note-encrypted-badge="1"]')`), true, "文件树未显示密码锁标识");
+  console.log("[PASS] 后台文章属性胶囊开关单次密码加密、文件树密码锁标识与权限锁定均正常");
 
-  // 2. Reload workbench -> verify password lock gate appears and blocks viewing
+  // 2. Clear localStorage to simulate a fresh visitor -> verify password lock gate appears
+  await ev(`localStorage.clear()`);
   await send("Page.navigate", { url: `${base}/edit/?file=enc-demo` });
   for (let i = 0; i < 60; i++) {
     if (await ev(`!!document.querySelector('[data-note-lock-gate="1"]')`)) break;
     await sleep(100);
   }
-  assert.equal(await ev(`!!document.querySelector('[data-note-lock-gate="1"]')`), true, "刷新后未出现密码锁定界面");
+  assert.equal(await ev(`!!document.querySelector('[data-note-lock-gate="1"]')`), true, "清除本地凭证后未出现密码锁定界面");
   assert.equal(await ev(`document.body.textContent.includes(${JSON.stringify(secretText)})`), false, "未解锁前泄露了正文");
 
   // Enter right password to unlock in workbench
@@ -152,15 +155,27 @@ try {
     await sleep(100);
   }
   assert.equal(await ev(`document.querySelector('.tiptap')?.textContent?.includes(${JSON.stringify(secretText)})`), true);
-  console.log("[PASS] 后台刷新后须输入密码解锁查看");
 
-  // 3. Open published static page -> verify WebCrypto client-side decryption
+  // Reload workbench WITHOUT clearing localStorage -> should stay unlocked for 30 days & never store plaintext password
+  const wbStorage = await ev(`JSON.stringify(localStorage)`);
+  assert.doesNotMatch(wbStorage, new RegExp(pass), "localStorage 不得保存明文密码");
+  await send("Page.navigate", { url: `${base}/edit/?file=enc-demo` });
+  for (let i = 0; i < 60; i++) {
+    if (await ev(`document.querySelector('.tiptap')?.textContent?.includes(${JSON.stringify(secretText)})`)) break;
+    await sleep(100);
+  }
+  assert.equal(await ev(`document.querySelector('.tiptap')?.textContent?.includes(${JSON.stringify(secretText)})`), true, "后台解锁后刷新 30 天内应免密进入");
+  console.log("[PASS] 后台密码解锁后 30 天内刷新免密（且不保存明文密码）");
+
+  // 3. Open published static page -> verify WebCrypto client-side decryption & 30-day persistence
   await send("Page.navigate", { url: `${base}/enc-demo.html` });
   for (let i = 0; i < 60; i++) {
     if (await ev(`!!document.querySelector('[data-encrypted-gate="1"]')`)) break;
     await sleep(100);
   }
   assert.equal(await ev(`document.body.textContent.includes(${JSON.stringify(secretText)})`), false, "前台未解锁前泄露正文");
+  assert.equal(await ev(`document.querySelector('.article-title')?.textContent`), "隐藏后的展示标题", "前台未解锁前应显示隐藏标题");
+  assert.equal(await ev(`document.body.textContent.includes('加密演示')`), false, "前台未解锁前泄露了真实标题");
 
   // Wrong password first
   await ev(`(() => {
@@ -183,7 +198,18 @@ try {
     await sleep(100);
   }
   assert.equal(await ev(`document.querySelector('[data-encrypted-target="1"]')?.textContent?.includes(${JSON.stringify(secretText)})`), true);
-  console.log("[PASS] 前台静态页 WebCrypto AES-256-GCM 错密拦截与正确密码解密全部通过");
+  assert.equal(await ev(`document.querySelector('.article-title')?.textContent`), "加密演示", "前台解密后应还原真实标题");
+
+  // Reload static page -> should auto-decrypt without prompting for password & never store plaintext password
+  const blogStorage = await ev(`JSON.stringify(localStorage)`);
+  assert.doesNotMatch(blogStorage, new RegExp(pass), "前台 localStorage 不得保存明文密码");
+  await send("Page.navigate", { url: `${base}/enc-demo.html` });
+  for (let i = 0; i < 60; i++) {
+    if (await ev(`document.querySelector('[data-encrypted-target="1"]')?.textContent?.includes(${JSON.stringify(secretText)})`)) break;
+    await sleep(100);
+  }
+  assert.equal(await ev(`document.querySelector('[data-encrypted-target="1"]')?.textContent?.includes(${JSON.stringify(secretText)})`), true, "前台解锁后刷新 30 天内应自动解密");
+  console.log("[PASS] 前台静态页 WebCrypto 错密拦截、解密与 30 天免密缓存全部通过");
 } finally {
   if (ws) try { ws.close(); } catch {}
   if (browser) { browser.kill(); await sleep(300); }

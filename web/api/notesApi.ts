@@ -352,16 +352,68 @@ async function parseApiError(res: Response): Promise<ApiError> {
   }
 }
 
-const noteUnlockTokens = new Map<string, string>();
+const NOTE_UNLOCK_STORAGE_KEY = IS_DEMO ? "tydora-demo-note-unlocks" : "tydora-note-unlocks";
+const NOTE_UNLOCK_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const noteUnlockTokens = new Map<string, { token: string; exp: number }>();
+
+function loadStoredNoteUnlocks(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = localStorage.getItem(NOTE_UNLOCK_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, { token?: string; exp?: number }>;
+    const now = Date.now();
+    let pruned = false;
+    for (const [slug, item] of Object.entries(parsed || {})) {
+      if (typeof item?.token === "string" && item.token && typeof item?.exp === "number" && item.exp > now) {
+        noteUnlockTokens.set(slug, { token: item.token, exp: item.exp });
+      } else {
+        pruned = true;
+      }
+    }
+    if (pruned) persistStoredNoteUnlocks();
+  } catch {
+    /* ignore */
+  }
+}
+
+function persistStoredNoteUnlocks(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const now = Date.now();
+    const out: Record<string, { token: string; exp: number }> = {};
+    for (const [slug, item] of noteUnlockTokens.entries()) {
+      if (item.exp > now) out[slug] = item;
+      else noteUnlockTokens.delete(slug);
+    }
+    if (Object.keys(out).length === 0) localStorage.removeItem(NOTE_UNLOCK_STORAGE_KEY);
+    else localStorage.setItem(NOTE_UNLOCK_STORAGE_KEY, JSON.stringify(out));
+  } catch {
+    /* ignore */
+  }
+}
+
+loadStoredNoteUnlocks();
 
 export function setNoteUnlockToken(slug: string, token: string | null): void {
   if (!slug) return;
-  if (token) noteUnlockTokens.set(slug, token);
-  else noteUnlockTokens.delete(slug);
+  if (token) {
+    noteUnlockTokens.set(slug, { token, exp: Date.now() + NOTE_UNLOCK_TTL_MS });
+  } else {
+    noteUnlockTokens.delete(slug);
+  }
+  persistStoredNoteUnlocks();
 }
 
 export function getNoteUnlockToken(slug: string): string {
-  return noteUnlockTokens.get(slug) || "";
+  const entry = noteUnlockTokens.get(slug);
+  if (!entry) return "";
+  if (entry.exp <= Date.now()) {
+    noteUnlockTokens.delete(slug);
+    persistStoredNoteUnlocks();
+    return "";
+  }
+  return entry.token;
 }
 
 async function requestJson<T>(
@@ -559,9 +611,20 @@ export const notesApi = {
     slug: string,
     encrypted: boolean,
     password?: string,
+    publicTitle?: string,
     signal?: AbortSignal,
-  ): Promise<{ ok: boolean; slug: string; encrypted: boolean; unlockToken?: string }> {
-    return requestJson("POST", "/api/notes/encrypt", { slug, encrypted, ...(password !== undefined ? { password } : {}) }, { signal });
+  ): Promise<{ ok: boolean; slug: string; encrypted: boolean; publicTitle?: string; unlockToken?: string }> {
+    return requestJson(
+      "POST",
+      "/api/notes/encrypt",
+      {
+        slug,
+        encrypted,
+        ...(password !== undefined ? { password } : {}),
+        ...(publicTitle !== undefined ? { publicTitle } : {}),
+      },
+      { signal },
+    );
   },
 
   unlockNote(

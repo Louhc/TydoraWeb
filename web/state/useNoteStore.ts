@@ -285,7 +285,9 @@ export function useNoteStore({
         setMd(detail.locked ? "" : detail.md);
         setCreated(detail.created);
         setLocked(Boolean(detail.locked));
-        if (!detail.locked) {
+        if (detail.locked) {
+          setNoteUnlockToken(slug, null);
+        } else {
           LinkIndexService.upsertNote(slug, resolveNoteDisplayTitle(slug, detail.title, detail.md), detail.md);
           TagIndexService.upsertNote(slug, detail.title, detail.md);
         }
@@ -979,16 +981,23 @@ export function useNoteStore({
   const unlockNoteProtection = useCallback((slug: string) => setNoteProtection(slug, false), [setNoteProtection]);
 
   const enableNoteEncryption = useCallback(
-    async (slug: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+    async (slug: string, password: string, publicTitle?: string): Promise<{ ok: boolean; error?: string }> => {
       if (!slug || !password) return { ok: false, error: "请输入密码" };
       if (slug === activeSlugRef.current) await flushSave();
       try {
-        const res = await notesApi.setNoteEncryption(slug, true, password);
+        const res = await notesApi.setNoteEncryption(slug, true, password, publicTitle);
         if (res.unlockToken) setNoteUnlockToken(slug, res.unlockToken);
-        setNotes((prev) => prev.map((n) => (n.slug === slug ? { ...n, encrypted: true } : n)));
+        const masked = typeof res.publicTitle === "string" && res.publicTitle.trim() ? res.publicTitle.trim() : "";
+        setNotes((prev) =>
+          prev.map((n) =>
+            n.slug === slug
+              ? { ...n, encrypted: true, ...(masked ? { displayTitle: masked } : {}) }
+              : n,
+          ),
+        );
         if (slug === activeSlugRef.current) setLocked(false);
         const target = notesRef.current.find((n) => n.slug === slug);
-        onToastRef.current(`《${target ? getNoteDisplayTitle(target) : slug}》已开启密码加密`, "success");
+        onToastRef.current(`《${masked || (target ? getNoteDisplayTitle(target) : slug)}》已开启密码加密`, "success");
         return { ok: true };
       } catch (e) {
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
@@ -1007,9 +1016,18 @@ export function useNoteStore({
       try {
         await notesApi.setNoteEncryption(slug, false);
         setNoteUnlockToken(slug, null);
-        setNotes((prev) => prev.map((n) => (n.slug === slug ? { ...n, encrypted: false } : n)));
+        const restoredTitle = slug === activeSlugRef.current && !locked
+          ? resolveNoteDisplayTitle(slug, titleRef.current, mdRef.current)
+          : undefined;
+        setNotes((prev) =>
+          prev.map((n) =>
+            n.slug === slug
+              ? { ...n, encrypted: false, ...(restoredTitle ? { displayTitle: restoredTitle } : {}) }
+              : n,
+          ),
+        );
         const target = notesRef.current.find((n) => n.slug === slug);
-        onToastRef.current(`《${target ? getNoteDisplayTitle(target) : slug}》已取消文章加密`, "info");
+        onToastRef.current(`《${restoredTitle || (target ? getNoteDisplayTitle(target) : slug)}》已取消文章加密`, "info");
         if (slug === activeSlugRef.current && locked) {
           await open(slug, { skipFlush: true });
         }

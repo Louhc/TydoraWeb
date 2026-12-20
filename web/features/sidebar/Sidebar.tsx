@@ -1706,6 +1706,11 @@ export default function Sidebar({
                 aria-hidden="true"
               />
             )}
+            {note.encrypted && (
+              <span title="密码锁（已加密）" data-note-encrypted-badge="1" className="inline-flex shrink-0">
+                <Lock className="w-3 h-3 text-[var(--accent)]" aria-hidden="true" />
+              </span>
+            )}
             {note.protected && (
               <span title="只读保护（仅管理员可解除）" className="inline-flex shrink-0">
                 <Lock className="w-3 h-3 text-[var(--text-tertiary)]" aria-hidden="true" />
@@ -2346,6 +2351,11 @@ export default function Sidebar({
                         style={{ fill: "currentColor", stroke: "none" }}
                         aria-hidden="true"
                       />
+                    )}
+                    {n.encrypted && (
+                      <span title="密码锁（已加密）" data-note-encrypted-badge="1" className="inline-flex shrink-0">
+                        <Lock className="w-3 h-3 text-[var(--accent)]" aria-hidden="true" />
+                      </span>
                     )}
                     {n.protected && (
                       <span title="只读保护（仅管理员可解除）" className="inline-flex shrink-0">

@@ -67,7 +67,7 @@ interface RightDrawerProps {
   onUnpublish?: (slug: string) => void;
   onEnableProtection?: (slug: string) => Promise<{ ok: boolean; error?: string }>;
   onUnlockProtection?: (slug: string) => Promise<{ ok: boolean; error?: string }>;
-  onEnableEncryption?: (slug: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  onEnableEncryption?: (slug: string, password: string, publicTitle?: string) => Promise<{ ok: boolean; error?: string }>;
   onDisableEncryption?: (slug: string) => Promise<{ ok: boolean; error?: string }>;
   locked?: boolean;
   onOpenXhs?: () => void;
@@ -132,8 +132,8 @@ export default function RightDrawer({
   const [protectionBusy, setProtectionBusy] = useState(false);
   const [encryptBusy, setEncryptBusy] = useState(false);
   const [encryptModalOpen, setEncryptModalOpen] = useState(false);
+  const [encryptPublicTitle, setEncryptPublicTitle] = useState("");
   const [encryptPassword, setEncryptPassword] = useState("");
-  const [encryptConfirm, setEncryptConfirm] = useState("");
   const [encryptError, setEncryptError] = useState("");
 
   const lastRequest = React.useRef(pageRequest);
@@ -205,8 +205,8 @@ export default function RightDrawer({
       return;
     }
     if (readOnly || !onEnableEncryption) return;
+    setEncryptPublicTitle(currentNote?.displayTitle || currentNote?.title || activeSlug);
     setEncryptPassword("");
-    setEncryptConfirm("");
     setEncryptError("");
     setEncryptModalOpen(true);
   };
@@ -222,17 +222,13 @@ export default function RightDrawer({
       setEncryptError("密码长度不能超过 200 位");
       return;
     }
-    if (encryptPassword !== encryptConfirm) {
-      setEncryptError("两次输入的密码不一致");
-      return;
-    }
     setEncryptBusy(true);
     setEncryptError("");
     try {
-      const res = await onEnableEncryption(activeSlug, encryptPassword);
+      const res = await onEnableEncryption(activeSlug, encryptPassword, encryptPublicTitle.trim());
       if (res.ok) {
+        setEncryptPublicTitle("");
         setEncryptPassword("");
-        setEncryptConfirm("");
         setEncryptModalOpen(false);
       } else {
         setEncryptError(res.error || "开启加密失败");
@@ -629,7 +625,6 @@ export default function RightDrawer({
           onClick={(event) => {
             if (event.target === event.currentTarget && !encryptBusy) {
               setEncryptPassword("");
-              setEncryptConfirm("");
               setEncryptModalOpen(false);
             }
           }}
@@ -649,7 +644,6 @@ export default function RightDrawer({
                 aria-label="关闭密码设置"
                 onClick={() => {
                   setEncryptPassword("");
-                  setEncryptConfirm("");
                   setEncryptModalOpen(false);
                 }}
                 className="p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
@@ -661,6 +655,22 @@ export default function RightDrawer({
               加密后仅输入密码可查看；密码不会以任何形式保存或展示，管理员也无法找回，请妥善牢记。
             </p>
             <div className="space-y-2.5">
+              <label className="block space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)]">显示标题（未解锁前对外展示）</span>
+                <input
+                  type="text"
+                  data-encrypt-public-title="1"
+                  placeholder="默认显示原标题"
+                  aria-label="加密后显示的标题"
+                  value={encryptPublicTitle}
+                  disabled={encryptBusy}
+                  onChange={(event) => {
+                    setEncryptPublicTitle(event.target.value);
+                    setEncryptError("");
+                  }}
+                  className="w-full h-9 px-3 rounded-lg border border-t-border bg-[var(--bg-secondary)] text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                />
+              </label>
               <input
                 type="password"
                 autoFocus
@@ -672,20 +682,6 @@ export default function RightDrawer({
                 disabled={encryptBusy}
                 onChange={(event) => {
                   setEncryptPassword(event.target.value);
-                  setEncryptError("");
-                }}
-                className="w-full h-9 px-3 rounded-lg border border-t-border bg-[var(--bg-secondary)] text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-              />
-              <input
-                type="password"
-                autoComplete="new-password"
-                data-encrypt-confirm="1"
-                placeholder="再次输入密码确认"
-                aria-label="再次输入密码确认"
-                value={encryptConfirm}
-                disabled={encryptBusy}
-                onChange={(event) => {
-                  setEncryptConfirm(event.target.value);
                   setEncryptError("");
                 }}
                 className="w-full h-9 px-3 rounded-lg border border-t-border bg-[var(--bg-secondary)] text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
@@ -702,7 +698,6 @@ export default function RightDrawer({
                 disabled={encryptBusy}
                 onClick={() => {
                   setEncryptPassword("");
-                  setEncryptConfirm("");
                   setEncryptModalOpen(false);
                 }}
                 className="px-3 py-1.5 rounded-md text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"

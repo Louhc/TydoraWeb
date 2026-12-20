@@ -58,11 +58,17 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
           body: doc.body || "",
         });
         const yamlDate = extractDocumentDate(doc.body || "");
+        const isEncrypted = Boolean(m.encrypted && isValidEncryptionRecord(m.encryption));
+        const publicTitle = isEncrypted && typeof m.publicTitle === "string" && m.publicTitle.trim()
+          ? m.publicTitle.trim()
+          : "";
+        const visibleTitle = publicTitle || titleResolution.displayTitle;
         rawEntries.push({
           slug,
-          title: titleResolution.displayTitle,
-          displayTitle: titleResolution.displayTitle,
-          metadataTitle,
+          title: visibleTitle,
+          displayTitle: visibleTitle,
+          realDisplayTitle: titleResolution.displayTitle,
+          metadataTitle: publicTitle || metadataTitle,
           titleSource: titleResolution.source,
           headingLine: titleResolution.headingLine,
           body: doc.body || "",
@@ -71,8 +77,8 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
           date: yamlDate ? yamlDate.date : formatDate(updated),
           pinned: Boolean(m.pinned),
           pinnedAt: Number(m.pinnedAt || 0),
-          encrypted: Boolean(m.encrypted && isValidEncryptionRecord(m.encryption)),
-          encryption: m.encrypted && isValidEncryptionRecord(m.encryption) ? m.encryption : null,
+          encrypted: isEncrypted,
+          encryption: isEncrypted ? m.encryption : null,
         });
       } catch {
         // 源文件缺失时跳过，不阻塞全站构建
@@ -122,6 +128,7 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
       const isEncrypted = Boolean(entry.encrypted && entry.encryption);
       const encryptedPayload = isEncrypted
         ? encryptStaticPayload(entry.encryption, {
+            title: entry.realDisplayTitle || entry.displayTitle,
             bodyHtml: rendered.html,
             hasMath: rendered.hasMath,
           })

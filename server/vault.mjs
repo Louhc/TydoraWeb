@@ -2724,16 +2724,20 @@ export async function createVaultStore({
       }
       const entry = meta[slug];
       const isProt = isProtectedFn ? Boolean(isProtectedFn(slug)) : false;
+      const isEncrypted = Boolean(entry?.encrypted && entry?.encryption?.keyHash);
+      const maskedTitle = isEncrypted && typeof entry?.publicTitle === "string" && entry.publicTitle.trim()
+        ? entry.publicTitle.trim()
+        : "";
       list.push({
         slug,
-        title,
-        displayTitle,
+        title: maskedTitle || title,
+        displayTitle: maskedTitle || displayTitle,
         updated,
         published: !!entry?.published,
         pinned: !!entry?.pinned,
         pinnedAt: entry?.pinnedAt || 0,
         protected: isProt,
-        encrypted: Boolean(entry?.encrypted && entry?.encryption?.keyHash),
+        encrypted: isEncrypted,
         canEdit: canEditFn ? Boolean(canEditFn(slug, entry)) : !isProt,
         isMine: isMineFn ? Boolean(isMineFn(slug, entry)) : false,
       });

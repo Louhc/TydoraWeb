@@ -1,4 +1,10 @@
 (function () {
+  var UNLOCK_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 天免重复输入密码
+
+  function storageKey() {
+    return "tydora-blog-unlock:" + window.location.pathname;
+  }
+
   function hexToBytes(hex) {
     var out = new Uint8Array(hex.length / 2);
     for (var i = 0; i < out.length; i++) {
@@ -14,7 +20,56 @@
     return out;
   }
 
-  async function decryptPayload(payload, password) {
+  function bytesToBase64(bytes) {
+    var bin = "";
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return window.btoa(bin);
+  }
+
+  function readCachedKey(expectedSalt) {
+    try {
+      var raw = window.localStorage.getItem(storageKey());
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (!parsed || parsed.salt !== expectedSalt || typeof parsed.key !== "string" || typeof parsed.exp !== "number" || parsed.exp <= Date.now()) {
+        window.localStorage.removeItem(storageKey());
+        return null;
+      }
+      return parsed.key;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeCachedKey(salt, keyBase64) {
+    try {
+      window.localStorage.setItem(
+        storageKey(),
+        JSON.stringify({ salt: salt, key: keyBase64, exp: Date.now() + UNLOCK_TTL_MS }),
+      );
+    } catch {
+      /* 隐私模式或存储受限时静默忽略 */
+    }
+  }
+
+  function clearCachedKey() {
+    try {
+      window.localStorage.removeItem(storageKey());
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function decryptWithAesKey(payload, aesKey) {
+    var plainBuf = await window.crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: base64ToBytes(payload.iv) },
+      aesKey,
+      base64ToBytes(payload.ct),
+    );
+    return JSON.parse(new TextDecoder().decode(plainBuf));
+  }
+
+  async function deriveAndDecrypt(payload, password) {
     var subtle = window.crypto && window.crypto.subtle;
     if (!subtle) {
       throw new Error("当前浏览器环境不支持 WebCrypto 解密，请通过 HTTPS 访问。");
@@ -36,15 +91,55 @@
       },
       baseKey,
       { name: "AES-GCM", length: 256 },
-      false,
+      true,
       ["decrypt"],
     );
-    var plainBuf = await subtle.decrypt(
-      { name: "AES-GCM", iv: base64ToBytes(payload.iv) },
-      aesKey,
-      base64ToBytes(payload.ct),
-    );
-    return JSON.parse(new TextDecoder().decode(plainBuf));
+    var decrypted = await decryptWithAesKey(payload, aesKey);
+    try {
+      var rawKey = new Uint8Array(await subtle.exportKey("raw", aesKey));
+      writeCachedKey(payload.salt, bytesToBase64(rawKey));
+    } catch {
+      /* ignore */
+    }
+    return decrypted;
+  }
+
+  async function tryAutoDecrypt(payload) {
+    var subtle = window.crypto && window.crypto.subtle;
+    if (!subtle) return null;
+    var cachedKeyB64 = readCachedKey(payload.salt);
+    if (!cachedKeyB64) return null;
+    try {
+      var aesKey = await subtle.importKey(
+        "raw",
+        base64ToBytes(cachedKeyB64),
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["decrypt"],
+      );
+      return await decryptWithAesKey(payload, aesKey);
+    } catch {
+      clearCachedKey();
+      return null;
+    }
+  }
+
+  function applyDecrypted(decrypted, payload, container, gate, payloadEl) {
+    if (decrypted.hasMath && payload.katexHref && !document.querySelector('link[href*="katex.min.css"]')) {
+      var link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = payload.katexHref;
+      document.head.appendChild(link);
+    }
+    if (decrypted.title) {
+      var titleEl = document.querySelector(".article-title");
+      if (titleEl) titleEl.textContent = decrypted.title;
+      document.title = decrypted.title + " · LOUHC's BLOG";
+    }
+    container.innerHTML = decrypted.bodyHtml || "";
+    container.hidden = false;
+    gate.remove();
+    payloadEl.remove();
   }
 
   function initEncryptedGate() {
@@ -66,6 +161,11 @@
     var container = document.querySelector("[data-encrypted-target]");
     if (!form || !input || !button || !container) return;
 
+    // 30 天内已解锁过当前文章时自动本地解密，无需再次输入密码
+    tryAutoDecrypt(payload).then(function (decrypted) {
+      if (decrypted) applyDecrypted(decrypted, payload, container, gate, payloadEl);
+    });
+
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
       var password = input.value;
@@ -80,17 +180,8 @@
       if (errorEl) errorEl.textContent = "";
 
       try {
-        var decrypted = await decryptPayload(payload, password);
-        if (decrypted.hasMath && payload.katexHref && !document.querySelector('link[href*="katex.min.css"]')) {
-          var link = document.createElement("link");
-          link.rel = "stylesheet";
-          link.href = payload.katexHref;
-          document.head.appendChild(link);
-        }
-        container.innerHTML = decrypted.bodyHtml || "";
-        container.hidden = false;
-        gate.remove();
-        payloadEl.remove();
+        var decrypted = await deriveAndDecrypt(payload, password);
+        applyDecrypted(decrypted, payload, container, gate, payloadEl);
       } catch (err) {
         if (errorEl) {
           errorEl.textContent =

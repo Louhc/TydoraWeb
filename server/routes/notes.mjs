@@ -157,19 +157,21 @@ export async function handleNoteRoutes(ctx) {
     const entry = vault.getMetaEntry(slug);
     const isEncrypted = Boolean(entry?.encrypted && isValidEncryptionRecord(entry.encryption));
     const unlockToken = String(req.headers["x-note-unlock"] || "").trim();
-    const isLocked = isEncrypted && !verifyUnlockToken(unlockToken, slug, entry.encryption.keyHash);
+    const isLocked = isEncrypted && !verifyUnlockToken(unlockToken, slug, entry.encryption);
     const metadataTitle = doc.title || slug;
-    const { displayTitle } = resolveArticleTitle({
+    const { displayTitle: realDisplayTitle } = resolveArticleTitle({
       slug,
       metadataTitle: doc.title || "",
       body: doc.body || "",
     });
+    const publicTitle = isEncrypted && typeof entry?.publicTitle === "string" ? entry.publicTitle.trim() : "";
+    const visibleTitle = isLocked && publicTitle ? publicTitle : realDisplayTitle;
     reply(
       200,
       {
         slug,
-        title: metadataTitle,
-        displayTitle,
+        title: isLocked && publicTitle ? publicTitle : metadataTitle,
+        displayTitle: visibleTitle,
         md: isLocked ? "" : doc.body || "",
         created: doc.created,
         updated: doc.updated,
@@ -271,7 +273,7 @@ export async function handleNoteRoutes(ctx) {
     const existingEntry = vault.getMetaEntry(slug);
     if (existingEntry?.encrypted && isValidEncryptionRecord(existingEntry.encryption)) {
       const unlockToken = String(req.headers["x-note-unlock"] || "").trim();
-      if (!verifyUnlockToken(unlockToken, slug, existingEntry.encryption.keyHash)) {
+      if (!verifyUnlockToken(unlockToken, slug, existingEntry.encryption)) {
         reply(423, {
           error: "note_locked",
           message: "文章已加密，请先输入密码解锁后再保存。",
@@ -450,14 +452,15 @@ export async function handleNoteRoutes(ctx) {
         if (!password || password.length > 200) {
           return { status: 400, payload: { error: "invalid_password", message: "请输入 1～200 位有效密码" } };
         }
+        const publicTitle = typeof body.publicTitle === "string" ? body.publicTitle.trim().slice(0, 200) : "";
         const encryption = createEncryptionRecord(password);
-        await vault.setMetaEntry(slug, { encrypted: true, encryption });
-        const unlockToken = mintUnlockToken(slug, encryption.keyHash);
+        await vault.setMetaEntry(slug, { encrypted: true, encryption, publicTitle });
+        const unlockToken = mintUnlockToken(slug, encryption);
         if (entry?.published) {
           await ssg.publishPost(slug);
         }
         console.log(`[encrypt] ${slug} encrypted=true`);
-        return { status: 200, payload: { ok: true, slug, encrypted: true, unlockToken } };
+        return { status: 200, payload: { ok: true, slug, encrypted: true, publicTitle, unlockToken } };
       }
 
       if (!isAdmin) {
@@ -466,12 +469,12 @@ export async function handleNoteRoutes(ctx) {
           payload: { error: "admin_required", message: "仅管理员可取消文章加密" },
         };
       }
-      await vault.setMetaEntry(slug, { encrypted: false, encryption: null });
+      await vault.setMetaEntry(slug, { encrypted: false, encryption: null, publicTitle: "" });
       if (entry?.published) {
         await ssg.publishPost(slug);
       }
       console.log(`[encrypt] ${slug} encrypted=false`);
-      return { status: 200, payload: { ok: true, slug, encrypted: false } };
+      return { status: 200, payload: { ok: true, slug, encrypted: false, publicTitle: "" } };
     });
 
     reply(result.status, result.payload, { "cache-control": "no-store" });
@@ -504,7 +507,7 @@ export async function handleNoteRoutes(ctx) {
         reply(403, { error: "wrong_password", message: "密码错误，请重试" }, { "cache-control": "no-store" });
         return true;
       }
-      unlockToken = mintUnlockToken(slug, entry.encryption.keyHash);
+      unlockToken = mintUnlockToken(slug, entry.encryption);
     }
 
     const metadataTitle = doc.title || slug;

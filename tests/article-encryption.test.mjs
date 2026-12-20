@@ -69,31 +69,34 @@ test("article encryption API enforces admin-only disable, locks GET/PUT/search, 
     });
     assert.equal(pub.status, 200);
 
-    // 2. Enable encryption
+    // 2. Enable encryption with custom publicTitle to hide real title
     const encRes = await fetch(`${base}/api/notes/encrypt`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ slug: "secret-note", encrypted: true, password }),
+      body: JSON.stringify({ slug: "secret-note", encrypted: true, password, publicTitle: "私密日记 #1" }),
     });
     assert.equal(encRes.status, 200);
     const encData = await encRes.json();
     assert.equal(encData.encrypted, true);
+    assert.equal(encData.publicTitle, "私密日记 #1");
     assert.ok(encData.unlockToken);
 
     // Verify meta.json does NOT contain plaintext password
     const metaRaw = await readFile(path.join(rootDir, "meta.json"), "utf8");
     assert.doesNotMatch(metaRaw, /Vault-Password-42!/);
 
-    // 3. List notes exposes encrypted=true without leaking encryption object
+    // 3. List notes exposes encrypted=true and masked publicTitle without leaking encryption object or real title
     const list = await (await fetch(`${base}/api/notes`)).json();
     const item = list.find((n) => n.slug === "secret-note");
     assert.equal(item.encrypted, true);
+    assert.equal(item.displayTitle, "私密日记 #1");
     assert.equal(item.encryption, undefined);
 
-    // 4. GET without unlock token returns locked=true and empty md
+    // 4. GET without unlock token returns locked=true, masked title, and empty md
     const lockedGet = await (await fetch(`${base}/api/notes/secret-note`)).json();
     assert.equal(lockedGet.encrypted, true);
     assert.equal(lockedGet.locked, true);
+    assert.equal(lockedGet.displayTitle, "私密日记 #1");
     assert.equal(lockedGet.md, "");
 
     // 5. PUT without unlock token is blocked (423)
@@ -113,13 +116,17 @@ test("article encryption API enforces admin-only disable, locks GET/PUT/search, 
     const search = await (await fetch(`${base}/api/search?q=${encodeURIComponent(secretNeedle)}`)).json();
     assert.equal(search.results.some((r) => r.slug === "secret-note"), false);
 
-    // 7. Published static HTML & home page do NOT contain plaintext content or password
+    // 7. Published static HTML & home page show publicTitle and do NOT contain real title, plaintext content or password
     const postHtml = await readFile(path.join(staticDir, "secret-note.html"), "utf8");
     const homeHtml = await readFile(path.join(staticDir, "index.html"), "utf8");
     assert.match(postHtml, /data-encrypted-gate="1"/);
     assert.match(postHtml, /id="tydora-encrypted-payload"/);
+    assert.match(postHtml, /私密日记 #1/);
+    assert.doesNotMatch(postHtml, /机密笔记/);
     assert.doesNotMatch(postHtml, new RegExp(secretNeedle));
     assert.doesNotMatch(postHtml, /Vault-Password-42!/);
+    assert.match(homeHtml, /私密日记 #1/);
+    assert.doesNotMatch(homeHtml, /机密笔记/);
     assert.doesNotMatch(homeHtml, new RegExp(secretNeedle));
     assert.match(homeHtml, /此文章已加密，输入密码后查看/);
 
