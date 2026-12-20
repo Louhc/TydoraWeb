@@ -79,6 +79,7 @@ export interface NoteSummary {
   pinned?: boolean;
   pinnedAt?: number;
   protected?: boolean;
+  encrypted?: boolean;
   canEdit?: boolean;
   isMine?: boolean;
   owner?: string;
@@ -93,6 +94,8 @@ export interface NoteDetail {
   updated?: number;
   revision?: number;
   docId?: string;
+  encrypted?: boolean;
+  locked?: boolean;
   canEdit?: boolean;
 }
 
@@ -349,15 +352,27 @@ async function parseApiError(res: Response): Promise<ApiError> {
   }
 }
 
+const noteUnlockTokens = new Map<string, string>();
+
+export function setNoteUnlockToken(slug: string, token: string | null): void {
+  if (!slug) return;
+  if (token) noteUnlockTokens.set(slug, token);
+  else noteUnlockTokens.delete(slug);
+}
+
+export function getNoteUnlockToken(slug: string): string {
+  return noteUnlockTokens.get(slug) || "";
+}
+
 async function requestJson<T>(
   method: string,
   path: string,
   body?: unknown,
-  options?: { signal?: AbortSignal; keepalive?: boolean; skipAuth?: boolean },
+  options?: { signal?: AbortSignal; keepalive?: boolean; skipAuth?: boolean; extraHeaders?: Record<string, string> },
 ): Promise<T> {
   const headers = options?.skipAuth
-    ? { "x-client-version": CLIENT_BUILD_ID }
-    : buildAuthHeaders({ "content-type": "application/json" });
+    ? { "x-client-version": CLIENT_BUILD_ID, ...options?.extraHeaders }
+    : buildAuthHeaders({ "content-type": "application/json", ...options?.extraHeaders });
   const res = await fetch(resolveApiUrl(path), {
     method,
     headers,
@@ -517,7 +532,11 @@ export const notesApi = {
   },
 
   getNote(slug: string, signal?: AbortSignal): Promise<NoteDetail> {
-    return requestJson<NoteDetail>("GET", encodeNotePath(slug), undefined, { signal });
+    const token = getNoteUnlockToken(slug);
+    return requestJson<NoteDetail>("GET", encodeNotePath(slug), undefined, {
+      signal,
+      ...(token ? { extraHeaders: { "x-note-unlock": token } } : {}),
+    });
   },
 
   createNote(payload: CreateNotePayload, signal?: AbortSignal): Promise<CreateNoteResponse> {
@@ -529,7 +548,28 @@ export const notesApi = {
     payload: SaveNotePayload,
     options?: { signal?: AbortSignal; keepalive?: boolean },
   ): Promise<SaveNoteResponse> {
-    return requestJson<SaveNoteResponse>("PUT", encodeNotePath(slug), payload, options);
+    const token = getNoteUnlockToken(slug);
+    return requestJson<SaveNoteResponse>("PUT", encodeNotePath(slug), payload, {
+      ...options,
+      ...(token ? { extraHeaders: { "x-note-unlock": token } } : {}),
+    });
+  },
+
+  setNoteEncryption(
+    slug: string,
+    encrypted: boolean,
+    password?: string,
+    signal?: AbortSignal,
+  ): Promise<{ ok: boolean; slug: string; encrypted: boolean; unlockToken?: string }> {
+    return requestJson("POST", "/api/notes/encrypt", { slug, encrypted, ...(password !== undefined ? { password } : {}) }, { signal });
+  },
+
+  unlockNote(
+    slug: string,
+    password: string,
+    signal?: AbortSignal,
+  ): Promise<{ ok: boolean; unlockToken: string; note: NoteDetail }> {
+    return requestJson("POST", "/api/notes/unlock", { slug, password }, { signal });
   },
 
   deleteNote(slug: string, signal?: AbortSignal): Promise<{ ok: boolean }> {

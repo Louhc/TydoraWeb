@@ -70,6 +70,9 @@ const ICON_TERM = ic('<path d="M4 17l6-6-6-6M12 19h8"/>');
 const ICON_PIN = ic(
   '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
 );
+const ICON_LOCK = ic(
+  '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+);
 
 function renderShell({
   title,
@@ -81,6 +84,7 @@ function renderShell({
   includeKatex = false,
   includePaper = false,
   includeSlides = false,
+  includeDecrypt = false,
   searchIndex = [],
   bodyHtml,
   topSlotHtml = "",
@@ -186,6 +190,7 @@ function renderShell({
   <script id="blog-index" type="application/json">${safeIndex}</script>
   <script defer src="${escHtml(staticBase)}/blog.js?v=${v}"></script>
   ${includeSlides ? `<script defer src="${escHtml(staticBase)}/slides.js?v=${v}"></script>` : ""}
+  ${includeDecrypt ? `<script defer src="${escHtml(staticBase)}/decrypt.js?v=${v}"></script>` : ""}
 </body>
 </html>
 `;
@@ -268,6 +273,7 @@ export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
         </div>
         ${p.excerpt ? `<p class="post-item-excerpt">${escHtml(p.excerpt)}</p>` : ""}
         <div class="post-item-meta">
+          ${p.encrypted ? `<span class="lock-badge">${ICON_LOCK}<span>已加密</span></span>` : ""}
           ${renderSlidesBadge(p)}
           <span class="meta-stat">${ICON_FILE}${p.words} 字</span>
           <span class="meta-stat">${ICON_CLOCK}${p.readingMinutes} min</span>
@@ -563,6 +569,97 @@ export function renderArticlePage({
     headHtml: renderDocumentSeo({ post, title, description, basePath, siteOrigin }),
     topSlotHtml:
       '<div class="reading-progress" aria-hidden="true"><div id="reading-progress-bar" class="reading-progress-bar"></div></div>',
+    bodyHtml: mainHtml,
+  });
+}
+
+/** 渲染加密文章页：HTML 中不含任何正文明文与密钥，由浏览器 WebCrypto 输入密码本地解密 */
+export function renderEncryptedArticlePage({
+  post,
+  encryptedPayload,
+  prev,
+  next,
+  searchIndex,
+  basePath,
+  assetVersion,
+  siteOrigin,
+}) {
+  const homeUrl = siteHref(basePath, "/");
+  const editUrl = `${siteHref(basePath, "/edit/")}?file=${encodeURIComponent(post.slug)}`;
+  const title = getPostDisplayTitle(post);
+  const description = "此文章已加密，输入密码后查看";
+  const katexHref = `${siteHref(basePath, "/static/katex/katex.min.css")}?v=${encodeURIComponent(assetVersion || "1")}`;
+  const safePayload = JSON.stringify({ ...encryptedPayload, katexHref }).replace(/</g, "\\u003c");
+
+  const renderPnCard = (item, dir) => {
+    if (!item) return `<div class="pn-empty"></div>`;
+    const href = postHref(basePath, item.slug);
+    const label =
+      dir === "next"
+        ? `<span>下一篇</span>${ICON_ARROW_R}`
+        : `${ICON_ARROW_L}<span>上一篇</span>`;
+    return `<a href="${escHtml(href)}" class="pn-card ${dir}">
+      <div class="pn-label">${label}</div>
+      <div class="pn-title">${escHtml(getPostDisplayTitle(item))}</div>
+    </a>`;
+  };
+
+  const mainHtml = `<main class="article-shell">
+    <div class="article-layout">
+      <article class="article-main">
+        <div class="article-crumb">
+          <a href="${escHtml(homeUrl)}">${ICON_ARROW_L}<span>返回文章列表</span></a>
+          <a href="${escHtml(editUrl)}">${ICON_PEN}<span>编辑此文</span></a>
+        </div>
+
+        <header class="article-header">
+          <h1 class="article-title">${escHtml(title)}</h1>
+          <div class="article-meta">
+            ${post.pinned ? `<span class="pin-badge">${ICON_PIN}<span>置顶</span></span>` : ""}
+            <span class="lock-badge">${ICON_LOCK}<span>已加密</span></span>
+            <span class="meta-stat article-meta-date">${ICON_CAL}<time datetime="${escHtml(post.date)}">${escHtml(post.date)}</time></span>
+          </div>
+        </header>
+
+        <section class="encrypted-gate" data-encrypted-gate="1" aria-label="文章密码解锁">
+          <div class="encrypted-gate-icon" aria-hidden="true">${ICON_LOCK}</div>
+          <h2>此文章已加密</h2>
+          <p>请输入访问密码以解密并查看正文内容</p>
+          <form class="encrypted-form" data-encrypted-form="1">
+            <input type="password" class="encrypted-input" data-encrypted-input="1" placeholder="输入密码..." autocomplete="off" aria-label="文章密码" required>
+            <button type="submit" class="encrypted-submit" data-encrypted-submit="1">解锁查看</button>
+          </form>
+          <p class="encrypted-error" data-encrypted-error="1" role="alert"></p>
+        </section>
+
+        <div class="prose" data-encrypted-target="1" hidden></div>
+        <script id="tydora-encrypted-payload" type="application/json">${safePayload}</script>
+
+        <footer class="article-footer">
+          <div class="article-footer-bar">
+            <span class="colophon-pill">${ICON_SPARK}<span>创作于 Tydora · 静态构建</span></span>
+            <button type="button" id="back-to-top" class="back-to-top">回到顶部 ↑</button>
+          </div>
+          <div class="pn-grid">
+            ${renderPnCard(prev, "prev")}
+            ${renderPnCard(next, "next")}
+          </div>
+        </footer>
+      </article>
+    </div>
+  </main>`;
+
+  return renderShell({
+    title: `${title} · LOUHC's BLOG`,
+    description,
+    activeNav: "home",
+    basePath,
+    assetVersion,
+    includeProse: true,
+    includeKatex: false,
+    includeDecrypt: true,
+    searchIndex,
+    headHtml: renderDocumentSeo({ post, title, description, basePath, siteOrigin }),
     bodyHtml: mainHtml,
   });
 }

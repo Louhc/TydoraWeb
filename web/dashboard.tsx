@@ -213,6 +213,33 @@ function Workspace({
       editorRef.current?.abortPendingImages();
     },
   });
+  const [unlockPass, setUnlockPass] = useState("");
+  const [unlockError, setUnlockError] = useState("");
+  const [unlockBusy, setUnlockBusy] = useState(false);
+
+  useEffect(() => {
+    setUnlockPass("");
+    setUnlockError("");
+    setUnlockBusy(false);
+  }, [store.activeSlug, store.locked]);
+
+  const handleUnlockNoteSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!unlockPass || unlockBusy) return;
+    setUnlockBusy(true);
+    setUnlockError("");
+    try {
+      const res = await store.unlockActiveNote(unlockPass);
+      if (res.ok) {
+        setUnlockPass("");
+      } else {
+        setUnlockError(res.error || "密码错误，请重试");
+      }
+    } finally {
+      setUnlockBusy(false);
+    }
+  };
+
   const unlockCurrentNote = async () => {
     if (!isAdmin || unlocking || !store.currentNote?.protected) return { ok: false };
     setUnlocking(true);
@@ -1066,7 +1093,7 @@ function Workspace({
           leftOpen={layout.leftOpen} rightOpen={layout.rightOpen} mode={mode}
           activeSlug={store.activeSlug} displayTitle={store.displayTitle}
           onEditTitle={store.editDocumentTitle}
-          saveStatus={store.saveStatus} readOnly={store.readOnly}
+          saveStatus={store.saveStatus} readOnly={store.readOnly || store.locked}
           hasActiveNote={!creating && !!store.activeSlug}
           published={Boolean(store.currentNote?.published)}
           publishing={publishing}
@@ -1075,7 +1102,7 @@ function Workspace({
           onPublish={() => void handlePublish()}
         />
 
-        {!creating && (
+        {!creating && !store.locked && (
           <FormatToolbar
             cmdCtx={cmdCtx}
             editor={mode === "wysiwym" ? activeEditor : null}
@@ -1183,6 +1210,58 @@ function Workspace({
                 </button>
               </>
             )}
+          </div>
+        ) : store.locked ? (
+          <div
+            className="flex-1 flex items-center justify-center p-6"
+            data-note-lock-gate="1"
+          >
+            <form
+              onSubmit={(event) => void handleUnlockNoteSubmit(event)}
+              className="w-full max-w-sm rounded-xl border border-t-border bg-[var(--bg-secondary)] p-6 text-center space-y-4 shadow-lg"
+            >
+              <div className="mx-auto w-11 h-11 rounded-xl bg-t-accent/15 text-[var(--accent)] flex items-center justify-center">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-base font-semibold text-[var(--text-primary)] truncate">
+                  {store.displayTitle || store.activeSlug}
+                </h2>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  此文章已加密，请输入密码以解锁查看
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  autoFocus
+                  autoComplete="off"
+                  data-note-unlock-input="1"
+                  placeholder="输入访问密码"
+                  aria-label="输入访问密码"
+                  value={unlockPass}
+                  disabled={unlockBusy}
+                  onChange={(event) => {
+                    setUnlockPass(event.target.value);
+                    setUnlockError("");
+                  }}
+                  className="flex-1 min-w-0 h-9 px-3 rounded-lg border border-t-border bg-[var(--bg-primary)] text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                />
+                <button
+                  type="submit"
+                  disabled={unlockBusy || !unlockPass}
+                  data-note-unlock-submit="1"
+                  className="h-9 px-4 rounded-lg bg-[var(--accent)] text-[#181a1f] text-xs font-semibold hover:opacity-90 cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  {unlockBusy ? "解锁中…" : "解锁"}
+                </button>
+              </div>
+              {unlockError && (
+                <div role="alert" data-note-unlock-error="1" className="text-xs text-[var(--danger)]">
+                  {unlockError}
+                </div>
+              )}
+            </form>
           </div>
         ) : (
           <div className="flex-1 min-h-0 relative overflow-hidden">
@@ -1317,6 +1396,9 @@ function Workspace({
          onUnpublish={(slug) => void store.unpublishNoteBySlug(slug)}
         onEnableProtection={store.enableNoteProtection}
         onUnlockProtection={isAdmin ? unlockCurrentNote : undefined}
+        onEnableEncryption={store.enableNoteEncryption}
+        onDisableEncryption={isAdmin ? store.disableNoteEncryption : undefined}
+        locked={store.locked}
         onOpenXhs={() => {
           restoreSource.current = mode === "source";
           if (mode === "source") handleChangeMode("wysiwym");

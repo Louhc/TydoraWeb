@@ -1561,3 +1561,109 @@ button {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── 加密文章锁定界面与徽章 ── */
+.lock-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.lock-badge svg {
+  width: 11px;
+  height: 11px;
+}
+
+.encrypted-gate {
+  margin: 28px auto 36px;
+  max-width: 420px;
+  padding: 28px 24px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-secondary);
+  text-align: center;
+}
+
+.encrypted-gate-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.encrypted-gate-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.encrypted-gate h2 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.encrypted-gate p {
+  margin: 0 0 18px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.encrypted-form {
+  display: flex;
+  gap: 8px;
+}
+
+.encrypted-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 14px;
+  outline: none;
+}
+
+.encrypted-input:focus {
+  border-color: var(--accent);
+}
+
+.encrypted-submit {
+  height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #181a1f;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.encrypted-submit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.encrypted-error {
+  min-height: 18px;
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--danger, #e5484d);
+}

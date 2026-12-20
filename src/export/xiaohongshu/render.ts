@@ -640,6 +640,10 @@ async function prepareXhsContent(opts: XhsBuildOpts): Promise<PreparedXhs> {
     // 分割线（--- / <hr>）是否存在。存在时严格按分割线分页
     const hasHr = contentEl.querySelectorAll("hr").length > 0;
 
+    const anchorEls = Array.from(contentEl.querySelectorAll(UNSPLITTABLE_SELECTORS.join(", ")));
+    const baseTop = contentEl.getBoundingClientRect().top;
+    const contentHeight = contentEl.offsetHeight;
+
     let breaks: number[];
     let useCoverCard = false;
     if (hasHr) {
@@ -649,13 +653,18 @@ async function prepareXhsContent(opts: XhsBuildOpts): Promise<PreparedXhs> {
       const h1El = contentEl.querySelector("h1") as HTMLElement | null;
       let bodyStartOffset = 0;
       if (h1El) {
-        bodyStartOffset = h1El.getBoundingClientRect().bottom - contentEl.getBoundingClientRect().top;
+        const h1Bottom = h1El.getBoundingClientRect().bottom - baseTop;
+        const firstAfterH1 = anchorEls.find((el) => {
+          const rect = el.getBoundingClientRect();
+          return rect.height > 0 && rect.top - baseTop >= h1Bottom - 0.5;
+        });
+        bodyStartOffset = firstAfterH1
+          ? firstAfterH1.getBoundingClientRect().top - baseTop
+          : h1Bottom;
       }
-      breaks = computePageBreaks(contentEl, getContentHeight(opts.settings.ratio));
-      breaks = breaks.filter((b) => b > bodyStartOffset);
-      if (breaks.length === 0 || breaks[0] !== bodyStartOffset) {
-        breaks.unshift(bodyStartOffset);
-      }
+      breaks = computePageBreaks(contentEl, getContentHeight(opts.settings.ratio), {
+        startOffset: bodyStartOffset,
+      });
     }
 
     // 去除内容为空的段（如封面标题与首个分割线之间仅有空白），避免产生空白卡片
@@ -680,43 +689,29 @@ async function prepareXhsContent(opts: XhsBuildOpts): Promise<PreparedXhs> {
     /**
      * 每个断点"落在哪个块上"（UNSPLITTABLE_SELECTORS 里的下标）。
      *
-     * 为什么需要：测量容器与卡片克隆体虽然同源同 CSS，但表格/列表/标题的亚像素行高
-     * 累积会让同一个块在两者里差出十几像素 —— 按测量坐标裁剪就会切在标题中间
-     *（用户实测：04 底边露出 `### ②` 的上半截、05 顶部缺一条）。
-     * 记下"块下标"后，卡片可以在**自己的克隆体**里重新量这个块的位置再裁剪 ✓。
-     * 只在按分割线分页（断点必然落在块边界）时启用；按页高切分可能断在段落中间，
-     * 那时仍用测量坐标（-1 表示不用锚点）。
+     * 无论是按分割线分页，还是无分割线的智能语义分页，只要断点落在块顶边界（±1.5px），
+     * 就记录该块下标，让 buildBodyCard 按克隆体自己的真实坐标定位与裁剪，彻底消除
+     * 测量容器与克隆体之间亚像素累积误差导致的顶/底边露馅问题；
+     * 仅当超长段落/代码块被迫在块内部切分时返回 -1，回退到行吸附测量坐标。
      */
-    const anchorEls = Array.from(contentEl.querySelectorAll(UNSPLITTABLE_SELECTORS.join(", ")));
-    const baseTop = contentEl.getBoundingClientRect().top;
-    const contentHeight = contentEl.offsetHeight;
-    const anchors: number[] = hasHr
-      ? breaks.map((b, i) => {
-          if (i === 0 || b >= contentHeight - 0.5) return -1;
-          const idx = anchorEls.findIndex(
-            (el) => el.getBoundingClientRect().top - baseTop >= b - 0.6,
-          );
-          return idx;
-        })
-      : breaks.map(() => -1);
-    /**
-     * 每个断点"之前最后一个块"的下标（裁剪用）。
-     *
-     * 为什么不用"下一个块的顶"当裁剪线：栅格化（html-to-image 的 SVG foreignObject）里
-     * 内容的垂直位置与 DOM 布局能差十几像素（实测 12px），裁在"下一个块顶"就会把这个块
-     * 的头一行露出来。裁在**上一个块的底**，中间至少隔着一个段间距（这里 20~50px），
-     * 这点偏差就落在空白里了。
-     */
-    const endAnchors: number[] = hasHr
-      ? breaks.map((b, i) => {
-          if (i === breaks.length - 1) return -1; // 最后一张：裁到内容末尾
-          let idx = -1;
-          anchorEls.forEach((el, j) => {
-            if (el.getBoundingClientRect().bottom - baseTop <= b + 0.5) idx = j;
-          });
-          return idx;
-        })
-      : breaks.map(() => -1);
+    const anchorTops = anchorEls.map((el) => el.getBoundingClientRect().top - baseTop);
+    const anchorBottoms = anchorEls.map((el) => el.getBoundingClientRect().bottom - baseTop);
+    const anchors: number[] = breaks.map((b, i) => {
+      if ((i === 0 && b <= 0.5) || b >= contentHeight - 0.5) return -1;
+      if (hasHr) {
+        return anchorTops.findIndex((top) => top >= b - 0.6);
+      }
+      return anchorTops.findIndex((top) => Math.abs(top - b) <= 1.5);
+    });
+    const endAnchors: number[] = breaks.map((b, i) => {
+      if (i === breaks.length - 1) return -1; // 最后一张：裁到内容末尾
+      if (!hasHr && anchors[i] < 0) return -1; // 块内切分：保留行级精确裁剪坐标
+      let idx = -1;
+      for (let j = 0; j < anchorBottoms.length; j++) {
+        if (anchorBottoms[j] <= b + 0.5) idx = j;
+      }
+      return idx;
+    });
 
     return {
       settings: opts.settings,

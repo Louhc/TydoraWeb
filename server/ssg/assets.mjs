@@ -80,7 +80,7 @@ export async function syncBlogStaticAssets(staticDir) {
   await mkdir(katexFontsOutDir, { recursive: true });
   const reader = await syncPaperReaderAssets(outRoot);
 
-  const [tokensCss, proseCss, paperCss, blogCss, blogJs, slidesCss, slidesJs, themeInitJs] = await Promise.all([
+  const [tokensCss, proseCss, paperCss, blogCss, blogJs, slidesCss, slidesJs, decryptJs, themeInitJs] = await Promise.all([
     readFile(path.join(REPO_ROOT, "src", "themes.css"), "utf8"),
     readFile(path.join(SSG_DIR, "styles", "prose.css"), "utf8"),
     readFile(path.join(SSG_DIR, "styles", "paper.css"), "utf8"),
@@ -88,6 +88,7 @@ export async function syncBlogStaticAssets(staticDir) {
     readFile(path.join(SSG_DIR, "scripts", "blog.js"), "utf8"),
     readFile(path.join(SSG_DIR, "styles", "slides.css"), "utf8"),
     readFile(path.join(SSG_DIR, "scripts", "slides.js"), "utf8"),
+    readFile(path.join(SSG_DIR, "scripts", "decrypt.js"), "utf8"),
     readFile(path.join(SSG_DIR, "scripts", "theme-init.js"), "utf8"),
   ]);
 
@@ -99,6 +100,7 @@ export async function syncBlogStaticAssets(staticDir) {
     writeFile(path.join(outRoot, "blog.js"), blogJs, "utf8"),
     writeFile(path.join(outRoot, "slides.css"), slidesCss, "utf8"),
     writeFile(path.join(outRoot, "slides.js"), slidesJs, "utf8"),
+    writeFile(path.join(outRoot, "decrypt.js"), decryptJs, "utf8"),
     writeFile(path.join(outRoot, "theme-init.js"), themeInitJs, "utf8"),
   ]);
 
@@ -132,7 +134,7 @@ export async function syncBlogStaticAssets(staticDir) {
   await copyFile(path.join(faviconSrcDir, "favicon.ico"), path.join(staticDir, "favicon.ico"));
 
   return {
-    version: shortHash([tokensCss, proseCss, paperCss, blogCss, blogJs, slidesCss, slidesJs, themeInitJs, katexCss, faviconIco, JSON.stringify(reader)]),
+    version: shortHash([tokensCss, proseCss, paperCss, blogCss, blogJs, slidesCss, slidesJs, decryptJs, themeInitJs, katexCss, faviconIco, JSON.stringify(reader)]),
     reader,
   };
 }

@@ -561,10 +561,13 @@ export async function handleSystemRoutes(ctx) {
     return true;
   }
 
-  // 全库全文搜索 GET /api/search?q=...
+  // 全库全文搜索 GET /api/search?q=...（加密文章不暴露正文明文片段）
   if (req.method === "GET" && seg[0] === "search" && seg.length === 1) {
     const q = url.searchParams.get("q") || "";
     const data = await vault.searchNotes(q);
+    if (Array.isArray(data?.results)) {
+      data.results = data.results.filter((item) => !vault.getMetaEntry(item.slug)?.encrypted);
+    }
     reply(200, data);
     return true;
   }

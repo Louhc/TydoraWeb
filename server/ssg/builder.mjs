@@ -10,6 +10,7 @@ import {
   renderTydoraMarkdown,
   resolveArticleTitle,
 } from "../dist/shared.mjs";
+import { encryptStaticPayload, isValidEncryptionRecord } from "../encryption.mjs";
 import { syncBlogStaticAssets } from "./assets.mjs";
 import { createPublishedWikiLinkResolver, renderSlideDeck } from "./render-slides.mjs";
 import {
@@ -17,6 +18,7 @@ import {
   renderAboutPage,
   renderArchivePage,
   renderArticlePage,
+  renderEncryptedArticlePage,
   renderHomePage,
   renderNotFoundPage,
   renderPaperArticlePage,
@@ -69,6 +71,8 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
           date: yamlDate ? yamlDate.date : formatDate(updated),
           pinned: Boolean(m.pinned),
           pinnedAt: Number(m.pinnedAt || 0),
+          encrypted: Boolean(m.encrypted && isValidEncryptionRecord(m.encryption)),
+          encryption: m.encrypted && isValidEncryptionRecord(m.encryption) ? m.encryption : null,
         });
       } catch {
         // 源文件缺失时跳过，不阻塞全站构建
@@ -115,6 +119,14 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
         });
       }
 
+      const isEncrypted = Boolean(entry.encrypted && entry.encryption);
+      const encryptedPayload = isEncrypted
+        ? encryptStaticPayload(entry.encryption, {
+            bodyHtml: rendered.html,
+            hasMath: rendered.hasMath,
+          })
+        : null;
+
       return {
         slug: entry.slug,
         title: entry.displayTitle,
@@ -125,21 +137,23 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
         updated: entry.updated,
         pinned: entry.pinned,
         pinnedAt: entry.pinnedAt,
-        excerpt: rendered.excerpt,
-        words: rendered.words,
-        readingMinutes: rendered.readingMinutes,
-        tags: rendered.tags,
-        toc: rendered.toc,
-        hasMath: rendered.hasMath,
-        bodyHtml: rendered.html,
+        encrypted: isEncrypted,
+        encryptedPayload,
+        excerpt: isEncrypted ? "此文章已加密，输入密码后查看" : rendered.excerpt,
+        words: isEncrypted ? 0 : rendered.words,
+        readingMinutes: isEncrypted ? 0 : rendered.readingMinutes,
+        tags: isEncrypted ? [] : rendered.tags,
+        toc: isEncrypted ? [] : rendered.toc,
+        hasMath: isEncrypted ? false : rendered.hasMath,
+        bodyHtml: isEncrypted ? "" : rendered.html,
         docType: isSlides ? "slides" : paperMeta ? "paper" : "normal",
-        paperMeta,
-        paperAnchors: rendered.paperAnchors,
-        paperAnchorConflicts: rendered.paperAnchorConflicts,
-        slides,
-        slidesMeta,
-        slidesErrors,
-        slideCount: slides?.length || 0,
+        paperMeta: isEncrypted ? null : paperMeta,
+        paperAnchors: isEncrypted ? [] : rendered.paperAnchors,
+        paperAnchorConflicts: isEncrypted ? [] : rendered.paperAnchorConflicts,
+        slides: isEncrypted ? null : slides,
+        slidesMeta: isEncrypted ? null : slidesMeta,
+        slidesErrors: isEncrypted ? [] : slidesErrors,
+        slideCount: isEncrypted ? 0 : (slides?.length || 0),
       };
     });
   }
@@ -152,6 +166,7 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
       metadataTitle: p.metadataTitle,
       date: p.date,
       pinned: Boolean(p.pinned),
+      encrypted: Boolean(p.encrypted),
       docType: p.docType,
       slideCount: p.slideCount || 0,
       excerpt: p.excerpt,
@@ -186,24 +201,34 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
     const post = entries[index];
     const prev = index > 0 ? entries[index - 1] : null;
     const next = index < entries.length - 1 ? entries[index + 1] : null;
-    const renderPage = post.docType === "slides"
-      ? renderSlidesArticlePage
-      : post.paperMeta
-        ? renderPaperArticlePage
-        : renderArticlePage;
-    const html = renderPage({
-      post,
-      bodyHtml: post.bodyHtml,
-      toc: post.toc,
-      hasMath: post.hasMath,
-      prev,
-      next,
-      searchIndex,
-      basePath,
-      assetVersion,
-      readerAssets,
-      siteOrigin,
-    });
+    const html = post.encrypted && post.encryptedPayload
+      ? renderEncryptedArticlePage({
+          post,
+          encryptedPayload: post.encryptedPayload,
+          prev,
+          next,
+          searchIndex,
+          basePath,
+          assetVersion,
+          siteOrigin,
+        })
+      : (post.docType === "slides"
+        ? renderSlidesArticlePage
+        : post.paperMeta
+          ? renderPaperArticlePage
+          : renderArticlePage)({
+          post,
+          bodyHtml: post.bodyHtml,
+          toc: post.toc,
+          hasMath: post.hasMath,
+          prev,
+          next,
+          searchIndex,
+          basePath,
+          assetVersion,
+          readerAssets,
+          siteOrigin,
+        });
     const target = path.join(staticDir, `${post.slug}.html`);
     await vault.writeAtomic(target, html);
     return { target, bytes: Buffer.byteLength(html, "utf8") };

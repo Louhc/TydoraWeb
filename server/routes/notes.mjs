@@ -6,6 +6,13 @@
  */
 import { resolveArticleTitle, validateSlug } from "../dist/shared.mjs";
 import { readUtf8Body } from "../http-utils.mjs";
+import {
+  createEncryptionRecord,
+  isValidEncryptionRecord,
+  mintUnlockToken,
+  verifyArticlePassword,
+  verifyUnlockToken,
+} from "../encryption.mjs";
 
 function invalidSlugReply(check, fallbackMessage = "文章路径不合法") {
   const isTooLong =
@@ -148,6 +155,9 @@ export async function handleNoteRoutes(ctx) {
       return true;
     }
     const entry = vault.getMetaEntry(slug);
+    const isEncrypted = Boolean(entry?.encrypted && isValidEncryptionRecord(entry.encryption));
+    const unlockToken = String(req.headers["x-note-unlock"] || "").trim();
+    const isLocked = isEncrypted && !verifyUnlockToken(unlockToken, slug, entry.encryption.keyHash);
     const metadataTitle = doc.title || slug;
     const { displayTitle } = resolveArticleTitle({
       slug,
@@ -160,11 +170,13 @@ export async function handleNoteRoutes(ctx) {
         slug,
         title: metadataTitle,
         displayTitle,
-        md: doc.body || "",
+        md: isLocked ? "" : doc.body || "",
         created: doc.created,
         updated: doc.updated,
         revision: doc.revision,
         docId: doc.docId,
+        encrypted: isEncrypted,
+        locked: isLocked,
         canEdit: auth.canEditNote(slug, entry, true, guestId, permOpts),
       },
       { etag: formatEtag(doc) },
@@ -253,6 +265,18 @@ export async function handleNoteRoutes(ctx) {
       } else {
         expectedRevision = bodyRevValid ? body.expectedRevision : undefined;
         expectedDocId = bodyDocIdValid ? body.expectedDocId : undefined;
+      }
+    }
+
+    const existingEntry = vault.getMetaEntry(slug);
+    if (existingEntry?.encrypted && isValidEncryptionRecord(existingEntry.encryption)) {
+      const unlockToken = String(req.headers["x-note-unlock"] || "").trim();
+      if (!verifyUnlockToken(unlockToken, slug, existingEntry.encryption.keyHash)) {
+        reply(423, {
+          error: "note_locked",
+          message: "文章已加密，请先输入密码解锁后再保存。",
+        });
+        return true;
       }
     }
 
@@ -395,6 +419,121 @@ export async function handleNoteRoutes(ctx) {
     });
 
     reply(result.status, result.payload);
+    return true;
+  }
+
+  // 开启/取消文章加密 POST /api/notes/encrypt
+  // 开启需要可编辑权限与非空密码（密码仅单向派生，绝不明文保存）；取消仅管理员可操作。
+  if (req.method === "POST" && seg[0] === "notes" && seg[1] === "encrypt" && seg.length === 2) {
+    if (!ensureFreshClient() || !enforceDemoRate(1)) return true;
+
+    const body = JSON.parse(await readUtf8Body(req));
+    const slug = String(body.slug || "").trim();
+    const wantEncrypted = Boolean(body.encrypted);
+    const slugCheck = validateSlug(slug, { kind: "doc" });
+    if (!slugCheck.valid) {
+      reply(400, invalidSlugReply(slugCheck));
+      return true;
+    }
+
+    const result = await vault.withSlugLock(slug, async () => {
+      if (!(await vault.docExists(slug))) {
+        return { status: 404, payload: { error: "not found", message: "文章不存在" } };
+      }
+      const entry = vault.getMetaEntry(slug);
+      if (wantEncrypted) {
+        const denied = auth.checkMutationPermission(slug, entry, true, guestId, permOpts);
+        if (denied) {
+          return { status: denied.status, payload: { error: denied.error, message: denied.message } };
+        }
+        const password = typeof body.password === "string" ? body.password : "";
+        if (!password || password.length > 200) {
+          return { status: 400, payload: { error: "invalid_password", message: "请输入 1～200 位有效密码" } };
+        }
+        const encryption = createEncryptionRecord(password);
+        await vault.setMetaEntry(slug, { encrypted: true, encryption });
+        const unlockToken = mintUnlockToken(slug, encryption.keyHash);
+        if (entry?.published) {
+          await ssg.publishPost(slug);
+        }
+        console.log(`[encrypt] ${slug} encrypted=true`);
+        return { status: 200, payload: { ok: true, slug, encrypted: true, unlockToken } };
+      }
+
+      if (!isAdmin) {
+        return {
+          status: 403,
+          payload: { error: "admin_required", message: "仅管理员可取消文章加密" },
+        };
+      }
+      await vault.setMetaEntry(slug, { encrypted: false, encryption: null });
+      if (entry?.published) {
+        await ssg.publishPost(slug);
+      }
+      console.log(`[encrypt] ${slug} encrypted=false`);
+      return { status: 200, payload: { ok: true, slug, encrypted: false } };
+    });
+
+    reply(result.status, result.payload, { "cache-control": "no-store" });
+    return true;
+  }
+
+  // 密码解锁加密文章 POST /api/notes/unlock
+  if (req.method === "POST" && seg[0] === "notes" && seg[1] === "unlock" && seg.length === 2) {
+    if (!enforceDemoRate(1)) return true;
+
+    const body = JSON.parse(await readUtf8Body(req));
+    const slug = String(body.slug || "").trim();
+    const password = typeof body.password === "string" ? body.password : "";
+    const slugCheck = validateSlug(slug, { kind: "doc" });
+    if (!slugCheck.valid) {
+      reply(400, invalidSlugReply(slugCheck));
+      return true;
+    }
+
+    const doc = await vault.readDoc(slug).catch(() => null);
+    if (!doc) {
+      reply(404, { error: "not found", message: "文章不存在" });
+      return true;
+    }
+    const entry = vault.getMetaEntry(slug);
+    const isEncrypted = Boolean(entry?.encrypted && isValidEncryptionRecord(entry.encryption));
+    let unlockToken = "";
+    if (isEncrypted) {
+      if (!verifyArticlePassword(entry.encryption, password)) {
+        reply(403, { error: "wrong_password", message: "密码错误，请重试" }, { "cache-control": "no-store" });
+        return true;
+      }
+      unlockToken = mintUnlockToken(slug, entry.encryption.keyHash);
+    }
+
+    const metadataTitle = doc.title || slug;
+    const { displayTitle } = resolveArticleTitle({
+      slug,
+      metadataTitle: doc.title || "",
+      body: doc.body || "",
+    });
+    reply(
+      200,
+      {
+        ok: true,
+        unlockToken,
+        note: {
+          slug,
+          title: metadataTitle,
+          displayTitle,
+          md: doc.body || "",
+          created: doc.created,
+          updated: doc.updated,
+          revision: doc.revision,
+          docId: doc.docId,
+          encrypted: isEncrypted,
+          locked: false,
+          canEdit: auth.canEditNote(slug, entry, true, guestId, permOpts),
+        },
+      },
+      { "cache-control": "no-store", etag: formatEtag(doc) },
+    );
     return true;
   }
 

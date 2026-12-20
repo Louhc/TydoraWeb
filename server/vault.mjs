@@ -2733,6 +2733,7 @@ export async function createVaultStore({
         pinned: !!entry?.pinned,
         pinnedAt: entry?.pinnedAt || 0,
         protected: isProt,
+        encrypted: Boolean(entry?.encrypted && entry?.encryption?.keyHash),
         canEdit: canEditFn ? Boolean(canEditFn(slug, entry)) : !isProt,
         isMine: isMineFn ? Boolean(isMineFn(slug, entry)) : false,
       });

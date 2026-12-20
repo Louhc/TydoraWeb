@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import {
   ChevronLeft, ChevronRight, ChevronDown, Code2,
   Download,
@@ -8,6 +9,7 @@ import {
   Image as ImageIcon,
   Images,
   ListTree,
+  Lock,
   Presentation,
   Search,
   Trash2,
@@ -65,6 +67,9 @@ interface RightDrawerProps {
   onUnpublish?: (slug: string) => void;
   onEnableProtection?: (slug: string) => Promise<{ ok: boolean; error?: string }>;
   onUnlockProtection?: (slug: string) => Promise<{ ok: boolean; error?: string }>;
+  onEnableEncryption?: (slug: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  onDisableEncryption?: (slug: string) => Promise<{ ok: boolean; error?: string }>;
+  locked?: boolean;
   onOpenXhs?: () => void;
   onExport?: () => void;
   pageRequest: number;
@@ -110,6 +115,9 @@ export default function RightDrawer({
   onUnpublish,
   onEnableProtection,
   onUnlockProtection,
+  onEnableEncryption,
+  onDisableEncryption,
+  locked = false,
   onOpenXhs,
   onExport,
   pageRequest,
@@ -122,6 +130,11 @@ export default function RightDrawer({
   const tagVersion = useSyncExternalStore(subscribeTags, getTagsVersion, getTagsVersion);
   const [activeHeading, setActiveHeading] = useState<string | null>(null);
   const [protectionBusy, setProtectionBusy] = useState(false);
+  const [encryptBusy, setEncryptBusy] = useState(false);
+  const [encryptModalOpen, setEncryptModalOpen] = useState(false);
+  const [encryptPassword, setEncryptPassword] = useState("");
+  const [encryptConfirm, setEncryptConfirm] = useState("");
+  const [encryptError, setEncryptError] = useState("");
 
   const lastRequest = React.useRef(pageRequest);
   const pageCard = React.useRef<HTMLElement>(null);
@@ -176,6 +189,56 @@ export default function RightDrawer({
       await change(activeSlug);
     } finally {
       setProtectionBusy(false);
+    }
+  };
+
+  const handleToggleEncryption = async () => {
+    if (!activeSlug || encryptBusy) return;
+    if (currentNote?.encrypted) {
+      if (!onDisableEncryption) return;
+      setEncryptBusy(true);
+      try {
+        await onDisableEncryption(activeSlug);
+      } finally {
+        setEncryptBusy(false);
+      }
+      return;
+    }
+    if (readOnly || !onEnableEncryption) return;
+    setEncryptPassword("");
+    setEncryptConfirm("");
+    setEncryptError("");
+    setEncryptModalOpen(true);
+  };
+
+  const handleSubmitEncryption = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!activeSlug || !onEnableEncryption || encryptBusy) return;
+    if (!encryptPassword) {
+      setEncryptError("请输入密码");
+      return;
+    }
+    if (encryptPassword.length > 200) {
+      setEncryptError("密码长度不能超过 200 位");
+      return;
+    }
+    if (encryptPassword !== encryptConfirm) {
+      setEncryptError("两次输入的密码不一致");
+      return;
+    }
+    setEncryptBusy(true);
+    setEncryptError("");
+    try {
+      const res = await onEnableEncryption(activeSlug, encryptPassword);
+      if (res.ok) {
+        setEncryptPassword("");
+        setEncryptConfirm("");
+        setEncryptModalOpen(false);
+      } else {
+        setEncryptError(res.error || "开启加密失败");
+      }
+    } finally {
+      setEncryptBusy(false);
     }
   };
 
@@ -454,6 +517,13 @@ export default function RightDrawer({
                     title={currentNote?.protected && !onUnlockProtection ? "仅管理员可解除只读保护" : undefined}
                     onClick={() => void toggleProtection()} />
                 </label>
+                <label>文章加密
+                  <button role="switch" aria-checked={!!currentNote?.encrypted}
+                    data-toggle-encrypt="1"
+                    disabled={!hasActiveNote || encryptBusy || (currentNote?.encrypted ? !onDisableEncryption : readOnly || !onEnableEncryption)}
+                    title={currentNote?.encrypted && !onDisableEncryption ? "仅管理员可取消文章加密" : undefined}
+                    onClick={() => void handleToggleEncryption()} />
+                </label>
                 <label>博客置顶
                   <button role="switch" aria-checked={!!currentNote?.pinned}
                     disabled={!hasActiveNote || readOnly || !onTogglePin}
@@ -491,31 +561,31 @@ export default function RightDrawer({
             <section className="export-actions">
               <h3>导出与分享 {isSlides && <kbd>Ctrl / ⌘ E</kbd>}</h3>
               {isSlides ? <>
-                <button disabled={!hasActiveNote} data-export-pdf onClick={() => onSlideExport("pdf")}>
+                <button disabled={!hasActiveNote || locked} data-export-pdf onClick={() => onSlideExport("pdf")}>
                   <FileText size={18} /><span>导出为 PDF<small>预览与打印设置</small></span><ChevronRight size={14} />
                 </button>
-                <button disabled={!hasActiveNote} data-export-html onClick={() => onSlideExport("html")}>
+                <button disabled={!hasActiveNote || locked} data-export-html onClick={() => onSlideExport("html")}>
                   <Code2 size={18} /><span>导出为 HTML<small>预览与网页设置</small></span><ChevronRight size={14} />
                 </button>
               </> : <>
                 {onDocumentExport && <>
-                  <button disabled={!hasActiveNote} data-doc-export="pdf" onClick={() => onDocumentExport("pdf")}>
+                  <button disabled={!hasActiveNote || locked} data-doc-export="pdf" onClick={() => onDocumentExport("pdf")}>
                     <FileText size={18} /><span>导出为 PDF<small>A4 智能分页排版导出</small></span><ChevronRight size={14} />
                   </button>
-                  <button disabled={!hasActiveNote} data-doc-export="image" onClick={() => onDocumentExport("image")}>
+                  <button disabled={!hasActiveNote || locked} data-doc-export="image" onClick={() => onDocumentExport("image")}>
                     <ImageIcon size={18} /><span>导出为长图<small>高清 PNG 长图导出</small></span><ChevronRight size={14} />
                   </button>
-                  <button disabled={!hasActiveNote} data-doc-export="html" onClick={() => onDocumentExport("html")}>
+                  <button disabled={!hasActiveNote || locked} data-doc-export="html" onClick={() => onDocumentExport("html")}>
                     <Code2 size={18} /><span>导出为 HTML<small>独立单文件网页导出</small></span><ChevronRight size={14} />
                   </button>
                 </>}
                 {onOpenXhs && (
-                  <button disabled={!hasActiveNote} onClick={onOpenXhs}>
+                  <button disabled={!hasActiveNote || locked} onClick={onOpenXhs}>
                     <Images size={18} /><span>小红书卡片<small>预览与多图设置</small></span><ChevronRight size={14} />
                   </button>
                 )}
               </>}
-              {onExport && <button disabled={!hasActiveNote} onClick={onExport}>
+              {onExport && <button disabled={!hasActiveNote || locked} onClick={onExport}>
                 <Download size={18} /><span>.tydora 源文件<small>直接下载本地备份</small></span>
               </button>}
             </section>
@@ -538,7 +608,7 @@ export default function RightDrawer({
       {/* 底部快捷提示条 */}
       <div className="px-3 py-2 pb-safe bg-[var(--bg-secondary)] border-t border-t-border/30 flex items-center justify-between gap-2 shrink-0 text-[11px] text-[var(--text-tertiary)]">
         <span className="tabular-nums truncate">
-          {wordCount} 字 · {isSlides ? `${slideToc.length} 页 · ${slideHeadingCount} 标题` : `${toc.length} 标题`}
+          {locked ? "已加密" : `${wordCount} 字 · ${isSlides ? `${slideToc.length} 页 · ${slideHeadingCount} 标题` : `${toc.length} 标题`}`}
         </span>
         <kbd
           className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-hover)] cursor-pointer hover:text-[var(--text-primary)] shrink-0"
@@ -548,6 +618,110 @@ export default function RightDrawer({
           ⌘⇧F
         </kbd>
       </div>
+
+      {encryptModalOpen && typeof document !== "undefined" && createPortal(
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="设置文章密码"
+          data-encrypt-modal="1"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !encryptBusy) {
+              setEncryptPassword("");
+              setEncryptConfirm("");
+              setEncryptModalOpen(false);
+            }
+          }}
+        >
+          <form
+            onSubmit={(event) => void handleSubmitEncryption(event)}
+            className="w-full max-w-sm rounded-xl border border-t-border bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-2xl p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Lock className="w-4 h-4 text-[var(--accent)]" />
+                <h2 className="text-sm font-semibold">设置文章密码</h2>
+              </div>
+              <button
+                type="button"
+                disabled={encryptBusy}
+                aria-label="关闭密码设置"
+                onClick={() => {
+                  setEncryptPassword("");
+                  setEncryptConfirm("");
+                  setEncryptModalOpen(false);
+                }}
+                className="p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              加密后仅输入密码可查看；密码不会以任何形式保存或展示，管理员也无法找回，请妥善牢记。
+            </p>
+            <div className="space-y-2.5">
+              <input
+                type="password"
+                autoFocus
+                autoComplete="new-password"
+                data-encrypt-password="1"
+                placeholder="输入访问密码"
+                aria-label="输入访问密码"
+                value={encryptPassword}
+                disabled={encryptBusy}
+                onChange={(event) => {
+                  setEncryptPassword(event.target.value);
+                  setEncryptError("");
+                }}
+                className="w-full h-9 px-3 rounded-lg border border-t-border bg-[var(--bg-secondary)] text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+              />
+              <input
+                type="password"
+                autoComplete="new-password"
+                data-encrypt-confirm="1"
+                placeholder="再次输入密码确认"
+                aria-label="再次输入密码确认"
+                value={encryptConfirm}
+                disabled={encryptBusy}
+                onChange={(event) => {
+                  setEncryptConfirm(event.target.value);
+                  setEncryptError("");
+                }}
+                className="w-full h-9 px-3 rounded-lg border border-t-border bg-[var(--bg-secondary)] text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+              />
+            </div>
+            {encryptError && (
+              <div role="alert" data-encrypt-error="1" className="text-xs text-[var(--danger)]">
+                {encryptError}
+              </div>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={encryptBusy}
+                onClick={() => {
+                  setEncryptPassword("");
+                  setEncryptConfirm("");
+                  setEncryptModalOpen(false);
+                }}
+                className="px-3 py-1.5 rounded-md text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={encryptBusy}
+                data-encrypt-submit="1"
+                className="px-3.5 py-1.5 rounded-md bg-[var(--accent)] text-[#181a1f] font-medium text-xs hover:opacity-90 cursor-pointer disabled:opacity-50"
+              >
+                {encryptBusy ? "加密中…" : "确认加密"}
+              </button>
+            </div>
+          </form>
+        </div>,
+        document.body,
+      )}
     </aside>
   );
 }
