@@ -844,3 +844,103 @@
     grid-template-columns: 1fr 1fr auto auto;
   }
 }
+
+/* ── LaTeX 导言区（YAML `latex: |`） ── */
+.fm-latex-value {
+  flex-direction: column;
+}
+
+.fm-latex-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px dashed var(--metadata-border, var(--border));
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.fm-latex-add:hover {
+  color: var(--text-primary);
+  border-color: var(--accent, #2563eb);
+  background: var(--bg-secondary, rgba(0, 0, 0, 0.02));
+}
+
+.fm-latex-add svg {
+  width: 12px;
+  height: 12px;
+}
+
+.fm-latex-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+}
+
+.fm-latex-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border: 1px solid var(--metadata-border, var(--border));
+  border-radius: 6px;
+  background: var(--bg-primary, #fff);
+  color: var(--text-primary);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+
+.fm-latex-textarea:focus {
+  border-color: var(--accent, #2563eb);
+}
+
+.fm-latex-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.fm-latex-clear {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.fm-latex-clear:hover {
+  color: #e5484d;
+  border-color: rgba(229, 72, 77, 0.3);
+}
+
+.fm-latex-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: rgba(217, 119, 6, 0.1);
+  color: #b45309;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.fm-latex-warning svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-top: 2px;
+}

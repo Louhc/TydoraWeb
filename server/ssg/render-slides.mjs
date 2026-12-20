@@ -1,6 +1,7 @@
 import {
   estimateReadingMinutes,
   extractFrontmatterTags,
+  extractLatexPreamble,
   parseSlideDeck,
   renderTydoraMarkdown,
 } from "../dist/shared.mjs";
@@ -25,12 +26,14 @@ export function createPublishedWikiLinkResolver(entries, basePath = "") {
 
 export function renderSlideDeck(markdown, { basePath = "", wikiLinkResolver } = {}) {
   const deck = parseSlideDeck(markdown);
+  const latexPreamble = extractLatexPreamble(markdown);
   const renderedSlides = deck.slides.map((slide) => ({
     slide,
     rendered: renderTydoraMarkdown(slide.markdown, {
       headingIdPrefix: slide.headingIdPrefix,
       basePath,
       wikiLinkResolver,
+      latexPreamble,
     }),
   }));
   const words = renderedSlides.reduce((total, item) => total + item.rendered.words, 0);

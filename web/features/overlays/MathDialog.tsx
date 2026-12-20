@@ -18,6 +18,7 @@ interface MathDialogProps {
   lockBlock?: boolean;
   canDelete?: boolean;
   readOnly?: boolean;
+  macros?: Record<string, string>;
   onConfirm: (latex: string, block: boolean) => void;
   onDelete?: () => void;
   onCancel: () => void;
@@ -64,6 +65,7 @@ export default function MathDialog({
   lockBlock = false,
   canDelete = false,
   readOnly = false,
+  macros,
   onConfirm,
   onDelete,
   onCancel,
@@ -80,12 +82,15 @@ export default function MathDialog({
         displayMode: block,
         throwOnError: true,
         strict: false,
+        trust: false,
+        maxExpand: 1000,
+        ...(macros ? { macros: { ...macros } } : {}),
       });
       return { html, error: null as string | null };
     } catch (e) {
       return { html: "", error: cleanKatexError(e) };
     }
-  }, [latex, block]);
+  }, [latex, block, macros]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

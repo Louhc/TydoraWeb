@@ -43,7 +43,8 @@ import { downloadTydoraFile, publishNoteDocument } from "./editor/publishHelper"
 import type { TocHeading } from "./utils/markdownMeta";
 import { WikiLinkAutocomplete } from "@/wikilink/WikiLinkAutocomplete";
 import { parsePaperMeta, updatePaperMeta } from "@shared/paper-format";
-import { parseFrontmatter } from "@shared/frontmatter-format";
+import { extractLatexPreamble, parseFrontmatter } from "@shared/frontmatter-format";
+import { parseLatexPreamble } from "@shared/latex-preamble";
 import type { SlideSelectionSnapshot } from "@/Editor/extensions/slide-editor-model";
 
 export default function Dashboard() {
@@ -226,6 +227,10 @@ function Workspace({
   const creating = composeDir !== null;
   const paperMeta = useMemo(() => parsePaperMeta(store.md), [store.md]);
   const isSlides = useMemo(() => parseFrontmatter(store.md).kind === "slides", [store.md]);
+  const mathMacros = useMemo(() => {
+    const preamble = extractLatexPreamble(store.md);
+    return preamble ? parseLatexPreamble(preamble).macros : undefined;
+  }, [store.md]);
 
   useEffect(() => {
     setCtxPos(null);
@@ -1217,6 +1222,7 @@ function Workspace({
                 lockBlock={mathDialog.pos != null || mathDialog.replace != null}
                 canDelete={mathDialog.pos != null}
                 readOnly={store.readOnly}
+                macros={mathMacros}
                 onConfirm={handleMathConfirm}
                 onDelete={handleMathDelete}
                 onCancel={handleMathCancel}

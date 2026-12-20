@@ -23,8 +23,10 @@ import {
 } from "lucide-react";
 import {
   addFrontmatterField,
+  extractLatexPreamble,
   parseFrontmatter,
   patchDocumentMetadata,
+  patchFrontmatterLatex,
   patchFrontmatterList,
   patchFrontmatterPaper,
   patchFrontmatterScalar,
@@ -33,6 +35,7 @@ import {
   type FrontmatterPaperPatch,
   type GenericFrontmatterField,
 } from "@shared/frontmatter-format";
+import { parseLatexPreamble } from "@shared/latex-preamble";
 import {
   patchSlideDeckMeta,
   SLIDE_ASPECT_RATIOS,
@@ -246,8 +249,8 @@ function AddProperty({ fields, disabled, onAdd }: AddPropertyProps) {
 
   const submit = () => {
     const normalizedKey = key.trim();
-    if (!normalizedKey || /[:\r\n]/.test(normalizedKey) || normalizedKey === "title" || normalizedKey === "tags" || fields.some((field) => field.key === normalizedKey)) {
-      setError(normalizedKey === "title" || normalizedKey === "tags" ? "请使用上方公共字段" : "属性名称为空、重复或包含无效字符");
+    if (!normalizedKey || /[:\r\n]/.test(normalizedKey) || normalizedKey === "title" || normalizedKey === "tags" || normalizedKey === "latex" || fields.some((field) => field.key === normalizedKey)) {
+      setError(normalizedKey === "title" || normalizedKey === "tags" || normalizedKey === "latex" ? "请使用上方公共字段" : "属性名称为空、重复或包含无效字符");
       return;
     }
     if (onAdd(normalizedKey, value.trim())) {
@@ -356,7 +359,119 @@ function GenericFields({ fields, raw, disabled, compact = false, onRawChange }: 
   );
 }
 
-const PUBLIC_FIELD_KEYS = new Set(["title", "tags"]);
+const PUBLIC_FIELD_KEYS = new Set(["title", "tags", "latex"]);
+
+function LatexPreambleField({
+  raw,
+  disabled,
+  onRawChange,
+}: {
+  raw: string;
+  disabled: boolean;
+  onRawChange: (raw: string) => void;
+}) {
+  const saved = useMemo(() => extractLatexPreamble(raw), [raw]);
+  const [open, setOpen] = useState(Boolean(saved));
+  const [draft, setDraft] = useState(saved);
+
+  useEffect(() => {
+    setDraft(saved);
+    if (saved) setOpen(true);
+  }, [saved]);
+
+  const parsedPreamble = useMemo(() => parseLatexPreamble(draft), [draft]);
+
+  const commit = useCallback(
+    (nextValue: string) => {
+      if (disabled) return;
+      const nextRaw = patchFrontmatterLatex(raw, nextValue);
+      if (nextRaw !== raw) onRawChange(nextRaw);
+      if (!nextValue.trim()) setOpen(false);
+    },
+    [disabled, onRawChange, raw],
+  );
+
+  if (disabled && !saved) return null;
+
+  const statusParts: string[] = [];
+  if (parsedPreamble.macroCount > 0) statusParts.push(`已加载 ${parsedPreamble.macroCount} 个自定义宏`);
+  if (parsedPreamble.enabledPackages.length > 0) {
+    statusParts.push(`兼容包：${parsedPreamble.enabledPackages.join(", ")}`);
+  }
+
+  return (
+    <div className="fm-property-row fm-latex-row" data-public-field="latex">
+      <span className="fm-property-key">LaTeX</span>
+      <div className="fm-property-value fm-latex-value">
+        {!open ? (
+          <button
+            type="button"
+            className="fm-latex-add"
+            data-latex-preamble-add="1"
+            onClick={() => setOpen(true)}
+          >
+            <Plus aria-hidden="true" />
+            添加 LaTeX 导言区（\newcommand / \usepackage）
+          </button>
+        ) : (
+          <div className="fm-latex-editor">
+            <textarea
+              className="fm-latex-textarea"
+              data-latex-preamble="1"
+              aria-label="LaTeX 导言区"
+              rows={Math.max(3, Math.min(10, draft.split("\n").length + 1))}
+              value={draft}
+              disabled={disabled}
+              spellCheck={false}
+              placeholder={"\\usepackage{bm}\n\\DeclareMathOperator{\\negl}{negl}\n\\newcommand{\\Rq}{\\mathcal{R}_q}"}
+              onChange={(event) => setDraft(event.target.value)}
+              onBlur={() => commit(draft)}
+              onKeyDown={(event) => {
+                if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+                  event.preventDefault();
+                  commit(draft);
+                }
+              }}
+            />
+            <div className="fm-latex-meta">
+              <span className="fm-latex-status">
+                {statusParts.length > 0
+                  ? statusParts.join(" · ")
+                  : "失焦或 Ctrl/⌘+Enter 保存生效（支持 \\newcommand / \\DeclareMathOperator / 常见数学包）"}
+              </span>
+              {!disabled && (draft.trim() || saved) && (
+                <button
+                  type="button"
+                  className="fm-latex-clear"
+                  onClick={() => {
+                    setDraft("");
+                    commit("");
+                  }}
+                >
+                  清空
+                </button>
+              )}
+            </div>
+            {parsedPreamble.unsupportedPackages.length > 0 && (
+              <div className="fm-latex-warning" role="status" data-latex-unsupported="1">
+                <AlertTriangle aria-hidden="true" />
+                <span>
+                  KaTeX 不支持宏包：{parsedPreamble.unsupportedPackages.join(", ")}（仅支持自定义宏与常见数学包）
+                </span>
+              </div>
+            )}
+            {parsedPreamble.warnings.length > 0 && (
+              <div className="fm-latex-warning" role="status">
+                <AlertTriangle aria-hidden="true" />
+                <span>{parsedPreamble.warnings[0]}</span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 interface CommonMetadataProps {
   fields: GenericFrontmatterField[];
@@ -408,6 +523,7 @@ function CommonMetadata({ fields, raw, disabled, onRawChange }: CommonMetadataPr
           )}
         </div>
       </div>
+      <LatexPreambleField raw={raw} disabled={disabled} onRawChange={onRawChange} />
     </div>
   );
 }

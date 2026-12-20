@@ -40,7 +40,8 @@ import {
   normalizeHeadingText,
   splitFrontmatter,
 } from "./tydora-format";
-import { extractFrontmatterTags } from "./frontmatter-format";
+import { extractFrontmatterTags, extractLatexPreamble } from "./frontmatter-format";
+import { parseLatexPreamble } from "./latex-preamble";
 import { decodePaperRef, PAPER_REF_SCHEME, type PaperRefAnchor } from "./paper-format";
 import type { ArticleTitleSource } from "./article-title";
 
@@ -69,6 +70,8 @@ export interface RenderOptions {
   paper?: {
     pdfUrl: string;
   };
+  /** 外部注入的 LaTeX 导言区（如 Slides 整份演示文稿级 `latex` 字段） */
+  latexPreamble?: string;
 }
 
 export interface RenderedArticle {
@@ -465,13 +468,15 @@ function mathBlockRule(state: any, start: number, end: number, silent: boolean) 
   return true;
 }
 
-function renderKatex(latex: string, displayMode: boolean): string {
+function renderKatex(latex: string, displayMode: boolean, macros?: Record<string, string>): string {
   try {
     return katex.renderToString(latex.trim(), {
       displayMode,
       throwOnError: false,
       strict: false,
       trust: false,
+      maxExpand: 1000,
+      ...(macros ? { macros: { ...macros } } : {}),
     });
   } catch {
     return `<code class="math-error">${escHtml(latex)}</code>`;
@@ -828,6 +833,8 @@ function transformTextTokens(
 export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {}): RenderedArticle {
   const basePath = (options.basePath || "").replace(/\/+$/, "");
   const { body: bodyWithoutFm, bodyStartLine } = splitFrontmatter(rawMd);
+  const preambleText = options.latexPreamble ?? extractLatexPreamble(rawMd);
+  const mathMacros = preambleText ? parseLatexPreamble(preambleText).macros : undefined;
   const protectedSrc = protectTemplatePipesInSource(bodyWithoutFm);
   let selectedHeadingMap: [number, number] | null = null;
 
@@ -860,11 +867,11 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
   });
   md.renderer.rules.math_inline = (tokens: any, idx: number) => {
     hasMath = true;
-    return stashKatex(`<span class="tydora-math-inline">${renderKatex(tokens[idx].content, false)}</span>`);
+    return stashKatex(`<span class="tydora-math-inline">${renderKatex(tokens[idx].content, false, mathMacros)}</span>`);
   };
   md.renderer.rules.math_block = (tokens: any, idx: number) => {
     hasMath = true;
-    return stashKatex(`<div class="tydora-math-block"><div class="tydora-math-scroll">${renderKatex(tokens[idx].content, true)}</div></div>`) + "\n";
+    return stashKatex(`<div class="tydora-math-block"><div class="tydora-math-scroll">${renderKatex(tokens[idx].content, true, mathMacros)}</div></div>`) + "\n";
   };
   md.renderer.rules.paper_ref = (tokens: any, idx: number) => {
     const anchor = tokens[idx].meta?.anchor as PaperRefAnchor | null;
@@ -1112,7 +1119,7 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
   const rawHtml = md.render(protectedSrc);
   let html = sanitizeRenderedHtml(rawHtml, (latex) => {
     hasMath = true;
-    return stashKatex(renderKatex(latex, false));
+    return stashKatex(renderKatex(latex, false, mathMacros));
   });
   html = wrapTablesWithScrollContainer(html);
   for (const [placeholder, katexHtml] of katexPlaceholders) {

@@ -627,6 +627,71 @@ export function extractFrontmatterTags(md: string): string[] {
   return readDocumentMetadata(md).tags;
 }
 
+/** 从 YAML 字面块标量（`latex: |`）的原始字段文本中提取去缩进后的 LaTeX 导言区源码 */
+function extractBlockScalarBody(rawField: string): string | null {
+  const lines = rawField.replace(/\r\n?/g, "\n").split("\n");
+  const header = lines[0] || "";
+  const colonIdx = header.indexOf(":");
+  if (colonIdx < 0) return null;
+  const indicator = stripInlineComment(header.slice(colonIdx + 1)).content.trim();
+  if (!/^[|>][+-]?\d*$/.test(indicator)) return null;
+  const bodyLines = lines.slice(1);
+  let minIndent = Infinity;
+  for (const line of bodyLines) {
+    if (!line.trim()) continue;
+    const m = /^( *)/.exec(line);
+    const indent = m ? m[1].length : 0;
+    if (indent < minIndent) minIndent = indent;
+  }
+  if (!Number.isFinite(minIndent)) return "";
+  const dedented = bodyLines.map((line) => (line.trim() ? line.slice(minIndent) : ""));
+  while (dedented.length > 0 && dedented[dedented.length - 1] === "") dedented.pop();
+  return dedented.join("\n");
+}
+
+/** 读取文档 YAML Frontmatter 中的 `latex` 导言区（支持 `latex: |` 多行块与单行字符串） */
+export function extractLatexPreamble(md?: string | null): string {
+  if (typeof md !== "string") return "";
+  const block = readFrontmatterBlock(md);
+  if (!block) return "";
+  const parsed = parseFields(block);
+  if (!parsed.ok) return "";
+  const fields = parsed.fields.filter((f) => f.key === "latex");
+  if (fields.length !== 1) return "";
+  const field = fields[0];
+  if (field.kind === "scalar") return field.value;
+  if (field.kind === "readonly") {
+    return extractBlockScalarBody(field.raw) ?? "";
+  }
+  return "";
+}
+
+/** 更新或写入 YAML Frontmatter 的 `latex: |` 字段；传入空文本时删除该字段 */
+export function patchFrontmatterLatex(raw: string, nextLatex: string): string {
+  const block = readFrontmatterBlock(raw);
+  if (!block) return raw;
+  const parsed = parseFields(block);
+  if (!parsed.ok) return raw;
+  const normalized = nextLatex.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n+$/, "");
+  if (!normalized.trim()) {
+    return removeFrontmatterField(raw, "latex");
+  }
+  const eol = block.eol || "\n";
+  const indented = normalized
+    .split("\n")
+    .map((line) => (line ? `  ${line}` : ""))
+    .join(eol);
+  const serialized = `latex: |${eol}${indented}${eol}`;
+  const existing = parsed.fields.find((f) => f.key === "latex");
+  if (existing) {
+    const start = block.lines[existing.line - 1].start;
+    const end = block.lines[existing.endLine - 1].fullEnd;
+    return raw.slice(0, start) + serialized + raw.slice(end);
+  }
+  const close = block.lines[block.closeIndex];
+  return raw.slice(0, close.start) + serialized + raw.slice(close.start);
+}
+
 /**
  * 旧正文 `#tag` 与已有 YAML `tags` 合并去重，只在显式迁移时调用，不参与索引。
  * 正文中的原始 `#tag` 文本不会被删除或改写。

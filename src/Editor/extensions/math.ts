@@ -1,8 +1,11 @@
 import { Extension, type CommandProps } from "@tiptap/core";
 import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
 import { Fragment } from "@tiptap/pm/model";
-import { TextSelection } from "@tiptap/pm/state";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
+import katex from "katex";
 import type MarkdownIt from "markdown-it";
+import { extractLatexPreamble } from "../../../shared/frontmatter-format";
+import { parseLatexPreamble } from "../../../shared/latex-preamble";
 import { findClosingBackticks } from "../../wikilink/codeSpanGuard";
 
 // ============================================================================
@@ -928,10 +931,51 @@ export interface MathOptions {
   katexOptions?: Record<string, unknown>;
 }
 
+function readDocLatexPreamble(doc: any): string {
+  const first = doc?.firstChild;
+  if (first && first.type?.name === "frontmatter") {
+    return extractLatexPreamble(String(first.attrs?.raw || ""));
+  }
+  return "";
+}
+
 export const Math = Extension.create<MathOptions>({
   name: "math",
   addOptions() {
     return { onClick: undefined, katexOptions: undefined };
+  },
+  addStorage() {
+    return {
+      preamble: "",
+      macros: {} as Record<string, string>,
+      listeners: new Set<() => void>(),
+    };
+  },
+  addProseMirrorPlugins() {
+    const storage = this.storage as {
+      preamble: string;
+      macros: Record<string, string>;
+      listeners: Set<() => void>;
+    };
+    const syncFromDoc = (doc: any) => {
+      const nextPreamble = readDocLatexPreamble(doc);
+      if (nextPreamble === storage.preamble) return;
+      storage.preamble = nextPreamble;
+      storage.macros = nextPreamble ? parseLatexPreamble(nextPreamble).macros : {};
+      for (const fn of storage.listeners) fn();
+    };
+    return [
+      new Plugin({
+        view(editorView) {
+          syncFromDoc(editorView.state.doc);
+          return {
+            update(view) {
+              syncFromDoc(view.state.doc);
+            },
+          };
+        },
+      }),
+    ];
   },
   addCommands() {
     return {
@@ -1025,7 +1069,69 @@ export const Math = Extension.create<MathOptions>({
     return [
       InlineMath.extend({
         addOptions() {
-          return { onClick, katexOptions };
+          return {
+            onClick,
+            katexOptions: {
+              displayMode: false,
+              strict: false,
+              ...katexOptions,
+            },
+          };
+        },
+        addNodeView() {
+          const baseOpts = this.options.katexOptions || {};
+          const clickCb = this.options.onClick;
+          return ({ node, getPos }) => {
+            const wrapper = document.createElement("span");
+            wrapper.className = "tiptap-mathematics-render";
+            if (this.editor.isEditable) {
+              wrapper.classList.add("tiptap-mathematics-render--editable");
+            }
+            wrapper.dataset.type = "inline-math";
+            wrapper.setAttribute("data-latex", node.attrs.latex);
+            const mathStorage = (this.editor.storage as any)?.math as
+              | { macros?: Record<string, string>; listeners?: Set<() => void> }
+              | undefined;
+            const renderMath = () => {
+              try {
+                const docMacros = mathStorage?.macros;
+                const mergedMacros = {
+                  ...(baseOpts.macros as Record<string, string> | undefined),
+                  ...(docMacros || {}),
+                };
+                katex.render(node.attrs.latex, wrapper, {
+                  ...baseOpts,
+                  displayMode: false,
+                  trust: false,
+                  maxExpand: 1000,
+                  macros: mergedMacros,
+                });
+                wrapper.classList.remove("inline-math-error");
+              } catch {
+                wrapper.textContent = node.attrs.latex;
+                wrapper.classList.add("inline-math-error");
+              }
+            };
+            const handleClick = (event: MouseEvent) => {
+              event.preventDefault();
+              event.stopPropagation();
+              const pos = getPos();
+              if (pos == null) return;
+              clickCb?.(node, pos);
+            };
+            if (clickCb) {
+              wrapper.addEventListener("click", handleClick);
+            }
+            mathStorage?.listeners?.add(renderMath);
+            renderMath();
+            return {
+              dom: wrapper,
+              destroy() {
+                mathStorage?.listeners?.delete(renderMath);
+                if (clickCb) wrapper.removeEventListener("click", handleClick);
+              },
+            };
+          };
         },
         // 内置 input rule 会把同一行的 $$x$$ 抢成行内公式 ✗；即时转换统一由
         // template-live 插件负责（$..$ 行内、$$..$$ 块级），此处禁用内置规则
@@ -1050,7 +1156,72 @@ export const Math = Extension.create<MathOptions>({
       }),
       BlockMath.extend({
         addOptions() {
-          return { onClick, katexOptions };
+          return {
+            onClick,
+            katexOptions: {
+              displayMode: true,
+              strict: false,
+              ...katexOptions,
+            },
+          };
+        },
+        addNodeView() {
+          const baseOpts = this.options.katexOptions || {};
+          const clickCb = this.options.onClick;
+          return ({ node, getPos }) => {
+            const wrapper = document.createElement("div");
+            const innerWrapper = document.createElement("div");
+            wrapper.className = "tiptap-mathematics-render";
+            if (this.editor.isEditable) {
+              wrapper.classList.add("tiptap-mathematics-render--editable");
+            }
+            innerWrapper.className = "block-math-inner";
+            wrapper.dataset.type = "block-math";
+            wrapper.setAttribute("data-latex", node.attrs.latex);
+            wrapper.appendChild(innerWrapper);
+            const mathStorage = (this.editor.storage as any)?.math as
+              | { macros?: Record<string, string>; listeners?: Set<() => void> }
+              | undefined;
+            const renderMath = () => {
+              try {
+                const docMacros = mathStorage?.macros;
+                const mergedMacros = {
+                  ...(baseOpts.macros as Record<string, string> | undefined),
+                  ...(docMacros || {}),
+                };
+                katex.render(node.attrs.latex, innerWrapper, {
+                  ...baseOpts,
+                  displayMode: true,
+                  trust: false,
+                  maxExpand: 1000,
+                  macros: mergedMacros,
+                });
+                wrapper.classList.remove("block-math-error");
+              } catch {
+                innerWrapper.textContent = node.attrs.latex;
+                wrapper.classList.add("block-math-error");
+              }
+            };
+            const handleClick = (event: MouseEvent) => {
+              event.preventDefault();
+              event.stopPropagation();
+              const pos = getPos();
+              if (pos == null) return;
+              clickCb?.(node, pos);
+            };
+            if (clickCb) {
+              wrapper.addEventListener("click", handleClick);
+            }
+            mathStorage?.listeners?.add(renderMath);
+            renderMath();
+            return {
+              dom: wrapper,
+              destroy() {
+                mathStorage?.listeners?.delete(renderMath);
+                if (clickCb) wrapper.removeEventListener("click", handleClick);
+              },
+            };
+          };
         },
         // 同 InlineMath：禁用内置 $$$ input rule，即时转换交给 template-live
         addInputRules() {

@@ -17,13 +17,13 @@ const built = await build({
     {
       name: "stub-tiptap",
       setup(b) {
-        b.onResolve({ filter: /^(@tiptap\/|markdown-it)/ }, (args) => ({
+        b.onResolve({ filter: /^(@tiptap\/|markdown-it|katex)/ }, (args) => ({
           path: args.path,
           namespace: "stub",
         }));
         b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
           contents:
-            "export const Extension = { create: () => ({}) }; export const BlockMath = {}; export const InlineMath = {}; export const Fragment = {}; export const TextSelection = {}; export default {};",
+            "export const Extension = { create: () => ({}) }; export const BlockMath = {}; export const InlineMath = {}; export const Fragment = {}; export const TextSelection = {}; export const Plugin = class {}; export default { render() {} };",
           loader: "js",
         }));
       },
