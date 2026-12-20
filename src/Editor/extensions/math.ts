@@ -261,7 +261,7 @@ export function rewriteBracketMathInText(text: string): string {
 }
 
 /**
- * 粘贴 HTML 预处理：把 ChatGPT / KaTeX / MathML 及 `\[...\]` / `\(...\)` 公式
+ * 粘贴 HTML 预处理：把 ChatGPT / Gemini / KaTeX / MathML 及 `\[...\]` / `\(...\)` / `$$...$$` 公式
  * 转为 Tydora 数学节点 HTML（`div[data-type="block-math"]` / `span[data-type="inline-math"]`），
  * 交 ProseMirror DOMParser 一步解析为公式节点（跳过 pre/code 内部）。
  */
@@ -270,7 +270,8 @@ export function rewriteBracketMathInHtml(html: string): string {
     !html ||
     (!html.includes("[") &&
       !html.includes("\\(") &&
-      !html.includes("data-math-source") &&
+      !html.includes("$$") &&
+      !html.includes("data-math") &&
       !html.includes("katex") &&
       !html.includes("annotation"))
   ) {
@@ -357,6 +358,26 @@ export function rewriteBracketMathInHtml(html: string): string {
     }
   }
 
+  // 1b. 带 data-math（Gemini 等网页拖选复制：<span class="math-inline" data-math="..."> / <div class="math-block" data-math="...">）
+  for (const el of Array.from(parsed.body.querySelectorAll("[data-math]"))) {
+    if (!el.isConnected || inCode(el)) continue;
+    const latex = (el.getAttribute("data-math") || "").replace(/\r\n?/g, "\n").trim();
+    if (!latex) continue;
+    const isBlock =
+      el.classList.contains("math-block") ||
+      el.getAttribute("data-math-display") === "true" ||
+      el.getAttribute("data-display") === "true" ||
+      (!el.classList.contains("math-inline") &&
+        el.getAttribute("data-math-display") !== "false" &&
+        el.getAttribute("data-display") !== "false" &&
+        (el.tagName === "DIV" || el.tagName === "P"));
+    if (isBlock) {
+      replaceWithBlockMath(el, latex, latex.includes("\n"));
+    } else {
+      el.replaceWith(makeInlineMathEl(latex));
+    }
+  }
+
   // 2. KaTeX / MathML 渲染 DOM（ChatGPT、DeepSeek、Claude 等网页拖选复制）
   for (const el of Array.from(parsed.body.querySelectorAll(".katex-display"))) {
     if (!el.isConnected || inCode(el)) continue;
@@ -405,12 +426,32 @@ export function rewriteBracketMathInHtml(html: string): string {
     const rawText = extractTextWithBreaks(leaf).replace(/\r\n?/g, "\n");
     const t = rawText.trim();
 
-    // 3a. 单个叶块本身被 `\[...\]` 完整包裹（支持单行或 `<br>`/`\n` 跨行，不含提前闭合的 `\]`）
+    // 3a. 单个叶块本身被 `\[...\]` 或 `$$...$$` 完整包裹（支持单行或 `<br>`/`\n` 跨行，不含提前闭合）
     if (t.startsWith("\\[") && t.endsWith("\\]") && t.length > 4) {
       const middle = t.slice(2, -2);
       const hasEarlyClose = (() => {
         for (let k = 0; k < middle.length - 1; k++) {
           if (middle[k] === "\\" && middle[k + 1] === "]" && hasEvenPrecedingBackslashes(middle, k)) {
+            return true;
+          }
+        }
+        return false;
+      })();
+      if (!hasEarlyClose) {
+        const inner = middle.trim();
+        if (inner) {
+          replaceWithBlockMath(leaf, inner, t.includes("\n"));
+          open = -1;
+          continue;
+        }
+      }
+    }
+
+    if (t.startsWith("$$") && t.endsWith("$$") && t.length > 4) {
+      const middle = t.slice(2, -2);
+      const hasEarlyClose = (() => {
+        for (let k = 0; k < middle.length - 1; k++) {
+          if (middle[k] === "$" && middle[k + 1] === "$" && hasEvenPrecedingBackslashes(middle, k)) {
             return true;
           }
         }
@@ -547,6 +588,65 @@ export function stripMathDelimiters(latex: string): string {
   else if (s.startsWith("$$") && s.endsWith("$$") && s.length > 4) s = s.slice(2, -2);
   else if (s.startsWith("$") && s.endsWith("$") && s.length > 2) s = s.slice(1, -1);
   return s.trim();
+}
+
+/** 行内 $...$ 字面量（$$ 归块级，不在此处理）；分隔符校验与 markdown-it 同口径，跳过公式内转义 \$ */
+export function matchInlineMathAt(s: string, i: number): { end: number; latex: string } | null {
+  if (s[i] !== "$" || s[i + 1] === "$") return null;
+  if (i > 0 && s[i - 1] === "$") return null;
+  if (!hasEvenPrecedingBackslashes(s, i)) return null;
+  const next = s.charCodeAt(i + 1);
+  if (Number.isNaN(next) || next === 32 || next === 9 || next === 10) return null; // 开头后随空格/换行 → 非数学
+  let match = i + 1;
+  while (match < s.length) {
+    const ch = s[match];
+    if (ch === "\n") return null;
+    if (ch === "$") {
+      let bs = 0;
+      for (let p = match - 1; p >= i + 1 && s[p] === "\\"; p--) bs++;
+      if (bs % 2 === 0) break;
+    }
+    match++;
+  }
+  if (match >= s.length || match === i + 1) return null;
+  const end = match + 1;
+  if (s[end] === "$") return null; // 紧跟 $ → 属 $$ 块级
+  const prev = s.charCodeAt(match - 1);
+  if (prev === 32 || prev === 9) return null; // 闭合前是空格 → 非数学
+  const after = s.charCodeAt(end);
+  if (after >= 48 && after <= 57) return null; // 闭合后紧跟数字 → 非数学（与 isValidDelim 同口径）
+  return { end, latex: s.slice(i + 1, match) };
+}
+
+/** 扫描单块文本中的 $$...$$ 块级字面量，跳过公式内转义 \$（如 \xleftarrow{\$}） */
+export function scanBlockMathLiterals(text: string): Array<{ from: number; to: number; latex: string }> {
+  const lits: Array<{ from: number; to: number; latex: string }> = [];
+  let i = 0;
+  while (i < text.length - 1) {
+    if (text[i] === "$" && text[i + 1] === "$" && hasEvenPrecedingBackslashes(text, i)) {
+      const bodyStart = i + 2;
+      let j = bodyStart;
+      let closeIdx = -1;
+      while (j < text.length - 1) {
+        if (text[j] === "$" && text[j + 1] === "$") {
+          let closeBs = 0;
+          for (let p = j - 1; p >= bodyStart && text[p] === "\\"; p--) closeBs++;
+          if (closeBs % 2 === 0) {
+            closeIdx = j;
+            break;
+          }
+        }
+        j++;
+      }
+      if (closeIdx > bodyStart) {
+        lits.push({ from: i, to: closeIdx + 2, latex: text.slice(bodyStart, closeIdx) });
+        i = closeIdx + 2;
+        continue;
+      }
+    }
+    i++;
+  }
+  return lits;
 }
 
 export interface BracketMathRange {

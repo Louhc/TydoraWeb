@@ -5,7 +5,7 @@ import { build } from "esbuild";
 
 const built = await build({
   stdin: {
-    contents: `export { rewriteBracketMathInText, stripMathDelimiters } from "./src/Editor/extensions/math.ts";`,
+    contents: `export { rewriteBracketMathInText, stripMathDelimiters, matchInlineMathAt, scanBlockMathLiterals } from "./src/Editor/extensions/math.ts";`,
     resolveDir: path.resolve("."),
     loader: "ts",
   },
@@ -36,7 +36,12 @@ const mathMod = await import(
   `data:text/javascript;base64,${Buffer.from(moduleCode, "utf8").toString("base64")}`
 );
 
-const { rewriteBracketMathInText, stripMathDelimiters } = mathMod;
+const {
+  rewriteBracketMathInText,
+  stripMathDelimiters,
+  matchInlineMathAt,
+  scanBlockMathLiterals,
+} = mathMod;
 
 test("rewrites ChatGPT inline \\(...\\) and block \\[...\\] with inner spaces and nested parens/brackets", () => {
   const input = [
@@ -128,4 +133,48 @@ test("stripMathDelimiters handles \\(...\\) as well as \\[...\\] and $ delimiter
   assert.equal(stripMathDelimiters("\\( x + 1 \\)"), "x + 1");
   assert.equal(stripMathDelimiters("\\[ E = mc^2 \\]"), "E = mc^2");
   assert.equal(stripMathDelimiters("$$ a^2 $$"), "a^2");
+});
+
+test("matchInlineMathAt skips escaped \\$ inside inline math without phase-shifting subsequent formulas", () => {
+  const line =
+    "其中 $\\mathbf{A} \\xleftarrow{\\$} \\mathcal{R}_q^{m \\times n}$，$\\mathbf{s} \\leftarrow \\chi^n$，$\\mathbf{e} \\leftarrow \\chi^m$，$\\mathbf{u} \\xleftarrow{\\$} \\mathcal{R}_q^m$。";
+  const found = [];
+  for (let i = 0; i < line.length; ) {
+    const m = matchInlineMathAt(line, i);
+    if (m) {
+      found.push(m.latex);
+      i = m.end;
+    } else {
+      i++;
+    }
+  }
+  assert.deepEqual(found, [
+    "\\mathbf{A} \\xleftarrow{\\$} \\mathcal{R}_q^{m \\times n}",
+    "\\mathbf{s} \\leftarrow \\chi^n",
+    "\\mathbf{e} \\leftarrow \\chi^m",
+    "\\mathbf{u} \\xleftarrow{\\$} \\mathcal{R}_q^m",
+  ]);
+});
+
+test("matchInlineMathAt respects currency, trailing digits, even backslashes, and $$ exclusion", () => {
+  assert.equal(matchInlineMathAt("价格 $5 到 $10", 3), null);
+  assert.equal(matchInlineMathAt("$x$2", 0), null);
+  assert.equal(matchInlineMathAt("$$x$$", 0), null);
+  assert.equal(matchInlineMathAt("$$x$$", 1), null);
+  assert.deepEqual(matchInlineMathAt("$a\\\\$", 0), { end: 5, latex: "a\\\\" });
+  assert.equal(matchInlineMathAt("\\$x$", 1), null);
+  assert.deepEqual(matchInlineMathAt("\\\\$x$", 2), { end: 5, latex: "x" });
+});
+
+test("scanBlockMathLiterals parses mid-line $$...$$ and allows escaped \\$ inside", () => {
+  const line =
+    "分布：$$(\\mathbf{A}, \\mathbf{A}\\mathbf{s} + \\mathbf{e} \\bmod q) \\quad \\text{与} \\quad (\\mathbf{A}, \\mathbf{u})$$其中 $$\\mathbf{A} \\xleftarrow{\\$} \\mathcal{R}_q^{m \\times n}$$";
+  const lits = scanBlockMathLiterals(line);
+  assert.deepEqual(
+    lits.map((x) => x.latex),
+    [
+      "(\\mathbf{A}, \\mathbf{A}\\mathbf{s} + \\mathbf{e} \\bmod q) \\quad \\text{与} \\quad (\\mathbf{A}, \\mathbf{u})",
+      "\\mathbf{A} \\xleftarrow{\\$} \\mathcal{R}_q^{m \\times n}",
+    ],
+  );
 });

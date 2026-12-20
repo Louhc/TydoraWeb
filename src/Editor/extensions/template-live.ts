@@ -11,6 +11,7 @@ import {
   templateErrorHtml,
 } from "../markdown-templates";
 import { RUBY_TOGGLE_META, suppressRubyAutoExpandOnce } from "./ruby";
+import { matchInlineMathAt, scanBlockMathLiterals } from "./math";
 import { findClosingBackticks } from "../../wikilink/codeSpanGuard";
 
 /** 不做即时转换的块 / 父节点：源码类块与注音本体、错误块源码 */
@@ -109,25 +110,6 @@ export const TemplateLive = Extension.create({
       // 裸 [ ] 包裹仅认跨行形（存盘再读反斜杠被转义吃掉）；同行 $$[x]$$ 之括號或为本体，不动
       if (t.includes("\n") && t.startsWith("[") && t.endsWith("]") && t.length > 2) return t.slice(1, -1).trim();
       return latex;
-    };
-
-    /** 行内 $...$ 字面量（$$ 归块级，不在此处理）；分隔符校验与 markdown-it 同口径 */
-    const matchInlineMathAt = (s: string, i: number): { end: number; latex: string } | null => {
-      if (s[i] !== "$" || s[i + 1] === "$") return null;
-      if (i > 0 && (s[i - 1] === "\\" || s[i - 1] === "$")) return null;
-      const next = s.charCodeAt(i + 1);
-      if (next === 32 || next === 9) return null; // 开头后随空格 → 非数学
-      const m = /^\$([^$\n]+?)\$/.exec(s.slice(i));
-      if (!m) return null;
-      const end = i + m[0].length;
-      if (s[end] === "$") return null; // 紧跟 $ → 属 $$ 块级
-      const prev = s.charCodeAt(end - 2);
-      if (prev === 32 || prev === 9) return null; // 闭合前是空格 → 非数学
-      // 闭合 $ 前是奇数个反斜杠 = 转义过的 $ → 非数学
-      let p = end - 2;
-      while (p >= 0 && s[p] === "\\") p -= 1;
-      if ((end - 2 - p) % 2 === 1) return null;
-      return { end, latex: m[1] };
     };
 
     const convertText = (
@@ -341,17 +323,15 @@ export const TemplateLive = Extension.create({
 
           // 块级 $$...$$：哪怕写在同一行/段中，也必须是块级公式（用户要求）。
           // 任意时刻配平即收（先打左 $$ 或先打右 $$ 皆可），整块重建为 [段, blockMath, 段…]。
+          // 跳过公式内部转义的 \$（如 \xleftarrow{\$}）。
           const blockSplits: Array<{ blockPos: number; lits: Array<{ from: number; to: number; latex: string }> }> = [];
           for (const [blockPos, block] of blocks) {
             const text = block.textContent as string;
-            const lits: Array<{ from: number; to: number; latex: string }> = [];
-            const re = /\$\$([^$]+?)\$\$/g;
-            let m: RegExpExecArray | null;
-            while ((m = re.exec(text)) !== null) {
-              const from = blockPos + 1 + m.index;
-              const to = from + m[0].length;
-              lits.push({ from, to, latex: m[1] });
-            }
+            const lits = scanBlockMathLiterals(text).map((lit) => ({
+              from: blockPos + 1 + lit.from,
+              to: blockPos + 1 + lit.to,
+              latex: lit.latex,
+            }));
             if (lits.length > 0) blockSplits.push({ blockPos, lits });
           }
 
