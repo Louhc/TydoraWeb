@@ -5,8 +5,9 @@ import { readRawBody, readUtf8Body } from "../http-utils.mjs";
 import { resolveArticleTitle, validateSlug } from "../dist/shared.mjs";
 import { createPublishedWikiLinkResolver, renderSlideDeck } from "../ssg/render-slides.mjs";
 
-import { printPdf } from "../slides/print-pdf.mjs";
+import { printDocumentPdf, printPdf } from "../slides/print-pdf.mjs";
 import { remotePdf } from "../slides/print-client.mjs";
+import { buildDocumentPdfHtml } from "../export-doc.mjs";
 
 async function replyPdf(ctx, body) {
   const { res, reply, vault, buildId } = ctx;
@@ -218,6 +219,97 @@ export async function handlePublicSystemRoutes(ctx) {
 
 export async function handleSystemRoutes(ctx) {
   const { req, url, seg, vault, auth, ssg, guestId, isAdmin = false, basePath = "", reply, ensureFreshClient, enforceDemoRate } = ctx;
+
+  if (req.method === "POST" && seg[0] === "export" && seg[1] === "pdf" && seg.length === 2) {
+    if (!ensureFreshClient() || !enforceDemoRate(1)) return true;
+    if (!isSameOriginRequest(req, auth.isHttpsRequest(req))) {
+      req.resume();
+      reply(403, { error: "cross_origin" }, RENDER_NO_STORE);
+      return true;
+    }
+    const contentType = String(req.headers["content-type"] || "").toLowerCase().split(";", 1)[0].trim();
+    if (contentType !== "application/json") {
+      req.resume();
+      reply(400, { error: "bad_request" }, RENDER_NO_STORE);
+      return true;
+    }
+    const limit = auth.noAuth ? 2 * 1024 * 1024 : 16 * 1024 * 1024;
+    const declaredLength = Number(req.headers["content-length"] || 0);
+    if (Number.isFinite(declaredLength) && declaredLength > limit) {
+      req.resume();
+      reply(413, { error: "request_too_large" }, RENDER_NO_STORE);
+      return true;
+    }
+    let body;
+    try {
+      body = JSON.parse(await readUtf8Body(req, limit));
+    } catch (error) {
+      req.resume();
+      reply(error?.code === "BODY_TOO_LARGE" ? 413 : 400, {
+        error: error?.code === "BODY_TOO_LARGE" ? "request_too_large" : "bad_request",
+      }, RENDER_NO_STORE);
+      return true;
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.markdown !== "string") {
+      reply(400, { error: "bad_request" }, RENDER_NO_STORE);
+      return true;
+    }
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    ctx.res.once("close", abort);
+    try {
+      const wikiLinkResolver = await createRenderWikiResolver(vault, basePath);
+      const docJob = await buildDocumentPdfHtml({
+        markdown: body.markdown,
+        title: typeof body.title === "string" ? body.title : "",
+        date: typeof body.date === "string" ? body.date : "",
+        theme: body.theme === "dark" ? "dark" : "light",
+        showHeader: body.showHeader !== false,
+        marginMm: Number.isFinite(body.marginMm) ? Number(body.marginMm) : 18,
+        basePath,
+        assetsDir: vault.assetsDir || "",
+        wikiLinkResolver,
+      });
+      const timings = {};
+      const options = {
+        runtime: ctx.printRuntime,
+        timings,
+        signal: controller.signal,
+        instance: vault,
+        buildId: ctx.buildId,
+        endpoint: "/print-doc",
+      };
+      const socket = process.env.TYDORA_PRINT_SOCKET;
+      const bytes = socket
+        ? await remotePdf(socket, { html: docJob.html, marginMm: docJob.marginMm }, options)
+        : await printDocumentPdf({ html: docJob.html, marginMm: docJob.marginMm }, options);
+      if (!ctx.res.destroyed) {
+        ctx.res.setHeader(
+          "Server-Timing",
+          Object.entries(timings).map(([name, ms]) => name + ";dur=" + ms.toFixed(1)).join(", "),
+        );
+        ctx.res.writeHead(200, {
+          ...RENDER_NO_STORE,
+          "content-type": "application/pdf",
+          "content-length": bytes.length,
+        });
+        ctx.res.end(bytes);
+      }
+    } catch (error) {
+      if (!ctx.res.destroyed) {
+        const status = [400, 413, 503, 504].includes(error?.status) ? error.status : 503;
+        reply(status, {
+          error: status === 400 ? "bad_request"
+            : status === 413 ? "request_too_large"
+              : status === 504 ? "print_timeout"
+                : "print_unavailable",
+        }, RENDER_NO_STORE);
+      }
+    } finally {
+      ctx.res.off("close", abort);
+    }
+    return true;
+  }
 
   if (req.method === "POST" && seg[0] === "slides" && ["render", "pdf"].includes(seg[1]) && seg.length === 2) {
     if (!ensureFreshClient() || !enforceDemoRate(1)) return true;

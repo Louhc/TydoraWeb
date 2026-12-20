@@ -571,9 +571,9 @@ try {
 
   await cdp.eval(`(() => {
     const host = document.querySelector('#slide-2 .slide-content');
-    host.insertAdjacentHTML('beforeend', '<input id="p04-input" aria-label="测试输入"><div id="p04-edit" contenteditable="true" tabindex="0">编辑文本</div><a id="p04-link" href="#p04-no-navigation">测试链接</a><button id="p04-button" type="button">测试按钮</button><div id="p04-code" class="code-block" tabindex="0"><pre>code</pre></div><div id="p04-table" class="table-scroll" tabindex="0"><table><tbody><tr><td>table</td></tr></tbody></table></div>');
+    host.insertAdjacentHTML('beforeend', '<input id="p04-input" aria-label="测试输入"><div id="p04-edit" contenteditable="true" tabindex="0">编辑文本</div><a id="p04-link" href="#p04-no-navigation">测试链接</a><button id="p04-button" type="button">测试按钮</button><div id="p04-code" class="code-block" tabindex="0"><pre>code</pre></div><div id="p04-table" class="table-scroll" tabindex="0"><table><tbody><tr><td>table</td></tr></tbody></table></div><div id="p04-math" class="tydora-math-block" tabindex="0"><div class="tydora-math-scroll">E = mc^2</div></div>');
   })()`);
-  for (const id of ["p04-input", "p04-edit", "p04-link", "p04-button", "p04-code", "p04-table"]) {
+  for (const id of ["p04-input", "p04-edit", "p04-link", "p04-button", "p04-code", "p04-table", "p04-math"]) {
     await cdp.eval(`document.getElementById('${id}').focus()`);
     await cdp.key("ArrowRight", "ArrowRight", 39);
     await cdp.key("ArrowDown", "ArrowDown", 40);
@@ -585,9 +585,32 @@ try {
     await cdp.key("End", "End", 35);
     await expectPage(2, `${id} 快捷键不抢占`);
   }
-  for (const id of ["p04-button", "p04-code", "p04-table"]) {
-    await cdp.click(`#${id}`);
-    await expectPage(2, `${id} 点击不翻页`);
+  await cdp.click("#p04-button");
+  await expectPage(2, "p04-button 点击不翻页");
+  for (const [id, label] of [["p04-table", "表格"], ["p04-math", "LaTeX"], ["p04-code", "代码块"]]) {
+    const clickTargets = await cdp.eval(`(() => {
+      const containerRect = document.getElementById('slides-scroll').getBoundingClientRect();
+      const element = document.getElementById(${JSON.stringify(id)});
+      const rect = element.getBoundingClientRect();
+      const midX = containerRect.left + containerRect.width / 2;
+      const y = rect.top + rect.height / 2;
+      return {
+        left: { x: Math.min(rect.left + Math.min(20, rect.width / 4), midX - 10), y },
+        right: { x: Math.max(rect.right - Math.min(20, rect.width / 4), midX + 10), y },
+      };
+    })()`);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...clickTargets.right, button: "left", clickCount: 1 });
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...clickTargets.right, button: "left", clickCount: 1 });
+    await expectPage(3, `点击${label}右半区翻到下一页`);
+    await cdp.eval(`document.getElementById('slides-scroll').focus({ preventScroll: true })`);
+    await cdp.key("ArrowLeft", "ArrowLeft", 37);
+    await expectPage(2, `${label}右半区测试后回到第二页`);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...clickTargets.left, button: "left", clickCount: 1 });
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...clickTargets.left, button: "left", clickCount: 1 });
+    await expectPage(1, `点击${label}左半区翻到上一页`);
+    await cdp.eval(`document.getElementById('slides-scroll').focus({ preventScroll: true })`);
+    await cdp.key("ArrowRight", "ArrowRight", 39);
+    await expectPage(2, `${label}左半区测试后回到第二页`);
   }
   for (const id of ["p04-input", "p04-edit"]) {
     await cdp.eval(`document.getElementById('${id}').focus()`);
@@ -600,7 +623,7 @@ try {
   await cdp.eval(`document.getElementById('p04-input').focus()`);
   await cdp.key("Escape", "Escape", 27);
   await cdp.waitFor(`!document.querySelector('.slides-shell').classList.contains('is-presenting')`, "输入控件内 Escape 退出");
-  console.log("[PASS] 播放内输入、ContentEditable、代码、表格、链接与普通按钮不抢占导航，Escape 始终可退出");
+  console.log("[PASS] 播放内点击表格、LaTeX、代码块可按左右半区翻页；输入、链接与按钮点击不误翻页；键盘与 Escape 行为保持不变");
 
   await cdp.waitFor(`document.activeElement === document.querySelector('[data-slides-play]') && Math.abs(document.querySelector('.slides-scroll').scrollTop - ${savedTop}) <= 2`, "关闭后焦点和滚动恢复");
   const closed = await cdp.eval(`(() => ({
@@ -612,7 +635,7 @@ try {
     sameDom: window.__p04Frames.every((frame, index) => frame === document.querySelectorAll('.slide-frame')[index]),
   }))()`);
   assert.deepEqual(closed, { role: null, modal: null, controlsHidden: true, headerInert: false, visibleFrames: 4, sameDom: true });
-  await cdp.eval(`['p04-input', 'p04-edit', 'p04-link', 'p04-button', 'p04-code', 'p04-table'].forEach((id) => document.getElementById(id).remove())`);
+  await cdp.eval(`['p04-input', 'p04-edit', 'p04-link', 'p04-button', 'p04-code', 'p04-table', 'p04-math'].forEach((id) => document.getElementById(id).remove())`);
   console.log("[PASS] 退出恢复第二页滚动位置、Play 焦点、背景与全部静态 Slide");
 
   await cdp.eval(`(() => {

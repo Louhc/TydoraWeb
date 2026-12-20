@@ -365,7 +365,8 @@ async function requestJson<T>(
     credentials: "same-origin",
     signal: options?.signal,
     keepalive: options?.keepalive,
-  });
+    priority: "high",
+  } as RequestInit & { priority?: "high" | "low" | "auto" });
   if (!res.ok) {
     if (res.status === 401 && !options?.skipAuth) {
       notifyAuthExpired();

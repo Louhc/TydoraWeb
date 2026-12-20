@@ -142,7 +142,7 @@ export default function HeaderBar({
           title="切换左侧文章栏 (Ctrl+\)"
           aria-label="切换左侧文章栏"
           aria-expanded={leftOpen}
-          className={`workspace-icon-button ${leftOpen ? "text-[var(--text-primary)]" : "text-[var(--text-secondary)]"}`}
+          className={`workspace-icon-button ${leftOpen ? "text-[var(--accent)] bg-[var(--bg-hover)]" : "text-[var(--text-secondary)]"}`}
         >
           <PanelLeft className="w-4 h-4" />
         </button>
@@ -188,17 +188,16 @@ export default function HeaderBar({
       </div>
 
       <div className="header-actions flex items-center justify-end gap-1 sm:gap-1.5">
-        <button
-          type="button"
+        <a
+          href={frontendUrl}
           data-frontend-url={frontendUrl}
-          onClick={() => window.location.assign(frontendUrl)}
           title={frontendLabel}
           aria-label={frontendLabel}
           className="workspace-preview-button"
         >
           <Eye className="w-3.5 h-3.5" />
           <span>前台</span>
-        </button>
+        </a>
 
         <button
           type="button"

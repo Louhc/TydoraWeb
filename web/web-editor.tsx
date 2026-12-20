@@ -319,7 +319,16 @@ export function buildWebExtensions(opts?: {
         const base =
           (window as unknown as { __blogAssetsBase?: string }).__blogAssetsBase || "/assets";
         const out = src.startsWith("/assets/") ? base + src.slice(7) : src;
-        return ["img", { ...HTMLAttributes, src: out }];
+        return [
+          "img",
+          {
+            ...HTMLAttributes,
+            src: out,
+            loading: "lazy",
+            decoding: "async",
+            fetchpriority: "low",
+          },
+        ];
       },
     }),
     CodeBlockLowlight.configure({ lowlight: createLowlight(common) }),
@@ -380,6 +389,7 @@ export interface WebEditorHandle {
   setSearchHighlightCurrent: (mdFrom: number, mdTo: number) => void;
   scrollToFirstSearchHighlight: () => void;
   cloneDomForExport: () => HTMLElement | null;
+  abortPendingImages: () => void;
   captureModeAnchor: () => ModeSyncAnchor | null;
   restoreModeAnchor: (anchor: ModeSyncAnchor) => void;
 }
@@ -883,6 +893,16 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
           }
         });
         return clone;
+      },
+      abortPendingImages: () => {
+        if (!editor || editor.isDestroyed) return;
+        const imgs = editor.view.dom.querySelectorAll<HTMLImageElement>("img");
+        imgs.forEach((img) => {
+          if (!img.complete) {
+            img.src = "";
+            img.removeAttribute("src");
+          }
+        });
       },
       captureModeAnchor: () => {
         if (!editor || editor.isDestroyed || !scrollerRef.current) return null;

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { readUtf8Body } from "../http-utils.mjs";
 import { chromeVersion } from "./browser.mjs";
-import { createPrintRuntime, printPdf } from "./print-pdf.mjs";
+import { createPrintRuntime, printDocumentPdf, printPdf } from "./print-pdf.mjs";
 
 // Run health checks on the same queue as print jobs, never inside an active job.
 export function createWorker(buildId, runtime = createPrintRuntime(undefined, Infinity), print = printPdf) {
@@ -25,8 +25,9 @@ export function createWorker(buildId, runtime = createPrintRuntime(undefined, In
       req.resume();
       if (!res.destroyed) res.writeHead(status).end(JSON.stringify({ code, page }));
     };
-    if (req.method !== "POST" || req.url !== "/print" || req.headers["x-build"] !== buildId)
+    if (req.method !== "POST" || (req.url !== "/print" && req.url !== "/print-doc") || req.headers["x-build"] !== buildId)
       return fail(503, "PRINT_VERSION");
+    const isDocPrint = req.url === "/print-doc";
     if (pending >= 2) return fail(503, "PRINT_UNAVAILABLE");
     pending++;
     const controller = new AbortController();
@@ -39,7 +40,9 @@ export function createWorker(buildId, runtime = createPrintRuntime(undefined, In
       const bytes = await enqueue(async () => {
         signal.throwIfAborted();
         timings.queue = performance.now() - start;
-        return print(job, { runtime, signal, buildId, timings, requiredVersion: chromeVersion });
+        return isDocPrint
+          ? printDocumentPdf(job, { runtime, signal, timings, requiredVersion: chromeVersion })
+          : print(job, { runtime, signal, buildId, timings, requiredVersion: chromeVersion });
       });
       if (!res.destroyed) res.writeHead(200, {
         "content-type": "application/pdf", "content-length": bytes.length,

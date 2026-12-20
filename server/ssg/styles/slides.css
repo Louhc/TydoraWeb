@@ -1,3 +1,7 @@
+html:has(.slides-shell) {
+  scrollbar-gutter: auto;
+}
+
 body:has(.slides-shell) {
   height: 100vh;
   height: 100dvh;
@@ -7,7 +11,6 @@ body:has(.slides-shell) {
 body:has(.slides-shell) .site-header {
   flex-shrink: 0;
   overflow: hidden;
-  scrollbar-gutter: stable both-edges;
 }
 
 body:has(.slides-shell) .site-footer {
@@ -24,7 +27,6 @@ body:has(.slides-shell) .site-footer {
   width: 100%;
   display: flex;
   flex-direction: column;
-  padding-bottom: calc(72px + env(safe-area-inset-bottom));
   background: var(--slides-stage-bg);
   color: var(--text-primary);
   --hljs-keyword: #ff7b72;
@@ -108,7 +110,6 @@ html[data-theme="white"] .slides-shell[data-slides-theme="auto"] .slide {
 .slides-toolbar {
   flex-shrink: 0;
   overflow: hidden;
-  scrollbar-gutter: stable both-edges;
   padding: 10px 24px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-secondary);
@@ -312,7 +313,12 @@ html[data-theme="white"] .slides-shell[data-slides-theme="auto"] .slide {
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scroll-snap-type: y mandatory;
-  scrollbar-gutter: stable both-edges;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.slides-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .slides-scroll.is-near-long {
@@ -322,7 +328,7 @@ html[data-theme="white"] .slides-shell[data-slides-theme="auto"] .slide {
 .slide-frame {
   min-height: 100%;
   display: flex;
-  padding: 24px;
+  padding: 24px 24px calc(76px + env(safe-area-inset-bottom));
   scroll-snap-align: start;
   scroll-snap-stop: normal;
   container-type: inline-size;
@@ -1522,7 +1528,7 @@ html:has(.slides-shell.is-presenting) {
   }
 
   .slide-frame {
-    padding: 12px;
+    padding: 12px 12px calc(76px + env(safe-area-inset-bottom));
   }
 
   .slide {

@@ -627,6 +627,82 @@ export function extractFrontmatterTags(md: string): string[] {
   return readDocumentMetadata(md).tags;
 }
 
+export interface ParsedDocumentDate {
+  /** 归一化后的 YYYY-MM-DD 日期字符串 */
+  date: string;
+  /** 用于排序的毫秒时间戳 */
+  timestamp: number;
+}
+
+const DATE_PATTERN =
+  /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/** 解析 YAML `date` 字段值，支持 YYYY-MM-DD、YYYY/MM/DD 与 ISO 日期时间；非法日历日期返回 null */
+export function parseFrontmatterDate(rawValue?: string | null): ParsedDocumentDate | null {
+  if (typeof rawValue !== "string") return null;
+  const trimmed = rawValue.trim();
+  if (!trimmed) return null;
+  const match = DATE_PATTERN.exec(trimmed);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const utcDate = new Date(Date.UTC(year, month - 1, day));
+  if (
+    utcDate.getUTCFullYear() !== year ||
+    utcDate.getUTCMonth() !== month - 1 ||
+    utcDate.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  const date = `${match[1]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  if (match[4] === undefined) {
+    return { date, timestamp: utcDate.getTime() };
+  }
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] !== undefined ? Number(match[6]) : 0;
+  if (hour > 23 || minute > 59 || second > 59) return null;
+  const tz = match[7];
+  if (tz) {
+    const normalizedTz = tz === "Z" || tz.includes(":") ? tz : `${tz.slice(0, 3)}:${tz.slice(3)}`;
+    const iso = `${date}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}${normalizedTz}`;
+    const parsedTs = Date.parse(iso);
+    if (!Number.isNaN(parsedTs)) return { date, timestamp: parsedTs };
+  }
+  return { date, timestamp: Date.UTC(year, month - 1, day, hour, minute, second) };
+}
+
+/** 读取文档 YAML Frontmatter 中的有效 `date` 字段；缺失、重复或格式无效时返回 null */
+export function extractDocumentDate(md?: string | null): ParsedDocumentDate | null {
+  if (typeof md !== "string") return null;
+  const parsed = parseFrontmatter(md);
+  if (parsed.kind === "invalid") return null;
+  const dates = parsed.fields.filter((field) => field.key === "date");
+  if (dates.length !== 1 || dates[0].kind !== "scalar" || dates[0].hasNonString) return null;
+  return parseFrontmatterDate(dates[0].value);
+}
+
+/** 更新或写入 YAML Frontmatter 的 `date` 字段；传入空字符串时删除该字段 */
+export function patchFrontmatterDate(raw: string, nextDate: string): string {
+  const block = readFrontmatterBlock(raw);
+  if (!block) return raw;
+  const parsed = parseFields(block);
+  if (!parsed.ok) return raw;
+  const dates = parsed.fields.filter((field) => field.key === "date");
+  if (dates.length > 1 || (dates[0] && dates[0].kind !== "scalar")) return raw;
+  const trimmed = nextDate.trim();
+  if (!trimmed) {
+    return dates[0] ? removeFrontmatterField(raw, "date") : raw;
+  }
+  if (dates[0]) {
+    if (!dates[0].hasNonString && dates[0].value.trim() === trimmed) return raw;
+    return patchFrontmatterScalar(raw, "date", trimmed);
+  }
+  return addFrontmatterField(raw, "date", trimmed);
+}
+
 /** 从 YAML 字面块标量（`latex: |`）的原始字段文本中提取去缩进后的 LaTeX 导言区源码 */
 function extractBlockScalarBody(rawField: string): string | null {
   const lines = rawField.replace(/\r\n?/g, "\n").split("\n");

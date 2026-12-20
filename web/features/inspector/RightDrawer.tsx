@@ -5,6 +5,7 @@ import {
   FilePlus2,
   FileText,
   Hash,
+  Image as ImageIcon,
   Images,
   ListTree,
   Presentation,
@@ -68,6 +69,7 @@ interface RightDrawerProps {
   onExport?: () => void;
   pageRequest: number;
   onSlideExport: (format: "pdf" | "html") => void;
+  onDocumentExport?: (format: "pdf" | "image" | "html") => void;
   onRequestDelete?: () => void;
   onAddFrontmatter: () => void;
   onHydrateIndexes: () => void;
@@ -112,6 +114,7 @@ export default function RightDrawer({
   onExport,
   pageRequest,
   onSlideExport,
+  onDocumentExport,
   onRequestDelete,
   onAddFrontmatter,
   onHydrateIndexes,
@@ -494,11 +497,24 @@ export default function RightDrawer({
                 <button disabled={!hasActiveNote} data-export-html onClick={() => onSlideExport("html")}>
                   <Code2 size={18} /><span>导出为 HTML<small>预览与网页设置</small></span><ChevronRight size={14} />
                 </button>
-              </> : onOpenXhs && (
-                <button disabled={!hasActiveNote} onClick={onOpenXhs}>
-                  <Images size={18} /><span>小红书卡片<small>预览与多图设置</small></span><ChevronRight size={14} />
-                </button>
-              )}
+              </> : <>
+                {onDocumentExport && <>
+                  <button disabled={!hasActiveNote} data-doc-export="pdf" onClick={() => onDocumentExport("pdf")}>
+                    <FileText size={18} /><span>导出为 PDF<small>A4 智能分页排版导出</small></span><ChevronRight size={14} />
+                  </button>
+                  <button disabled={!hasActiveNote} data-doc-export="image" onClick={() => onDocumentExport("image")}>
+                    <ImageIcon size={18} /><span>导出为长图<small>高清 PNG 长图导出</small></span><ChevronRight size={14} />
+                  </button>
+                  <button disabled={!hasActiveNote} data-doc-export="html" onClick={() => onDocumentExport("html")}>
+                    <Code2 size={18} /><span>导出为 HTML<small>独立单文件网页导出</small></span><ChevronRight size={14} />
+                  </button>
+                </>}
+                {onOpenXhs && (
+                  <button disabled={!hasActiveNote} onClick={onOpenXhs}>
+                    <Images size={18} /><span>小红书卡片<small>预览与多图设置</small></span><ChevronRight size={14} />
+                  </button>
+                )}
+              </>}
               {onExport && <button disabled={!hasActiveNote} onClick={onExport}>
                 <Download size={18} /><span>.tydora 源文件<small>直接下载本地备份</small></span>
               </button>}

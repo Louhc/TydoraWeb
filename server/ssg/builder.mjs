@@ -4,6 +4,7 @@
 import path from "node:path";
 import { unlink } from "node:fs/promises";
 import {
+  extractDocumentDate,
   parseFrontmatter,
   parsePaperMeta,
   renderTydoraMarkdown,
@@ -54,6 +55,7 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
           metadataTitle,
           body: doc.body || "",
         });
+        const yamlDate = extractDocumentDate(doc.body || "");
         rawEntries.push({
           slug,
           title: titleResolution.displayTitle,
@@ -63,7 +65,8 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
           headingLine: titleResolution.headingLine,
           body: doc.body || "",
           updated,
-          date: formatDate(updated),
+          sortTime: yamlDate ? yamlDate.timestamp : updated,
+          date: yamlDate ? yamlDate.date : formatDate(updated),
           pinned: Boolean(m.pinned),
           pinnedAt: Number(m.pinnedAt || 0),
         });
@@ -76,6 +79,9 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       if (a.pinned && b.pinned && a.pinnedAt !== b.pinnedAt) {
         return (b.pinnedAt || 0) - (a.pinnedAt || 0);
+      }
+      if ((b.sortTime || 0) !== (a.sortTime || 0)) {
+        return (b.sortTime || 0) - (a.sortTime || 0);
       }
       return (b.updated || 0) - (a.updated || 0);
     });

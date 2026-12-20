@@ -197,7 +197,7 @@ export default function NewArticleView({
 
   const validation = useMemo<{ ok: boolean; kind: "empty" | "invalid" | "duplicate" | "valid"; message: string }>(() => {
     if (!finalSlug) {
-      return { ok: false, kind: "empty", message: "输入标题或文章路径即可创建" };
+      return { ok: false, kind: "empty", message: "" };
     }
     const slugCheck = validateSlug(finalSlug, { kind: "doc" });
     if (!slugCheck.valid) {
@@ -360,23 +360,6 @@ export default function NewArticleView({
             placeholder="输入文档标题..."
             className="w-full bg-transparent border-0 outline-none text-[28px] sm:text-[32px] font-bold tracking-tight text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] leading-tight disabled:opacity-60"
           />
-          <div className="mt-3 space-y-2 text-[11px] leading-relaxed text-[var(--text-tertiary)]">
-            <p className="m-0">
-              这里填写正式文档名称，将写入 YAML Frontmatter 的 title，并用于生成默认路径。创建后可在文档属性中修改；正文 H1 与文章路径不会随标题联动。
-            </p>
-            <div
-              data-title-preview="1"
-              className="flex flex-wrap items-baseline gap-x-2 gap-y-1 rounded-md bg-t-panel/50 px-2.5 py-2"
-            >
-              <span className="shrink-0">将写入 YAML title</span>
-              <span
-                data-preview-display-title="1"
-                className="min-w-0 break-words text-xs font-medium text-[var(--text-primary)]"
-              >
-                {documentTitle}
-              </span>
-            </div>
-          </div>
         </div>
 
         {/* 元数据与路径行内配置区（贴合画布，无外框弹窗感） */}
@@ -512,7 +495,7 @@ export default function NewArticleView({
               >
                 文章路径（Slug）
               </label>
-              {slugTouched ? (
+              {slugTouched && (
                 <button
                   type="button"
                   onClick={() => {
@@ -524,10 +507,6 @@ export default function NewArticleView({
                   <RotateCcw className="w-3 h-3" />
                   <span>恢复跟随标题</span>
                 </button>
-              ) : (
-                <span className="text-[11px] text-[var(--text-tertiary)]">
-                  自动跟随标题，可随时自定义
-                </span>
               )}
             </div>
 
@@ -569,29 +548,29 @@ export default function NewArticleView({
             </div>
 
             {/* 实时内联校验提示 */}
-            <div className="min-h-[18px] flex items-center gap-1.5 text-xs">
-              {validation.kind === "valid" ? (
-                <>
-                  <Check
-                    className="w-3.5 h-3.5 shrink-0"
-                    style={{ color: "var(--status-published)" }}
-                  />
-                  <span className="text-[var(--text-secondary)]">
-                    将保存为{" "}
-                    <span className="font-mono text-[var(--text-primary)]">
-                      {validation.message}
+            {validation.kind !== "empty" && (
+              <div className="min-h-[18px] flex items-center gap-1.5 text-xs">
+                {validation.kind === "valid" ? (
+                  <>
+                    <Check
+                      className="w-3.5 h-3.5 shrink-0"
+                      style={{ color: "var(--status-published)" }}
+                    />
+                    <span className="text-[var(--text-secondary)]">
+                      将保存为{" "}
+                      <span className="font-mono text-[var(--text-primary)]">
+                        {validation.message}
+                      </span>
                     </span>
-                  </span>
-                </>
-              ) : validation.kind === "empty" ? (
-                <span className="text-[var(--text-tertiary)]">{validation.message}</span>
-              ) : (
-                <>
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0 text-[var(--danger)]" />
-                  <span className="text-[var(--danger)]">{validation.message}</span>
-                </>
-              )}
-            </div>
+                  </>
+                ) : (
+                  <>
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 text-[var(--danger)]" />
+                    <span className="text-[var(--danger)]">{validation.message}</span>
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
           {/* 3. 文档类型：决定编辑器工作区，而不是内容主题 */}

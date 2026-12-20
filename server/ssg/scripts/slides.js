@@ -459,7 +459,7 @@
     }
 
     function handlePresentationClick(event) {
-      if (!presenting || helpOpen || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isInteractiveTarget(event.target)) return;
+      if (!presenting || helpOpen || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isClickExcludedTarget(event.target)) return;
       var selection = window.getSelection();
       if (selection && !selection.isCollapsed) return;
       var rect = container.getBoundingClientRect();
@@ -493,11 +493,19 @@
       return !!element && !!element.closest('button, [role="button"]');
     }
 
+    function isInteractiveControlTarget(target) {
+      var element = getTargetElement(target);
+      return !!element && !!element.closest('button, a[href], summary, audio[controls], video[controls], [role="button"], [role="link"], [role="menuitem"], [role="option"], [role="tab"]');
+    }
+
     function isInteractiveTarget(target) {
       if (isTextEntryTarget(target) || isInternalScrollTarget(target)) return true;
       if (isNavigationButtonTarget(target)) return false;
-      var element = getTargetElement(target);
-      return !!element && !!element.closest('button, a[href], summary, audio[controls], video[controls], [role="button"], [role="link"], [role="menuitem"], [role="option"], [role="tab"]');
+      return isInteractiveControlTarget(target);
+    }
+
+    function isClickExcludedTarget(target) {
+      return isTextEntryTarget(target) || isInteractiveControlTarget(target);
     }
 
     function getFocusable(root) {

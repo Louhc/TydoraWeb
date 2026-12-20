@@ -1,16 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { build } from "esbuild";
 import {
+  extractDocumentDate,
   extractFrontmatterTags,
   extractLegacyBodyTags,
   extractTagsFromMarkdown,
   mergeLegacyTags,
   parseFrontmatter,
+  parseFrontmatterDate,
   patchDocumentMetadata,
+  patchFrontmatterDate,
   readDocumentMetadata,
   resolveArticleTitle,
 } from "../server/dist/shared.mjs";
+import { createSsgBuilder } from "../server/ssg/builder.mjs";
 
 const deck = [
   "---", "type: slides", "theme: dark", 'aspectRatio: "16:9"', "title: Deck", "tags: [one, two]", "---",
@@ -126,4 +133,104 @@ test("client index removes stale tags on update and never indexes body or page t
   assert.equal(index.getTagCount("two"), 1);
   index.upsertNote("deck", "Title", "#two");
   assert.deepEqual(index.getAllTags(), []);
+});
+
+test("YAML date parsing and patching validate calendar dates and preserve surrounding frontmatter", () => {
+  assert.deepEqual(parseFrontmatterDate("2026-12-21"), {
+    date: "2026-12-21",
+    timestamp: Date.UTC(2026, 11, 21),
+  });
+  assert.deepEqual(parseFrontmatterDate("2024/2/29"), {
+    date: "2024-02-29",
+    timestamp: Date.UTC(2024, 1, 29),
+  });
+  assert.equal(parseFrontmatterDate("2025-05-06T12:30:00+08:00")?.date, "2025-05-06");
+  assert.equal(parseFrontmatterDate("2025-05-06T12:30:00+08:00")?.timestamp, Date.parse("2025-05-06T12:30:00+08:00"));
+  for (const invalid of ["", "2026-02-29", "2026-02-30", "2026-13-01", "2026-00-10", "not-a-date"]) {
+    assert.equal(parseFrontmatterDate(invalid), null, invalid);
+  }
+
+  const base = "---\ntitle: Post\ntags: [a]\n---";
+  const added = patchFrontmatterDate(base, "2025-08-15");
+  assert.equal(added, "---\ntitle: Post\ntags: [a]\ndate: 2025-08-15\n---");
+  assert.equal(extractDocumentDate(added)?.date, "2025-08-15");
+  assert.equal(patchFrontmatterDate(added, "2025-08-15"), added);
+
+  const updated = patchFrontmatterDate("---\ntitle: Post\ndate: 2025-08-15 # keep\n---", "2024-01-02");
+  assert.equal(updated, "---\ntitle: Post\ndate: 2024-01-02 # keep\n---");
+  assert.equal(extractDocumentDate(updated)?.date, "2024-01-02");
+
+  const cleared = patchFrontmatterDate(added, "");
+  assert.equal(cleared, base);
+  assert.equal(extractDocumentDate(cleared), null);
+
+  const duplicate = "---\ntitle: Post\ndate: 2024-01-01\ndate: 2025-01-01\n---";
+  assert.equal(extractDocumentDate(duplicate), null);
+  assert.equal(patchFrontmatterDate(duplicate, "2026-01-01"), duplicate);
+});
+
+test("SSG uses YAML date for published date, archive grouping and ordering, falling back to updated", async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "tydora-yaml-date-ssg-"));
+  const staticDir = path.join(tmp, "static");
+  const docs = new Map([
+    ["backdated", {
+      title: "Backdated",
+      body: "---\ntitle: Backdated Post\ndate: 2023-04-05\ntags: [history]\n---\n\nBody",
+      updated: Date.UTC(2026, 11, 20),
+    }],
+    ["no-date", {
+      title: "No Date",
+      body: "---\ntitle: Default Date Post\ntags: []\n---\n\nBody",
+      updated: Date.UTC(2025, 5, 10),
+    }],
+    ["invalid-date", {
+      title: "Invalid Date",
+      body: "---\ntitle: Invalid Date Post\ndate: 2026-02-30\ntags: []\n---\n\nBody",
+      updated: Date.UTC(2026, 0, 15),
+    }],
+    ["slides-dated", {
+      title: "Slides Dated",
+      body: "---\ntype: slides\ntitle: Dated Slides\ndate: 2024-11-12\n---\n\n# Cover",
+      updated: Date.UTC(2026, 11, 21),
+    }],
+  ]);
+  const vault = {
+    getMeta: () => Object.fromEntries(Array.from(docs.keys(), (slug) => [
+      slug,
+      { published: true, publishedAt: docs.get(slug).updated },
+    ])),
+    readDoc: async (slug) => docs.get(slug),
+    writeAtomic: async (target, content) => {
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, content, "utf8");
+    },
+  };
+
+  try {
+    const builder = createSsgBuilder({ vault, staticDir, basePath: "" });
+    await builder.rebuildAll();
+    const home = await readFile(path.join(staticDir, "index.html"), "utf8");
+    const archive = await readFile(path.join(staticDir, "archive.html"), "utf8");
+    const backdatedHtml = await readFile(path.join(staticDir, "backdated.html"), "utf8");
+    const slidesHtml = await readFile(path.join(staticDir, "slides-dated.html"), "utf8");
+
+    const match = home.match(/<script id="blog-index" type="application\/json">([\s\S]*?)<\/script>/);
+    assert(match, "missing blog-index");
+    const index = JSON.parse(match[1]);
+    assert.deepEqual(
+      index.map((item) => [item.slug, item.date]),
+      [
+        ["invalid-date", "2026-01-15"],
+        ["no-date", "2025-06-10"],
+        ["slides-dated", "2024-11-12"],
+        ["backdated", "2023-04-05"],
+      ],
+    );
+    assert.match(backdatedHtml, /datetime="2023-04-05">2023-04-05<\/time>/);
+    assert.match(slidesHtml, /datetime="2024-11-12">2024-11-12<\/time>/);
+    assert.match(archive, /2023/);
+    assert.match(archive, /2024-11-12/);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
 });

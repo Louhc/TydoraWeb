@@ -944,3 +944,36 @@
   height: 13px;
   margin-top: 2px;
 }
+
+.fm-date-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fm-date-input {
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--metadata-border, var(--border));
+  border-radius: 5px;
+  background: var(--bg-primary, transparent);
+  color: var(--text-primary);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  outline: none;
+}
+
+.fm-date-input:focus {
+  border-color: var(--accent, #2563eb);
+}
+
+.fm-date-input:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.fm-date-hint {
+  color: var(--text-tertiary);
+  font-size: 11px;
+}

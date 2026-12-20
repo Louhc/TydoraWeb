@@ -23,9 +23,12 @@ import {
 } from "lucide-react";
 import {
   addFrontmatterField,
+  extractDocumentDate,
   extractLatexPreamble,
   parseFrontmatter,
+  parseFrontmatterDate,
   patchDocumentMetadata,
+  patchFrontmatterDate,
   patchFrontmatterLatex,
   patchFrontmatterList,
   patchFrontmatterPaper,
@@ -359,7 +362,7 @@ function GenericFields({ fields, raw, disabled, compact = false, onRawChange }: 
   );
 }
 
-const PUBLIC_FIELD_KEYS = new Set(["title", "tags", "latex"]);
+const PUBLIC_FIELD_KEYS = new Set(["title", "date", "tags", "latex"]);
 
 function LatexPreambleField({
   raw,
@@ -482,12 +485,18 @@ interface CommonMetadataProps {
 
 function CommonMetadata({ fields, raw, disabled, onRawChange }: CommonMetadataProps) {
   const titleFields = fields.filter((field) => field.key === "title");
+  const dateFields = fields.filter((field) => field.key === "date");
   const tagFields = fields.filter((field) => field.key === "tags");
   const titleField = titleFields[0];
+  const dateField = dateFields[0];
   const tagsField = tagFields[0];
   const titleSupported = titleFields.length <= 1 && (!titleField || (titleField.kind === "scalar" && !titleField.hasNonString));
+  const dateSupported = dateFields.length <= 1 && (!dateField || (dateField.kind === "scalar" && !dateField.hasNonString));
   const tagsSupported = tagFields.length <= 1 && (!tagsField || (tagsField.kind === "list" && !tagsField.hasNonString));
   const title = titleSupported && titleField?.kind === "scalar" ? titleField.value : "";
+  const rawDate = dateSupported && dateField?.kind === "scalar" ? dateField.value.trim() : "";
+  const parsedDate = rawDate ? parseFrontmatterDate(rawDate) : null;
+  const dateInvalid = Boolean(rawDate && !parsedDate);
   const tags = tagsSupported && tagsField?.kind === "list" ? tagsField.items : [];
 
   return (
@@ -505,6 +514,43 @@ function CommonMetadata({ fields, raw, disabled, onRawChange }: CommonMetadataPr
             />
           ) : (
             <span className="fm-field-error" role="alert">title 结构不受支持，请在源码模式修复</span>
+          )}
+        </div>
+      </div>
+      <div className="fm-property-row" data-public-field="date">
+        <span className="fm-property-key">发布日期</span>
+        <div className="fm-property-value fm-date-value">
+          {dateSupported ? (
+            <>
+              <input
+                type="date"
+                className="fm-date-input"
+                data-frontmatter-date="1"
+                aria-label="发布日期"
+                value={parsedDate?.date ?? ""}
+                disabled={disabled}
+                onChange={(event) => onRawChange(patchFrontmatterDate(raw, event.target.value))}
+              />
+              {!disabled && rawDate && (
+                <button
+                  type="button"
+                  className="fm-latex-clear"
+                  data-frontmatter-date-clear="1"
+                  onClick={() => onRawChange(patchFrontmatterDate(raw, ""))}
+                >
+                  清空
+                </button>
+              )}
+              {dateInvalid ? (
+                <span className="fm-field-error" role="alert">
+                  格式无效（{rawDate}），发布时将回退为更新时间
+                </span>
+              ) : !rawDate && !disabled ? (
+                <span className="fm-date-hint">留空则使用更新时间</span>
+              ) : null}
+            </>
+          ) : (
+            <span className="fm-field-error" role="alert">date 结构不受支持，请在源码模式修复</span>
           )}
         </div>
       </div>
@@ -748,9 +794,11 @@ export default function YamlDashboardView({ node, editor, extension, updateAttri
   }
 
   const metadata = readDocumentMetadata(raw);
+  const dateInfo = extractDocumentDate(raw);
   const customFields = parsed.fields.filter((field) => !PUBLIC_FIELD_KEYS.has(field.key));
   const summary = [
     metadata.title,
+    dateInfo?.date,
     ...metadata.tags.slice(0, 3),
   ].filter(Boolean).join(" · ") || `${customFields.length + 2} 项属性`;
   return (

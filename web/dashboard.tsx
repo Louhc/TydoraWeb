@@ -8,6 +8,8 @@ import WebContextMenu from "./web-context-menu";
 import WebXhsPanel from "./web-xhs-panel";
 import SlideExportDialog from "./features/slides/export/SlideExportDialog";
 import type { Format } from "./features/slides/export/snapshot";
+import DocumentExportDialog from "./features/export/DocumentExportDialog";
+import type { DocumentExportFormat } from "./features/export/documentExport";
 import "./editor-shell.css";
 import LoginView from "./features/auth/LoginView";
 import NewArticleView from "./features/composer/NewArticleView";
@@ -144,6 +146,7 @@ function Workspace({
   const [ctxPos, setCtxPos] = useState<{ x: number; y: number } | null>(null);
   const [xhsOpen, setXhsOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState<Format | null>(null);
+  const [docExportFormat, setDocExportFormat] = useState<DocumentExportFormat | null>(null);
   const [pageRequest, setPageRequest] = useState(0);
   const restoreSource = useRef(false);
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -203,7 +206,13 @@ function Workspace({
     window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3200);
   }, []);
 
-  const store = useNoteStore({ autoSave: settings.autoSave, onToast: toast });
+  const store = useNoteStore({
+    autoSave: settings.autoSave,
+    onToast: toast,
+    onBeforeSwitch: () => {
+      editorRef.current?.abortPendingImages();
+    },
+  });
   const unlockCurrentNote = async () => {
     if (!isAdmin || unlocking || !store.currentNote?.protected) return { ok: false };
     setUnlocking(true);
@@ -244,6 +253,7 @@ function Workspace({
 
   useEffect(() => {
     setExportFormat(null);
+    setDocExportFormat(null);
     setXhsOpen(false);
     restoreSource.current = false;
   }, [store.activeSlug, creating]);
@@ -311,7 +321,7 @@ function Workspace({
   // 全局工作台快捷键：Ctrl+/ 切模式、Ctrl+Shift+F 全局搜索、Ctrl+, 打开设置、Ctrl+S 手动保存
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (exportFormat || xhsOpen) return;
+      if (exportFormat || docExportFormat || xhsOpen) return;
       if (isSlides && !creating && store.activeSlug && !e.isComposing && !e.altKey && !e.shiftKey &&
           (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e" && !document.querySelector("dialog[open]")) {
         e.preventDefault();
@@ -359,7 +369,7 @@ function Workspace({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [layout.setRightOpen, setRightTab, mode, handleChangeMode, handleSaveNow, creating, store.activeSlug, store.readOnly, toast, isSlides, exportFormat, xhsOpen]);
+  }, [layout.setRightOpen, setRightTab, mode, handleChangeMode, handleSaveNow, creating, store.activeSlug, store.readOnly, toast, isSlides, exportFormat, docExportFormat, xhsOpen]);
 
   useEffect(() => {
     if (!layout.isMobile || (!layout.leftOpen && !layout.rightOpen)) return;
@@ -778,6 +788,7 @@ function Workspace({
   const handleUploadImage = useCallback((file: File) => uploadAndInsertImage(cmdCtx, file), [cmdCtx]);
 
   const handleOpenCreate = useCallback((initialDir = "") => {
+    editorRef.current?.abortPendingImages();
     void store.flushSave();
     setComposeTitle("");
     setComposeDir(initialDir);
@@ -1203,6 +1214,18 @@ function Workspace({
                 initialPage={slideSelection?.pageIndex ?? 0} onClose={() => setExportFormat(null)}
                 onSuccess={message => toast(message, "success")} />
             )}
+            {docExportFormat && !isSlides && store.activeSlug && (
+              <DocumentExportDialog
+                key={`${store.activeSlug}:${docExportFormat}`}
+                markdown={store.md}
+                title={store.displayTitle}
+                slug={store.activeSlug}
+                initialFormat={docExportFormat}
+                defaultTheme={theme === "white" ? "light" : "dark"}
+                onClose={() => setDocExportFormat(null)}
+                onSuccess={(message) => toast(message, "success")}
+              />
+            )}
             <WebXhsPanel
               open={xhsOpen}
               onClose={() => {
@@ -1306,6 +1329,10 @@ function Workspace({
         }}
         pageRequest={pageRequest}
         onSlideExport={setExportFormat}
+        onDocumentExport={(fmt) => {
+          if (layout.isMobile) layout.closeAll();
+          setDocExportFormat(fmt);
+        }}
         onRequestDelete={() => {
           if (store.activeSlug) requestDeleteSelection({ slugs: [store.activeSlug], dirs: [] });
         }}

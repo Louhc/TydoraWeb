@@ -174,12 +174,9 @@ test("P02: NewArticleView presents the creation title as the formal YAML documen
         onCreate: async () => true,
       }),
     );
-    assert.match(html, /正式文档名称，将写入 YAML Frontmatter 的 title/);
     assert.match(html, /aria-label="文档标题（新建文章）"/);
-    assert.match(html, /将写入 YAML title/);
-    assert.match(html, /data-preview-display-title="1"[^>]*>正式文档名</);
-    assert.match(html, /正文 H1 与文章路径不会随标题联动/);
-    assert.doesNotMatch(html, /备用标题|正文第一个一级标题|data-title-source|来源：/);
+    assert.match(html, /value="正式文档名"/);
+    assert.doesNotMatch(html, /将写入 YAML title|自动跟随标题，可随时自定义|输入标题或文章路径即可创建|备用标题|正文第一个一级标题|data-title-source|来源：/);
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

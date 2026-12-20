@@ -420,3 +420,113 @@ export async function printPdf(job, { signal, instance = "default", timeout = 30
     active.delete(instance);
   }
 }
+
+// Executed via CDP only inside an offline, JS-disabled print page to optimize A4 page breaks.
+async function paginateDocumentForPdf(marginMm) {
+  await Promise.all([...document.images].map(async (img) => {
+    try { await img.decode(); } catch { /* broken/missing image handled gracefully */ }
+  }));
+  void document.body.offsetHeight;
+  await document.fonts.ready;
+
+  const pxPerMm = 96 / 25.4;
+  const printableWidth = (210 - 32) * pxPerMm;
+  const pageHeight = Math.max(200, (297 - 2 * marginMm) * pxPerMm);
+
+  // Scale down overly wide math display blocks or tables so nothing clips horizontally.
+  for (const el of document.querySelectorAll(".prose .tydora-math-block .katex-display, .prose table")) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width > printableWidth + 2) {
+      const ratio = Math.max(0.55, printableWidth / rect.width);
+      el.style.zoom = String(ratio);
+    }
+  }
+
+  // Allow tall atomic blocks (>72% of one printable page) to break naturally instead of leaving huge gaps.
+  const tallThreshold = pageHeight * 0.72;
+  for (const el of document.querySelectorAll(".prose .code-block, .prose .table-scroll, .prose blockquote, .prose .callout, .prose .tydora-math-block")) {
+    const rect = el.getBoundingClientRect();
+    if (rect.height > tallThreshold) {
+      el.classList.add("allow-break");
+    }
+  }
+
+  // Keep headings together with their following content: if a heading sits near the bottom of a page
+  // and its heading + first following block would split across the page boundary, push the heading cleanly.
+  const headings = [...document.querySelectorAll(".prose h1, .prose h2, .prose h3, .prose h4, .prose h5, .prose h6")];
+  for (const heading of headings) {
+    const next = heading.nextElementSibling;
+    if (!next) continue;
+    const hRect = heading.getBoundingClientRect();
+    const nRect = next.getBoundingClientRect();
+    const offsetInPage = hRect.top % pageHeight;
+    const followHeight = Math.min(nRect.height, 120);
+    if (offsetInPage > pageHeight * 0.25 && offsetInPage + hRect.height + followHeight > pageHeight - 8) {
+      heading.classList.add("force-page-break-before");
+    }
+  }
+}
+
+export async function printDocumentPdf(job, {
+  runtime,
+  signal,
+  instance = "default",
+  timings = {},
+  timeout = 30_000,
+  requiredVersion,
+} = {}) {
+  if (!job || typeof job !== "object" || typeof job.html !== "string" || !job.html.trim()) {
+    throw failure(400, "INVALID_PRINT_JOB");
+  }
+  if (Buffer.byteLength(job.html, "utf8") > 24 * 1024 * 1024) {
+    throw failure(413, "PRINT_TOO_LARGE");
+  }
+  const marginMm = Number.isFinite(job.marginMm) ? Math.min(36, Math.max(8, Number(job.marginMm))) : 18;
+  if (active.has(instance)) throw failure(503, "PRINT_UNAVAILABLE");
+  active.add(instance);
+  const start = performance.now();
+  const deadline = AbortSignal.timeout(timeout);
+  const cancel = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  try {
+    const bytes = await runtime.withBrowser(cancel, timeout, async (context, browser, warm) => {
+      timings[warm ? "warm" : "cold"] = performance.now() - start;
+      if (requiredVersion && (await browser.version()).split("/")[1] !== requiredVersion) {
+        throw failure(503, "PRINT_VERSION");
+      }
+      const layout = performance.now();
+      const page = await context.newPage();
+      const contentWidth = Math.round((210 - 32) * 96 / 25.4);
+      await page.setViewport({ width: contentWidth, height: 1122 });
+      await page.setJavaScriptEnabled(false);
+      await page.setOfflineMode(true);
+      await page.setRequestInterception(true);
+      page.on("request", (req) => void (req.url().startsWith("data:") ? req.continue() : req.abort()).catch(() => {}));
+      await page.emulateMediaType("print");
+      await page.setContent(job.html, { waitUntil: "load" });
+      await page.evaluate(paginateDocumentForPdf, marginMm);
+      const printing = performance.now();
+      timings.layout = printing - layout;
+      const pdfBytes = await page.pdf({
+        format: "A4",
+        preferCSSPageSize: true,
+        printBackground: true,
+        scale: 1,
+        displayHeaderFooter: false,
+        tagged: false,
+        timeout,
+      });
+      timings.print = performance.now() - printing;
+      cancel.throwIfAborted();
+      return Buffer.from(pdfBytes);
+    });
+    cancel.throwIfAborted();
+    return bytes;
+  } catch (err) {
+    if (deadline.aborted || err.name === "TimeoutError") throw failure(504, "PRINT_TIMEOUT");
+    if (err.status) throw err;
+    throw failure(503, "PRINT_UNAVAILABLE");
+  } finally {
+    timings.total = performance.now() - start;
+    active.delete(instance);
+  }
+}
