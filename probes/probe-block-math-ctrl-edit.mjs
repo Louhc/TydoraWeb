@@ -394,7 +394,69 @@ try {
     "原列表项上半段文本应保持完整",
   );
 
-  console.log("PROBE_OK: math/ruby/link Ctrl-to-edit + navigation + frontmatter + toolbar + nested list checks passed");
+  // 11. 验证在列表项内选中 blockMath 时按 Enter 开启列表下一项
+  await page.evaluate(() => {
+    const pm = document.querySelector(".ProseMirror");
+    pm.focus();
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(pm);
+    range.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  });
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => {
+    const pm = document.querySelector(".ProseMirror");
+    pm.focus();
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "1. Pick a Trivial Solution\n\n   $$\\mathbf{t} = (c, 0)$$");
+    pm.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await sleep(300);
+
+  // 选中刚插入列表项中的 blockMath
+  await page.evaluate(() => {
+    const mathNodes = [...document.querySelectorAll('.ProseMirror ol > li [data-type="block-math"]')];
+    const targetMath = mathNodes[mathNodes.length - 1];
+    const parentLi = targetMath.closest("li");
+    const firstP = parentLi.querySelector("p");
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(firstP);
+    range.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.querySelector(".ProseMirror").focus();
+  });
+  await sleep(80);
+  await page.keyboard.press("ArrowDown");
+  await sleep(100);
+  const selectedListMath = await page.evaluate(
+    () =>
+      document
+        .querySelector('.ProseMirror ol > li [data-type="block-math"].ProseMirror-selectednode')
+        ?.getAttribute("data-latex") ?? null,
+  );
+  assert.equal(selectedListMath, "\\mathbf{t} = (c, 0)", "应选中列表项内的 block-math");
+
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Second item after math");
+  await sleep(150);
+
+  const listAfterEnter = await page.evaluate(() => {
+    const mathNodes = [...document.querySelectorAll('.ProseMirror ol > li [data-type="block-math"]')];
+    const targetMath = mathNodes[mathNodes.length - 1];
+    const ol = targetMath.closest("ol");
+    const items = [...ol.querySelectorAll(":scope > li")].map((li) => li.textContent?.trim() || "");
+    return { count: items.length, lastText: items[items.length - 1] };
+  });
+  assert.equal(listAfterEnter.count, 2, "在列表项内选中 block-math 按 Enter 应开启第 2 项");
+  assert.equal(listAfterEnter.lastText, "Second item after math", "新开启的列表项应接收后续输入");
+
+  console.log("PROBE_OK: math/ruby/link Ctrl-to-edit + navigation + frontmatter + toolbar + nested list + list-math Enter checks passed");
 } finally {
   if (browser) await browser.close().catch(() => {});
   serverProc.kill("SIGTERM");

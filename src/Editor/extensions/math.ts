@@ -1058,6 +1058,64 @@ export function resolveVerticalBlockMathSelection(
   return resolveBlockMathArrowNavigation(state, dir, atTextblockEdge).selection;
 }
 
+/**
+ * 在列表项（listItem / taskItem）内选中 blockMath（NodeSelection）时按 Enter：
+ * 在该 blockMath 之后开启列表下一项，并将该列表项中位于 blockMath 之后的剩余子块移入新项；
+ * 若当前 blockMath 不在列表项内则返回 false。
+ */
+export function splitListItemAfterSelectedBlockMath(
+  state: { doc: any; schema: any; selection: any },
+  tr: any,
+): boolean {
+  const { doc, schema, selection } = state;
+  if (!(selection instanceof NodeSelection) || selection.node.type.name !== "blockMath") {
+    return false;
+  }
+  const paragraphType = schema.nodes.paragraph;
+  if (!paragraphType) return false;
+
+  const $from = doc.resolve(selection.from);
+  let itemDepth = -1;
+  for (let d = $from.depth; d >= 1; d--) {
+    const name = $from.node(d).type.name;
+    if (name === "listItem" || name === "taskItem") {
+      itemDepth = d;
+      break;
+    }
+  }
+  if (itemDepth < 1) return false;
+
+  // 仅当 blockMath 是该列表项的直接子块时拆分
+  if ($from.depth !== itemDepth) return false;
+
+  const itemNode = $from.node(itemDepth);
+  const itemEnd = $from.after(itemDepth);
+  const itemContentEnd = itemEnd - 1;
+  const newItemAttrs = itemNode.type.name === "taskItem" ? { checked: false } : null;
+
+  if (selection.to < itemContentEnd) {
+    // 把 blockMath 之后的兄弟子块移入新列表项
+    const trailingSlice = doc.slice(selection.to, itemContentEnd);
+    const trailingNodes: any[] = [];
+    trailingSlice.content.forEach((child: any) => trailingNodes.push(child));
+    const needsLeadingPara = trailingNodes.length === 0 || trailingNodes[0].type.name !== "paragraph";
+    const newItemContent = needsLeadingPara
+      ? Fragment.fromArray([paragraphType.create(), ...trailingNodes])
+      : Fragment.fromArray(trailingNodes);
+    const newItem = itemNode.type.create(newItemAttrs, newItemContent);
+    tr.delete(selection.to, itemContentEnd);
+    const mappedInsertPos = tr.mapping.map(itemEnd);
+    tr.insert(mappedInsertPos, newItem);
+    tr.setSelection(Selection.near(tr.doc.resolve(mappedInsertPos + 1), 1));
+  } else {
+    // blockMath 是当前列表项最后一个子块 → 直接在后面开启新的空列表项
+    const newItem = itemNode.type.create(newItemAttrs, paragraphType.create());
+    tr.insert(itemEnd, newItem);
+    tr.setSelection(TextSelection.create(tr.doc, itemEnd + 2));
+  }
+  return true;
+}
+
 export const Math = Extension.create<MathOptions>({
   name: "math",
   addOptions() {
@@ -1184,6 +1242,14 @@ export const Math = Extension.create<MathOptions>({
         const editor = this.editor;
         const { state } = editor;
         const sel = state.selection;
+        if (sel instanceof NodeSelection && sel.node.type.name === "blockMath") {
+          const tr = state.tr;
+          if (splitListItemAfterSelectedBlockMath(state, tr)) {
+            editor.view.dispatch(tr.scrollIntoView());
+            return true;
+          }
+          return false;
+        }
         if (!sel.empty) return false;
         const $from = sel.$from;
         const parent = $from.parent;

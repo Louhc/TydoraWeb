@@ -6,7 +6,7 @@ import { build } from "esbuild";
 const built = await build({
   stdin: {
     contents: `
-      export { createMathCtrlEditController, getSelectedMathNode, resolveVerticalBlockMathSelection, resolveBlockMathArrowNavigation } from "./src/Editor/extensions/math.ts";
+      export { createMathCtrlEditController, getSelectedMathNode, resolveVerticalBlockMathSelection, resolveBlockMathArrowNavigation, splitListItemAfterSelectedBlockMath } from "./src/Editor/extensions/math.ts";
       export { createRubyCtrlEditController, getSelectedRubyNode } from "./src/Editor/extensions/ruby.ts";
       export { createLinkCtrlEditController, getSelectedLinkTarget } from "./src/Editor/extensions/link-source.ts";
       export { NodeSelection as PmNodeSelection, TextSelection as PmTextSelection, EditorState as PmEditorState } from "prosemirror-state";
@@ -59,6 +59,7 @@ const {
   getSelectedMathNode,
   resolveVerticalBlockMathSelection,
   resolveBlockMathArrowNavigation,
+  splitListItemAfterSelectedBlockMath,
   createRubyCtrlEditController,
   getSelectedRubyNode,
   createLinkCtrlEditController,
@@ -433,4 +434,40 @@ test("ArrowUp/ArrowDown navigate cleanly across consecutive blockMath nodes and 
   assert.equal(rightFromTop.handled, true);
   assert.ok(rightFromTop.selection instanceof NodeSelection);
   assert.equal(rightFromTop.selection.from, m1Pos);
+});
+
+test("Enter on selected blockMath inside a listItem opens the next list item", () => {
+  const listSchema = new Schema({
+    nodes: {
+      doc: { content: "block+" },
+      paragraph: { group: "block", content: "inline*" },
+      text: { group: "inline" },
+      blockMath: { group: "block", atom: true, attrs: { latex: { default: "" } } },
+      orderedList: { group: "block", content: "listItem+", attrs: { start: { default: 1 } } },
+      listItem: { content: "paragraph block*" },
+    },
+  });
+  const doc = listSchema.node("doc", null, [
+    listSchema.node("orderedList", { start: 1 }, [
+      listSchema.node("listItem", null, [
+        listSchema.node("paragraph", null, [listSchema.text("Pick a Trivial Solution")]),
+        listSchema.node("blockMath", { latex: "\\mathbf{t} = (c, 0)" }),
+      ]),
+    ]),
+  ]);
+  const mathPos = 1 + 1 + doc.child(0).child(0).child(0).nodeSize; // ol(+1) + li(+1) + p.nodeSize
+  const state = EditorState.create({
+    doc,
+    selection: NodeSelection.create(doc, mathPos),
+  });
+  const tr = state.tr;
+  const ok = splitListItemAfterSelectedBlockMath(state, tr);
+  assert.equal(ok, true);
+  assert.equal(tr.doc.child(0).childCount, 2);
+  assert.equal(tr.doc.child(0).child(0).childCount, 2);
+  assert.equal(tr.doc.child(0).child(0).child(1).type.name, "blockMath");
+  assert.equal(tr.doc.child(0).child(1).type.name, "listItem");
+  assert.equal(tr.doc.child(0).child(1).textContent, "");
+  assert.equal(tr.selection.$from.parent.type.name, "paragraph");
+  assert.equal(tr.selection.$from.index(1), 1);
 });
