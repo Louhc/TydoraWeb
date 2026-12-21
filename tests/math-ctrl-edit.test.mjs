@@ -6,7 +6,7 @@ import { build } from "esbuild";
 const built = await build({
   stdin: {
     contents: `
-      export { createMathCtrlEditController, getSelectedMathNode, resolveVerticalBlockMathSelection } from "./src/Editor/extensions/math.ts";
+      export { createMathCtrlEditController, getSelectedMathNode, resolveVerticalBlockMathSelection, resolveBlockMathArrowNavigation } from "./src/Editor/extensions/math.ts";
       export { createRubyCtrlEditController, getSelectedRubyNode } from "./src/Editor/extensions/ruby.ts";
       export { createLinkCtrlEditController, getSelectedLinkTarget } from "./src/Editor/extensions/link-source.ts";
       export { NodeSelection as PmNodeSelection, TextSelection as PmTextSelection, EditorState as PmEditorState } from "prosemirror-state";
@@ -58,6 +58,7 @@ const {
   createMathCtrlEditController,
   getSelectedMathNode,
   resolveVerticalBlockMathSelection,
+  resolveBlockMathArrowNavigation,
   createRubyCtrlEditController,
   getSelectedRubyNode,
   createLinkCtrlEditController,
@@ -399,4 +400,37 @@ test("ArrowUp/ArrowDown navigate cleanly across consecutive blockMath nodes and 
   const downFromTop = resolveVerticalBlockMathSelection(sTop, "down", true);
   assert.ok(downFromTop instanceof NodeSelection);
   assert.equal(downFromTop.from, m1Pos);
+
+  // ArrowLeft / ArrowRight on middle blockMath (#2) select #1 and #3
+  const leftFrom2 = resolveBlockMathArrowNavigation(s2, "left", true);
+  assert.equal(leftFrom2.handled, true);
+  assert.ok(leftFrom2.selection instanceof NodeSelection);
+  assert.equal(leftFrom2.selection.from, m1Pos);
+
+  const rightFrom2 = resolveBlockMathArrowNavigation(s2, "right", true);
+  assert.equal(rightFrom2.handled, true);
+  assert.ok(rightFrom2.selection instanceof NodeSelection);
+  assert.equal(rightFrom2.selection.from, m3Pos);
+
+  // ArrowLeft on #1 lands at end of top paragraph; ArrowRight on #3 lands at start of bottom paragraph
+  const leftFrom1 = resolveBlockMathArrowNavigation(s1, "left", true);
+  assert.equal(leftFrom1.handled, true);
+  assert.ok(leftFrom1.selection instanceof TextSelection);
+  assert.equal(leftFrom1.selection.from, pTopEnd);
+
+  const rightFrom3 = resolveBlockMathArrowNavigation(s3, "right", true);
+  assert.equal(rightFrom3.handled, true);
+  assert.ok(rightFrom3.selection instanceof TextSelection);
+  assert.equal(rightFrom3.selection.from, pBottomStart);
+
+  // ArrowLeft at start of bottom paragraph selects #3; ArrowRight at end of top paragraph selects #1
+  const leftFromBottom = resolveBlockMathArrowNavigation(sBottom, "left", true);
+  assert.equal(leftFromBottom.handled, true);
+  assert.ok(leftFromBottom.selection instanceof NodeSelection);
+  assert.equal(leftFromBottom.selection.from, m3Pos);
+
+  const rightFromTop = resolveBlockMathArrowNavigation(sTop, "right", true);
+  assert.equal(rightFromTop.handled, true);
+  assert.ok(rightFromTop.selection instanceof NodeSelection);
+  assert.equal(rightFromTop.selection.from, m1Pos);
 });

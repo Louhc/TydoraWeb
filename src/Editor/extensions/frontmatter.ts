@@ -24,6 +24,29 @@ function isInFirstBodyBlockAfterFrontmatter(
   return true;
 }
 
+function blockBackwardIntoFrontmatter(
+  editor: { state: any; view?: any },
+  frontmatterName: string,
+  dir: "up" | "left",
+): boolean {
+  const { selection, doc } = editor.state;
+  const first = doc.firstChild;
+  if (first?.type.name !== frontmatterName) return false;
+  if (selection instanceof NodeSelection) {
+    return selection.from === first.nodeSize;
+  }
+  if (!selection.empty) return false;
+  const { $from } = selection;
+  if (!$from.parent.isTextblock) {
+    return selection.from <= first.nodeSize;
+  }
+  if (!isInFirstBodyBlockAfterFrontmatter($from)) return false;
+  if (dir === "left") return $from.parentOffset === 0;
+  return typeof editor.view?.endOfTextblock === "function"
+    ? editor.view.endOfTextblock("up")
+    : true;
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -120,23 +143,10 @@ export const Frontmatter = Node.create<FrontmatterOptions>({
         return true;
       },
       ArrowUp: ({ editor }) => {
-        const { selection, doc } = editor.state;
-        const first = doc.firstChild;
-        if (first?.type.name !== this.name) return false;
-        if (selection instanceof NodeSelection) {
-          return selection.from === first.nodeSize;
-        }
-        if (!selection.empty) return false;
-        const { $from } = selection;
-        if (!$from.parent.isTextblock) {
-          return selection.from <= first.nodeSize;
-        }
-        if (!isInFirstBodyBlockAfterFrontmatter($from)) return false;
-        const atTopLine =
-          typeof editor.view?.endOfTextblock === "function"
-            ? editor.view.endOfTextblock("up")
-            : true;
-        return atTopLine;
+        return blockBackwardIntoFrontmatter(editor, this.name, "up");
+      },
+      ArrowLeft: ({ editor }) => {
+        return blockBackwardIntoFrontmatter(editor, this.name, "left");
       },
       "Mod-a": ({ editor }) => {
         const { doc } = editor.state;

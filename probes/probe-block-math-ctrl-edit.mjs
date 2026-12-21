@@ -227,10 +227,30 @@ try {
     "从第 2 个公式块按上键应选中第 1 个公式块",
   );
 
-  // 再按 ArrowDown 回到第 2 个公式块并单按 Ctrl 打开编辑框
+  // 再按 ArrowDown 回到第 2 个公式块，并验证 ArrowLeft / ArrowRight 在连续公式块间移动
   await page.keyboard.press("ArrowDown");
   await sleep(100);
   assert.equal(await selectedLatex(), "\\mathcal{R}_q", "从第 1 个公式块按下键应回到第 2 个公式块");
+
+  await page.keyboard.press("ArrowLeft");
+  await sleep(100);
+  assert.equal(
+    await selectedLatex(),
+    "\\sum_{i=1}^n \\frac{1}{n}",
+    "从第 2 个公式块按左键应选中第 1 个公式块",
+  );
+
+  await page.keyboard.press("ArrowRight");
+  await sleep(100);
+  assert.equal(await selectedLatex(), "\\mathcal{R}_q", "从第 1 个公式块按右键应选中第 2 个公式块");
+
+  await page.keyboard.press("ArrowRight");
+  await sleep(100);
+  assert.equal(await selectedLatex(), "|adf|", "从第 2 个公式块按右键应选中第 3 个公式块");
+
+  await page.keyboard.press("ArrowLeft");
+  await sleep(100);
+  assert.equal(await selectedLatex(), "\\mathcal{R}_q", "从第 3 个公式块按左键应回到第 2 个公式块");
 
   await page.keyboard.press("Control");
   await page.waitForSelector(".math-dialog .math-dialog-input", { timeout: 3000 });
@@ -271,6 +291,8 @@ try {
   });
   await sleep(80);
   await page.keyboard.press("ArrowUp");
+  await sleep(80);
+  await page.keyboard.press("ArrowLeft");
   await sleep(100);
   const afterTopArrowUp = await page.evaluate(() => {
     const firstBlock = document.querySelector(".ProseMirror h1, .ProseMirror p");
@@ -282,11 +304,58 @@ try {
     };
   });
   assert.equal(beforeTopArrowUp.inFirstBlock, true);
-  assert.equal(afterTopArrowUp.inFirstBlock, true, "frontmatter 下首个块按上键光标应留在首个块内");
-  assert.equal(afterTopArrowUp.offset, beforeTopArrowUp.offset, "frontmatter 下首个块按上键光标偏移不应变化");
-  assert.equal(afterTopArrowUp.hasGapCursor, false, "frontmatter 下首个块按上键不应产生 gapcursor");
+  assert.equal(afterTopArrowUp.inFirstBlock, true, "frontmatter 下首个块按上/左键光标应留在首个块内");
+  assert.equal(afterTopArrowUp.offset, beforeTopArrowUp.offset, "frontmatter 下首个块按上/左键光标偏移不应变化");
+  assert.equal(afterTopArrowUp.hasGapCursor, false, "frontmatter 下首个块按上/左键不应产生 gapcursor");
 
-  console.log("PROBE_OK: block-math, inline-math, ruby, link Ctrl-to-edit + navigation + frontmatter ArrowUp checks passed");
+  // 9. 验证工具栏标题按钮含 H1-H6 且在正文与标题间切换时宽度与右侧按钮位置不变
+  const measureToolbar = () =>
+    page.evaluate(() => {
+      const headingBtn = document.querySelector('button[aria-label="标题级别"]');
+      const listBtn = document.querySelector('button[aria-label="无序列表"]');
+      const hr = headingBtn.getBoundingClientRect();
+      const lr = listBtn.getBoundingClientRect();
+      return {
+        headingWidth: hr.width,
+        headingText: headingBtn.textContent?.trim() || "",
+        listLeft: lr.left,
+      };
+    });
+
+  const beforeHeading = await measureToolbar();
+  assert.equal(beforeHeading.headingText, "", "正文态标题按钮不应显示级别数字");
+
+  await page.click('button[aria-label="标题级别"]');
+  await page.waitForSelector(".format-popover", { timeout: 3000 });
+  const headingLabels = await page.$$eval(".format-popover button", (els) =>
+    els.map((e) => e.textContent?.replace(/\s+/g, " ").trim()),
+  );
+  for (const lvl of [1, 2, 3, 4, 5, 6]) {
+    assert.ok(
+      headingLabels.some((t) => t.includes(`标题 H${lvl}`)),
+      `标题下拉菜单应包含 标题 H${lvl}`,
+    );
+  }
+  await page.evaluate(() => {
+    const btn = [...document.querySelectorAll(".format-popover button")].find((b) =>
+      b.textContent?.includes("标题 H5"),
+    );
+    btn?.click();
+  });
+  await sleep(150);
+
+  const afterHeading = await measureToolbar();
+  assert.equal(afterHeading.headingText, "5", "切换到 H5 后标题按钮应显示 5");
+  assert.ok(
+    Math.abs(afterHeading.headingWidth - beforeHeading.headingWidth) < 0.5,
+    `标题按钮宽度不应变化：before=${beforeHeading.headingWidth}, after=${afterHeading.headingWidth}`,
+  );
+  assert.ok(
+    Math.abs(afterHeading.listLeft - beforeHeading.listLeft) < 0.5,
+    `标题按钮右侧按钮不应位移：before=${beforeHeading.listLeft}, after=${afterHeading.listLeft}`,
+  );
+
+  console.log("PROBE_OK: math/ruby/link Ctrl-to-edit + navigation + frontmatter ArrowUp + heading toolbar checks passed");
 } finally {
   if (browser) await browser.close().catch(() => {});
   serverProc.kill("SIGTERM");

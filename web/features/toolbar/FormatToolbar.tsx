@@ -191,6 +191,7 @@ function ToolBtn({
   active,
   hasDropdown,
   expanded,
+  className = "",
   onClick,
   onHoverTip,
   disabled,
@@ -203,6 +204,7 @@ function ToolBtn({
   active?: boolean;
   hasDropdown?: boolean;
   expanded?: boolean;
+  className?: string;
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
   onHoverTip: (tip: TooltipState | null) => void;
 }) {
@@ -236,7 +238,7 @@ function ToolBtn({
         active
           ? "text-[var(--accent)] bg-t-accent/15 ring-1 ring-t-accent/45"
           : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-      }`}
+      } ${className}`}
     >
       {Icon && <Icon className="w-3.5 h-3.5" aria-hidden="true" />}
       {label && <span className="font-mono text-[10.5px] leading-none font-medium">{label}</span>}
@@ -562,8 +564,9 @@ export default function FormatToolbar({
         active={popover?.kind === "heading" || active.headingLevel !== null}
         hasDropdown
         expanded={popover?.kind === "heading"}
+        className="w-[52px] sm:w-[48px]"
         {...toolProps}
-        onClick={(e) => togglePopover("heading", 136, e)}
+        onClick={(e) => togglePopover("heading", 144, e)}
       />
       <ToolBtn
         icon={List}
@@ -696,8 +699,8 @@ export default function FormatToolbar({
             onMouseDown={(e) => e.preventDefault()}
           >
             {popover.kind === "heading" && (
-              <div className="w-34 rounded-lg bg-[var(--bg-surface)] border border-t-border/60 shadow-xl py-1">
-                {[1, 2, 3].map((lvl) => (
+              <div className="w-36 rounded-lg bg-[var(--bg-surface)] border border-t-border/60 shadow-xl py-1">
+                {[1, 2, 3, 4, 5, 6].map((lvl) => (
                   <button
                     key={lvl}
                     type="button"

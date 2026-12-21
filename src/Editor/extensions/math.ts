@@ -972,69 +972,90 @@ export function createMathCtrlEditController(onTrigger: (node: any, pos: number)
 }
 
 /**
- * 计算在 blockMath 节点上或紧邻 blockMath 时按 ArrowUp / ArrowDown 应落到的目标选区：
- * - 当前为 blockMath 的 NodeSelection：向上优先选中前一个原子块节点（如相邻 blockMath），
- *   否则落到上方块末尾；向下优先选中后一个原子块节点，否则落到下方块开头；
+ * 计算在 blockMath 节点上或紧邻 blockMath 时按方向键应落到的目标选区：
+ * - 当前为 blockMath 的 NodeSelection：
+ *   - ArrowUp / ArrowLeft：优先选中前一个原子块节点（如相邻 blockMath），否则落到上方块末尾；
+ *     若前面是 frontmatter 或已到文档顶部，保持原选中态并阻止浏览器乱跳；
+ *   - ArrowDown / ArrowRight：优先选中后一个原子块节点，否则落到下方块开头；
+ *     若已到文档末尾，保持原选中态并阻止浏览器乱跳；
  * - 当前为 GapCursor / 非文本块空选区：紧邻 blockMath 时直接选中该 blockMath；
- * - 当前为文本块首行（ArrowUp）或末行（ArrowDown）且相邻兄弟块为 blockMath：直接选中该 blockMath。
+ * - 当前为文本块边缘（首行/开头或末行/末尾）且相邻兄弟块为 blockMath：直接选中该 blockMath。
  */
+export function resolveBlockMathArrowNavigation(
+  state: { doc: any; selection: any },
+  dir: "up" | "down" | "left" | "right",
+  atTextblockEdge: boolean,
+): { handled: boolean; selection: Selection | null } {
+  const { doc, selection } = state;
+  const isBackward = dir === "up" || dir === "left";
+
+  const pickFromBoundary = ($pos: any, pos: number): { handled: boolean; selection: Selection | null } | null => {
+    const sibling = isBackward ? $pos.nodeBefore : $pos.nodeAfter;
+    if (!sibling) return null;
+    if (sibling.type?.name === "frontmatter") {
+      return { handled: true, selection: null };
+    }
+    if (sibling.isBlock && !sibling.isTextblock && sibling.isAtom && NodeSelection.isSelectable(sibling)) {
+      return {
+        handled: true,
+        selection: NodeSelection.create(doc, isBackward ? pos - sibling.nodeSize : pos),
+      };
+    }
+    const near = Selection.near($pos, isBackward ? -1 : 1);
+    if (!near.eq(selection)) {
+      return { handled: true, selection: near };
+    }
+    return { handled: true, selection: null };
+  };
+
+  if (selection instanceof NodeSelection && selection.node.type.name === "blockMath") {
+    const edgePos = isBackward ? selection.from : selection.to;
+    const $edge = doc.resolve(edgePos);
+    const direct = pickFromBoundary($edge, edgePos);
+    if (direct) return direct;
+
+    if ($edge.depth > 0) {
+      const outerPos = isBackward ? $edge.before() : $edge.after();
+      const $outer = doc.resolve(outerPos);
+      const outer = pickFromBoundary($outer, outerPos);
+      if (outer) return outer;
+    }
+    // 已到文档首/尾边界：拦截方向键，避免浏览器把焦点/光标甩到异常位置
+    return { handled: true, selection: null };
+  }
+
+  if (!selection.empty) return { handled: false, selection: null };
+  const $from = selection.$from;
+  if (!$from.parent.isTextblock) {
+    const sibling = isBackward ? $from.nodeBefore : $from.nodeAfter;
+    if (sibling && sibling.type.name === "blockMath") {
+      return {
+        handled: true,
+        selection: NodeSelection.create(doc, isBackward ? selection.from - sibling.nodeSize : selection.from),
+      };
+    }
+    return { handled: false, selection: null };
+  }
+
+  if (!atTextblockEdge || $from.depth < 1) return { handled: false, selection: null };
+  const blockBoundary = isBackward ? $from.before() : $from.after();
+  const $boundary = doc.resolve(blockBoundary);
+  const adjacent = isBackward ? $boundary.nodeBefore : $boundary.nodeAfter;
+  if (adjacent && adjacent.type.name === "blockMath") {
+    return {
+      handled: true,
+      selection: NodeSelection.create(doc, isBackward ? blockBoundary - adjacent.nodeSize : blockBoundary),
+    };
+  }
+  return { handled: false, selection: null };
+}
+
 export function resolveVerticalBlockMathSelection(
   state: { doc: any; selection: any },
   dir: "up" | "down",
   atTextblockEdge: boolean,
 ): Selection | null {
-  const { doc, selection } = state;
-  const isUp = dir === "up";
-
-  if (selection instanceof NodeSelection && selection.node.type.name === "blockMath") {
-    const edgePos = isUp ? selection.from : selection.to;
-    const $edge = doc.resolve(edgePos);
-    const sibling = isUp ? $edge.nodeBefore : $edge.nodeAfter;
-    if (sibling) {
-      if (sibling.isBlock && !sibling.isTextblock && sibling.isAtom && NodeSelection.isSelectable(sibling)) {
-        return NodeSelection.create(doc, isUp ? edgePos - sibling.nodeSize : edgePos);
-      }
-      const near = Selection.near($edge, isUp ? -1 : 1);
-      if (!near.eq(selection)) return near;
-    }
-    if ($edge.depth > 0) {
-      const outerPos = isUp ? $edge.before() : $edge.after();
-      const $outer = doc.resolve(outerPos);
-      const outerSibling = isUp ? $outer.nodeBefore : $outer.nodeAfter;
-      if (outerSibling) {
-        if (
-          outerSibling.isBlock &&
-          !outerSibling.isTextblock &&
-          outerSibling.isAtom &&
-          NodeSelection.isSelectable(outerSibling)
-        ) {
-          return NodeSelection.create(doc, isUp ? outerPos - outerSibling.nodeSize : outerPos);
-        }
-        const near = Selection.near($outer, isUp ? -1 : 1);
-        if (!near.eq(selection)) return near;
-      }
-    }
-    return null;
-  }
-
-  if (!selection.empty) return null;
-  const $from = selection.$from;
-  if (!$from.parent.isTextblock) {
-    const sibling = isUp ? $from.nodeBefore : $from.nodeAfter;
-    if (sibling && sibling.type.name === "blockMath") {
-      return NodeSelection.create(doc, isUp ? selection.from - sibling.nodeSize : selection.from);
-    }
-    return null;
-  }
-
-  if (!atTextblockEdge || $from.depth < 1) return null;
-  const blockBoundary = isUp ? $from.before() : $from.after();
-  const $boundary = doc.resolve(blockBoundary);
-  const adjacent = isUp ? $boundary.nodeBefore : $boundary.nodeAfter;
-  if (adjacent && adjacent.type.name === "blockMath") {
-    return NodeSelection.create(doc, isUp ? blockBoundary - adjacent.nodeSize : blockBoundary);
-  }
-  return null;
+  return resolveBlockMathArrowNavigation(state, dir, atTextblockEdge).selection;
 }
 
 export const Math = Extension.create<MathOptions>({
@@ -1192,18 +1213,30 @@ export const Math = Extension.create<MathOptions>({
       },
       ArrowUp: () => {
         const view = this.editor.view;
-        const atEdge = view.endOfTextblock("up");
-        const nextSel = resolveVerticalBlockMathSelection(view.state, "up", atEdge);
-        if (!nextSel) return false;
-        view.dispatch(view.state.tr.setSelection(nextSel).scrollIntoView());
+        const res = resolveBlockMathArrowNavigation(view.state, "up", view.endOfTextblock("up"));
+        if (!res.handled) return false;
+        if (res.selection) view.dispatch(view.state.tr.setSelection(res.selection).scrollIntoView());
         return true;
       },
       ArrowDown: () => {
         const view = this.editor.view;
-        const atEdge = view.endOfTextblock("down");
-        const nextSel = resolveVerticalBlockMathSelection(view.state, "down", atEdge);
-        if (!nextSel) return false;
-        view.dispatch(view.state.tr.setSelection(nextSel).scrollIntoView());
+        const res = resolveBlockMathArrowNavigation(view.state, "down", view.endOfTextblock("down"));
+        if (!res.handled) return false;
+        if (res.selection) view.dispatch(view.state.tr.setSelection(res.selection).scrollIntoView());
+        return true;
+      },
+      ArrowLeft: () => {
+        const view = this.editor.view;
+        const res = resolveBlockMathArrowNavigation(view.state, "left", view.endOfTextblock("backward"));
+        if (!res.handled) return false;
+        if (res.selection) view.dispatch(view.state.tr.setSelection(res.selection).scrollIntoView());
+        return true;
+      },
+      ArrowRight: () => {
+        const view = this.editor.view;
+        const res = resolveBlockMathArrowNavigation(view.state, "right", view.endOfTextblock("forward"));
+        if (!res.handled) return false;
+        if (res.selection) view.dispatch(view.state.tr.setSelection(res.selection).scrollIntoView());
         return true;
       },
     };
