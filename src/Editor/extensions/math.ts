@@ -939,7 +939,7 @@ function readDocLatexPreamble(doc: any): string {
   return "";
 }
 
-export interface BlockMathCtrlKeyEvent {
+export interface MathCtrlKeyEvent {
   key: string;
   altKey?: boolean;
   shiftKey?: boolean;
@@ -949,24 +949,34 @@ export interface BlockMathCtrlKeyEvent {
   preventDefault?: () => void;
 }
 
-export function getSelectedBlockMath(
-  state: { selection: unknown } | null | undefined,
+function isMathNodeName(name: string | undefined): boolean {
+  return name === "blockMath" || name === "inlineMath";
+}
+
+export function getSelectedMathNode(
+  state: { doc?: any; selection: unknown } | null | undefined,
 ): { node: any; pos: number } | null {
   const sel = state?.selection as any;
   if (!sel) return null;
-  if (sel instanceof NodeSelection && sel.node?.type?.name === "blockMath") {
+  if (sel instanceof NodeSelection && isMathNodeName(sel.node?.type?.name)) {
     return { node: sel.node, pos: sel.from };
+  }
+  if (!sel.empty && typeof sel.from === "number" && typeof sel.to === "number" && state?.doc?.nodeAt) {
+    const node = state.doc.nodeAt(sel.from);
+    if (node && isMathNodeName(node.type?.name) && sel.from + node.nodeSize === sel.to) {
+      return { node, pos: sel.from };
+    }
   }
   return null;
 }
 
 /**
- * 跟踪「选中 blockMath 时单按一下 Ctrl 键」的状态机：
- * - 仅在 keydown Control 时选中了 blockMath、期间无其他按键/指针/选区变化/失焦、
- *   且 keyup Control 时仍选中同一 blockMath 节点才触发编辑；
+ * 跟踪「选中数学公式节点（blockMath / inlineMath）时单按一下 Ctrl 键」的状态机：
+ * - 仅在 keydown Control 时选中了单个公式节点、期间无其他按键/指针/选区变化/失焦、
+ *   且 keyup Control 时仍选中同一公式节点才触发编辑；
  * - Ctrl+C / Ctrl+X / Ctrl+A / Ctrl+滚轮 / MathDialog 内 Ctrl+Enter 关闭后松开 Ctrl 均不误触发。
  */
-export function createBlockMathCtrlEditController(onTrigger: (node: any, pos: number) => void) {
+export function createMathCtrlEditController(onTrigger: (node: any, pos: number) => void) {
   let pendingPos: number | null = null;
 
   const cancel = () => {
@@ -975,14 +985,14 @@ export function createBlockMathCtrlEditController(onTrigger: (node: any, pos: nu
 
   return {
     cancel,
-    syncState(state: { selection: unknown }) {
+    syncState(state: { doc?: any; selection: unknown }) {
       if (pendingPos === null) return;
-      const selected = getSelectedBlockMath(state);
+      const selected = getSelectedMathNode(state);
       if (!selected || selected.pos !== pendingPos) {
         pendingPos = null;
       }
     },
-    handleKeyDown(state: { selection: unknown }, event: BlockMathCtrlKeyEvent): boolean {
+    handleKeyDown(state: { doc?: any; selection: unknown }, event: MathCtrlKeyEvent): boolean {
       if (event.key !== "Control") {
         pendingPos = null;
         return false;
@@ -992,18 +1002,18 @@ export function createBlockMathCtrlEditController(onTrigger: (node: any, pos: nu
         pendingPos = null;
         return false;
       }
-      const selected = getSelectedBlockMath(state);
+      const selected = getSelectedMathNode(state);
       pendingPos = selected ? selected.pos : null;
       return false;
     },
-    handleKeyUp(state: { selection: unknown }, event: BlockMathCtrlKeyEvent): boolean {
+    handleKeyUp(state: { doc?: any; selection: unknown }, event: MathCtrlKeyEvent): boolean {
       if (event.key !== "Control") return false;
       const expectedPos = pendingPos;
       pendingPos = null;
       if (expectedPos === null || event.altKey || event.shiftKey || event.metaKey || event.isComposing) {
         return false;
       }
-      const selected = getSelectedBlockMath(state);
+      const selected = getSelectedMathNode(state);
       if (!selected || selected.pos !== expectedPos) return false;
       event.preventDefault?.();
       onTrigger(selected.node, selected.pos);
@@ -1031,7 +1041,7 @@ export const Math = Extension.create<MathOptions>({
       listeners: Set<() => void>;
     };
     const clickCb = this.options.onClick;
-    const ctrlEdit = clickCb ? createBlockMathCtrlEditController(clickCb) : null;
+    const ctrlEdit = clickCb ? createMathCtrlEditController(clickCb) : null;
     const syncFromDoc = (doc: any) => {
       const nextPreamble = readDocLatexPreamble(doc);
       if (nextPreamble === storage.preamble) return;

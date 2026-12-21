@@ -1,9 +1,8 @@
 /**
- * 自清理 CDP 探针：验证后台即时渲染模式下：
- * 1. 方向键选中 blockMath 节点（.ProseMirror-selectednode）后，按 Ctrl+C 不弹出编辑框；
- * 2. 选中 blockMath 节点后单按一下 Ctrl 键，弹出 MathDialog 编辑框并回填对应 LaTeX；
- * 3. 在 MathDialog 中修改公式并按 Ctrl+Enter 确认后，弹窗关闭、内容更新且松开 Ctrl 不会误重开；
- * 4. 鼠标单击 blockMath 仍保持直接弹出 MathDialog 编辑框。
+ * 自清理 CDP 探针：验证后台即时渲染模式下（块级 + 行内公式）：
+ * 1. 方向键选中 blockMath 节点后，按 Ctrl+C 不弹出编辑框，单按 Ctrl 弹出编辑框并可 Ctrl+Enter 保存；
+ * 2. Shift+方向键选中 inlineMath 节点后，按 Ctrl+C 不弹出编辑框，单按 Ctrl 弹出编辑框并可 Ctrl+Enter 保存；
+ * 3. 鼠标单击 blockMath 与 inlineMath 仍保持直接弹出 MathDialog 编辑框。
  */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -83,22 +82,76 @@ try {
   });
   await page.waitForSelector(".ProseMirror", { timeout: 10000 });
 
-  // 2. 粘贴包含前后段落与块级公式的内容
+  // 2. 粘贴包含行内公式与块级公式的内容
   await page.evaluate(() => {
     const pm = document.querySelector(".ProseMirror");
     pm.focus();
     const dt = new DataTransfer();
-    dt.setData("text/plain", "第一段\n\n$$E = mc^2$$\n\n第二段");
+    dt.setData("text/plain", "前文 $\\alpha + \\beta$ 后文\n\n$$E = mc^2$$\n\n第二段");
     pm.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
   });
   await sleep(400);
 
-  const hasBlockMath = await page.evaluate(
-    () => Boolean(document.querySelector('.ProseMirror [data-type="block-math"]')),
-  );
-  assert.equal(hasBlockMath, true, "应成功插入 block-math 节点");
+  const hasBoth = await page.evaluate(() => ({
+    block: Boolean(document.querySelector('.ProseMirror [data-type="block-math"]')),
+    inline: Boolean(document.querySelector('.ProseMirror [data-type="inline-math"]')),
+  }));
+  assert.deepEqual(hasBoth, { block: true, inline: true }, "应成功插入 block-math 和 inline-math 节点");
 
-  // 3. 把光标放在第一段，然后用方向键向下/向右移动到 blockMath，使其进入 NodeSelection
+  // 3. 测试行内公式：把光标放到行内公式前一个字符处，Shift+ArrowRight 选中行内公式
+  await page.evaluate(() => {
+    const inlineEl = document.querySelector('.ProseMirror [data-type="inline-math"]');
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.setStartBefore(inlineEl);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.querySelector(".ProseMirror").focus();
+  });
+  await sleep(100);
+  await page.keyboard.down("Shift");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.up("Shift");
+  await sleep(120);
+
+  // 3a. 选中行内公式时按 Ctrl+C：不应弹出 MathDialog
+  await page.keyboard.down("Control");
+  await page.keyboard.press("KeyC");
+  await page.keyboard.up("Control");
+  await sleep(150);
+  const dialogAfterInlineCtrlC = await page.evaluate(() => Boolean(document.querySelector(".math-dialog")));
+  assert.equal(dialogAfterInlineCtrlC, false, "选中 inline-math 时按 Ctrl+C 不应弹出编辑框");
+
+  // 3b. 选中行内公式时单按一下 Ctrl：应弹出 MathDialog 且加载行内公式源码
+  await page.keyboard.press("Control");
+  await page.waitForSelector(".math-dialog .math-dialog-input", { timeout: 3000 });
+  const initialInlineInput = await page.$eval(".math-dialog .math-dialog-input", (el) => el.value);
+  assert.equal(initialInlineInput, "\\alpha + \\beta", "单按 Ctrl 弹出的编辑框应加载行内公式源码");
+
+  // 3c. 修改行内公式并 Ctrl+Enter 确认
+  await page.evaluate(() => {
+    const el = document.querySelector(".math-dialog .math-dialog-input");
+    el.focus();
+    el.select();
+  });
+  await page.keyboard.type("\\gamma + \\delta");
+  await page.keyboard.down("Control");
+  await page.keyboard.press("Enter");
+  await sleep(120);
+  await page.keyboard.up("Control");
+  await sleep(200);
+
+  const dialogAfterInlineConfirm = await page.evaluate(() => Boolean(document.querySelector(".math-dialog")));
+  assert.equal(dialogAfterInlineConfirm, false, "行内公式 Ctrl+Enter 确认后松开 Ctrl 不应重开编辑框");
+
+  const updatedInlineLatex = await page.$eval(
+    '.ProseMirror [data-type="inline-math"]',
+    (el) => el.getAttribute("data-latex"),
+  );
+  assert.equal(updatedInlineLatex, "\\gamma + \\delta", "确认后 inline-math 的 data-latex 应已更新");
+
+  // 4. 测试块级公式：光标放到第一段末尾，方向键移动到 blockMath 使其进入 NodeSelection
   await page.evaluate(() => {
     const p = document.querySelector(".ProseMirror p");
     const sel = window.getSelection();
@@ -111,32 +164,32 @@ try {
   });
   await sleep(100);
 
-  let selected = false;
+  let selectedBlock = false;
   for (let i = 0; i < 6; i++) {
     await page.keyboard.press("ArrowRight");
     await sleep(80);
-    selected = await page.evaluate(() =>
+    selectedBlock = await page.evaluate(() =>
       Boolean(document.querySelector('.ProseMirror [data-type="block-math"].ProseMirror-selectednode')),
     );
-    if (selected) break;
+    if (selectedBlock) break;
   }
-  assert.equal(selected, true, "方向键应能选中 block-math 节点（.ProseMirror-selectednode）");
+  assert.equal(selectedBlock, true, "方向键应能选中 block-math 节点（.ProseMirror-selectednode）");
 
-  // 4. 选中态按 Ctrl+C：不应弹出 MathDialog
+  // 4a. 选中态按 Ctrl+C：不应弹出 MathDialog
   await page.keyboard.down("Control");
   await page.keyboard.press("KeyC");
   await page.keyboard.up("Control");
   await sleep(150);
-  const dialogAfterCtrlC = await page.evaluate(() => Boolean(document.querySelector(".math-dialog")));
-  assert.equal(dialogAfterCtrlC, false, "选中 block-math 时按 Ctrl+C 不应弹出编辑框");
+  const dialogAfterBlockCtrlC = await page.evaluate(() => Boolean(document.querySelector(".math-dialog")));
+  assert.equal(dialogAfterBlockCtrlC, false, "选中 block-math 时按 Ctrl+C 不应弹出编辑框");
 
-  // 5. 选中态单按一下 Ctrl：应弹出 MathDialog 且包含原公式
+  // 4b. 选中态单按一下 Ctrl：应弹出 MathDialog 且包含原公式
   await page.keyboard.press("Control");
   await page.waitForSelector(".math-dialog .math-dialog-input", { timeout: 3000 });
-  const initialInput = await page.$eval(".math-dialog .math-dialog-input", (el) => el.value);
-  assert.equal(initialInput, "E = mc^2", "单按 Ctrl 弹出的编辑框应加载当前公式源码");
+  const initialBlockInput = await page.$eval(".math-dialog .math-dialog-input", (el) => el.value);
+  assert.equal(initialBlockInput, "E = mc^2", "单按 Ctrl 弹出的编辑框应加载块级公式源码");
 
-  // 6. 修改公式并用 Ctrl+Enter 确认：弹窗关闭、公式更新、松开 Ctrl 不误重开
+  // 4c. 修改块级公式并用 Ctrl+Enter 确认
   await page.evaluate(() => {
     const el = document.querySelector(".math-dialog .math-dialog-input");
     el.focus();
@@ -149,22 +202,29 @@ try {
   await page.keyboard.up("Control");
   await sleep(200);
 
-  const dialogAfterConfirm = await page.evaluate(() => Boolean(document.querySelector(".math-dialog")));
-  assert.equal(dialogAfterConfirm, false, "Ctrl+Enter 确认后松开 Ctrl 不应重新弹出编辑框");
+  const dialogAfterBlockConfirm = await page.evaluate(() => Boolean(document.querySelector(".math-dialog")));
+  assert.equal(dialogAfterBlockConfirm, false, "块级公式 Ctrl+Enter 确认后松开 Ctrl 不应重开编辑框");
 
-  const updatedLatex = await page.$eval(
+  const updatedBlockLatex = await page.$eval(
     '.ProseMirror [data-type="block-math"]',
     (el) => el.getAttribute("data-latex"),
   );
-  assert.equal(updatedLatex, "a^2 + b^2 = c^2", "确认后 block-math 的 data-latex 应已更新");
+  assert.equal(updatedBlockLatex, "a^2 + b^2 = c^2", "确认后 block-math 的 data-latex 应已更新");
 
-  // 7. 鼠标单击 blockMath 仍应直接弹出编辑框
+  // 5. 鼠标单击 inlineMath 与 blockMath 仍应直接弹出编辑框
+  await page.click('.ProseMirror [data-type="inline-math"]');
+  await page.waitForSelector(".math-dialog .math-dialog-input", { timeout: 3000 });
+  const clickInlineInput = await page.$eval(".math-dialog .math-dialog-input", (el) => el.value);
+  assert.equal(clickInlineInput, "\\gamma + \\delta", "鼠标单击 inline-math 仍应直接弹出编辑框");
+  await page.keyboard.press("Escape");
+  await sleep(120);
+
   await page.click('.ProseMirror [data-type="block-math"]');
   await page.waitForSelector(".math-dialog .math-dialog-input", { timeout: 3000 });
-  const clickInput = await page.$eval(".math-dialog .math-dialog-input", (el) => el.value);
-  assert.equal(clickInput, "a^2 + b^2 = c^2", "普通鼠标单击仍应直接弹出编辑框");
+  const clickBlockInput = await page.$eval(".math-dialog .math-dialog-input", (el) => el.value);
+  assert.equal(clickBlockInput, "a^2 + b^2 = c^2", "鼠标单击 block-math 仍应直接弹出编辑框");
 
-  console.log("PROBE_OK: block-math Ctrl-to-edit & Ctrl+C / Ctrl+Enter / click checks passed");
+  console.log("PROBE_OK: inline-math & block-math Ctrl-to-edit + Ctrl+C / Ctrl+Enter / click checks passed");
 } finally {
   if (browser) await browser.close().catch(() => {});
   serverProc.kill("SIGTERM");
