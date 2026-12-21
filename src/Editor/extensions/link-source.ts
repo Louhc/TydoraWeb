@@ -30,8 +30,9 @@
  *     不该被当成用户编辑（否则 App 会清掉搜索高亮 / 误标已修改）。
  */
 import { Node } from "@tiptap/core";
-import { Plugin, TextSelection } from "prosemirror-state";
+import { NodeSelection, Plugin, TextSelection } from "prosemirror-state";
 import { findLinkRangeAt } from "../link-source";
+import { createCtrlTapController } from "./ctrl-tap";
 import { splitLiteral } from "./link-literal"; // 规则层（纯函数）✓
 
 /** 标记「链接字面量展开 / 收起」这类**程序化**改写事务（语义同 ruby.ts 的 RUBY_TOGGLE_META） */
@@ -284,6 +285,51 @@ export interface LinkSourceOptions {
   onClick?: (info: { text: string; href: string; from: number; to: number }) => void;
 }
 
+export function getSelectedLinkTarget(
+  state: { doc?: any; selection: unknown } | null | undefined,
+): { text: string; href: string; from: number; to: number } | null {
+  const sel = state?.selection as any;
+  const doc = state?.doc;
+  if (!sel || !doc) return null;
+  if (sel instanceof NodeSelection) return null;
+  const $from = sel.$from;
+  if ($from?.parent?.type?.name === "ruby" || $from?.parent?.type?.name === "linkSource") {
+    return null;
+  }
+  const { from, to } = sel;
+  if (typeof from !== "number" || typeof to !== "number") return null;
+
+  // 若非空选区恰好只覆盖一个原子/行内节点（如 inlineMath / ruby），优先让节点扩展处理
+  if (from < to && doc.nodeAt) {
+    const exactNode = doc.nodeAt(from);
+    if (exactNode && !exactNode.isText && from + exactNode.nodeSize === to) {
+      return null;
+    }
+  }
+
+  const seeded =
+    findLinkRangeAt(doc, from, Math.max(1, to - from)) ||
+    (from === to && from > 0 ? findLinkRangeAt(doc, from - 1, 1) : null);
+  if (!seeded || !seeded.href || seeded.href === "#") return null;
+
+  const run = extendRun(doc, seeded.from, seeded.to, seeded.href);
+  if (from < to && (from < run.from || to > run.to)) return null;
+
+  const text = doc.textBetween(run.from, run.to);
+  if (!text) return null;
+  return { text, href: seeded.href, from: run.from, to: run.to };
+}
+
+export function createLinkCtrlEditController(
+  onTrigger: (info: { text: string; href: string; from: number; to: number }) => void,
+) {
+  return createCtrlTapController({
+    resolve: getSelectedLinkTarget,
+    getKey: (target) => `${target.from}:${target.to}:${target.href}`,
+    onTrigger,
+  });
+}
+
 export const LinkSource = Node.create<LinkSourceOptions>({
   name: "linkSource",
   addOptions() {
@@ -305,12 +351,15 @@ export const LinkSource = Node.create<LinkSourceOptions>({
   },
 
   addProseMirrorPlugins() {
+    const clickCb = this.options.onClick;
+    const ctrlEdit = clickCb ? createLinkCtrlEditController(clickCb) : null;
     return [
       new Plugin({
         props: {
           handleDOMEvents: {
             compositionstart: () => {
               composingHere = true;
+              ctrlEdit?.cancel();
               return false;
             },
             compositionend: () => {
@@ -320,6 +369,7 @@ export const LinkSource = Node.create<LinkSourceOptions>({
             keydown: (view, event) => {
               const ke = event as KeyboardEvent;
               if (ke.isComposing === false) composingHere = false;
+              ctrlEdit?.handleKeyDown(view.state, ke);
               /**
                * R3：**F2** 显式展开光标旁边的链接 ✓（替代原来的"光标贴近自动展开"✗）。
                * 这样展开是用户意图 ✓，不会再和"收起"打架 ✓。
@@ -333,8 +383,16 @@ export const LinkSource = Node.create<LinkSourceOptions>({
               }
               return false;
             },
+            keyup: (view, event) => {
+              return ctrlEdit ? ctrlEdit.handleKeyUp(view.state, event as KeyboardEvent) : false;
+            },
+            wheel: () => {
+              ctrlEdit?.cancel();
+              return false;
+            },
             blur: () => {
               composingHere = false;
+              ctrlEdit?.cancel();
               return false;
             },
             /**
@@ -351,6 +409,7 @@ export const LinkSource = Node.create<LinkSourceOptions>({
             mousedown: (view, event) => {
               const me = event as MouseEvent;
               composingHere = false;
+              ctrlEdit?.cancel();
               if (this.options.onClick) return false;
               if (me.button !== 0 || me.ctrlKey || me.metaKey || me.altKey) return false;
               // 点击已展开的字面量：不再收起，交由 ProseMirror 把光标移到目标点击位置；
@@ -441,6 +500,7 @@ export const LinkSource = Node.create<LinkSourceOptions>({
          */
         view: () => ({
           update: (view: any, prevState: any) => {
+            ctrlEdit?.syncState(view.state);
             if (composingHere) return;
 
             const docChanged = !view.state.doc.eq(prevState.doc);
@@ -465,6 +525,9 @@ export const LinkSource = Node.create<LinkSourceOptions>({
 
             // ③ 全文档扫描（收起）
             if (hasLiteral || sawLiteralExpand) collapseLiterals(view);
+          },
+          destroy: () => {
+            ctrlEdit?.cancel();
           },
         }),
       }),

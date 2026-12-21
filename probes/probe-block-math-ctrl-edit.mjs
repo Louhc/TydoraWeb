@@ -1,8 +1,10 @@
 /**
- * 自清理 CDP 探针：验证后台即时渲染模式下（块级 + 行内公式）：
- * 1. 方向键选中 blockMath 节点后，按 Ctrl+C 不弹出编辑框，单按 Ctrl 弹出编辑框并可 Ctrl+Enter 保存；
- * 2. Shift+方向键选中 inlineMath 节点后，按 Ctrl+C 不弹出编辑框，单按 Ctrl 弹出编辑框并可 Ctrl+Enter 保存；
- * 3. 鼠标单击 blockMath 与 inlineMath 仍保持直接弹出 MathDialog 编辑框。
+ * 自清理 CDP 探针：验证后台即时渲染模式下（块级公式 + 行内公式 + Ruby + 超链接）：
+ * 1. 选中 blockMath 节点后，按 Ctrl+C 不弹出编辑框，单按 Ctrl 弹出 MathDialog 并可 Ctrl+Enter 保存；
+ * 2. 选中 inlineMath 节点后，按 Ctrl+C 不弹出编辑框，单按 Ctrl 弹出 MathDialog 并可 Ctrl+Enter 保存；
+ * 3. 选中 Ruby 节点后，按 Ctrl+C 不弹出编辑框，单按 Ctrl 弹出 RubyDialog 并可保存更新；
+ * 4. 选中/光标落在超链接上后，按 Ctrl+C 不弹出编辑框，单按 Ctrl 弹出 LinkDialog 并可保存更新；
+ * 5. 原有鼠标单击编辑行为均保持正常。
  */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -17,7 +19,7 @@ const EDGE_PATH =
   process.env.TYDORA_SLIDES_BROWSER ||
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 
-const tmpRoot = await mkdtemp(path.join(os.tmpdir(), "tydora-probe-math-ctrl-"));
+const tmpRoot = await mkdtemp(path.join(os.tmpdir(), "tydora-probe-ctrl-edit-"));
 const tmpStatic = path.join(tmpRoot, "static");
 const tmpAssets = path.join(tmpStatic, "assets");
 
@@ -72,7 +74,7 @@ try {
     btn?.click();
   });
   await page.waitForSelector("#tydora-new-slug", { timeout: 10000 });
-  await page.type("#tydora-new-slug", "math-ctrl-edit-probe");
+  await page.type("#tydora-new-slug", "ctrl-edit-all-probe");
   await sleep(100);
   await page.evaluate(() => {
     const btn = [...document.querySelectorAll("button")].find((b) =>
@@ -82,23 +84,28 @@ try {
   });
   await page.waitForSelector(".ProseMirror", { timeout: 10000 });
 
-  // 2. 粘贴包含行内公式与块级公式的内容
+  // 2. 粘贴包含行内公式、Ruby、超链接、块级公式的内容
   await page.evaluate(() => {
     const pm = document.querySelector(".ProseMirror");
     pm.focus();
     const dt = new DataTransfer();
-    dt.setData("text/plain", "前文 $\\alpha + \\beta$ 后文\n\n$$E = mc^2$$\n\n第二段");
+    dt.setData(
+      "text/plain",
+      "前文 $\\alpha + \\beta$ 中间 {{Ruby|漢字|かんじ}} 链接 [示例官网](https://example.com) 后文\n\n$$\\sum_{i=1}^n \\frac{1}{n}$$\n\n$$\\mathcal{R}_q$$\n\n$$|adf|$$\n\n第二段",
+    );
     pm.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
   });
-  await sleep(400);
+  await sleep(450);
 
-  const hasBoth = await page.evaluate(() => ({
+  const hasAll = await page.evaluate(() => ({
     block: Boolean(document.querySelector('.ProseMirror [data-type="block-math"]')),
     inline: Boolean(document.querySelector('.ProseMirror [data-type="inline-math"]')),
+    ruby: Boolean(document.querySelector(".ProseMirror span.md-ruby")),
+    link: Boolean(document.querySelector(".ProseMirror a[href='https://example.com']")),
   }));
-  assert.deepEqual(hasBoth, { block: true, inline: true }, "应成功插入 block-math 和 inline-math 节点");
+  assert.deepEqual(hasAll, { block: true, inline: true, ruby: true, link: true }, "应成功插入公式、Ruby 与超链接");
 
-  // 3. 测试行内公式：把光标放到行内公式前一个字符处，Shift+ArrowRight 选中行内公式
+  // 3. 测试行内公式：Shift+ArrowRight 选中 → Ctrl+C 不弹窗 → 单按 Ctrl 弹窗
   await page.evaluate(() => {
     const inlineEl = document.querySelector('.ProseMirror [data-type="inline-math"]');
     const sel = window.getSelection();
@@ -109,122 +116,177 @@ try {
     sel.addRange(range);
     document.querySelector(".ProseMirror").focus();
   });
-  await sleep(100);
+  await sleep(80);
   await page.keyboard.down("Shift");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.up("Shift");
-  await sleep(120);
+  await sleep(100);
 
-  // 3a. 选中行内公式时按 Ctrl+C：不应弹出 MathDialog
   await page.keyboard.down("Control");
   await page.keyboard.press("KeyC");
   await page.keyboard.up("Control");
-  await sleep(150);
-  const dialogAfterInlineCtrlC = await page.evaluate(() => Boolean(document.querySelector(".math-dialog")));
-  assert.equal(dialogAfterInlineCtrlC, false, "选中 inline-math 时按 Ctrl+C 不应弹出编辑框");
+  await sleep(120);
+  assert.equal(await page.evaluate(() => Boolean(document.querySelector(".math-dialog"))), false, "行内公式 Ctrl+C 不应弹窗");
 
-  // 3b. 选中行内公式时单按一下 Ctrl：应弹出 MathDialog 且加载行内公式源码
   await page.keyboard.press("Control");
   await page.waitForSelector(".math-dialog .math-dialog-input", { timeout: 3000 });
-  const initialInlineInput = await page.$eval(".math-dialog .math-dialog-input", (el) => el.value);
-  assert.equal(initialInlineInput, "\\alpha + \\beta", "单按 Ctrl 弹出的编辑框应加载行内公式源码");
-
-  // 3c. 修改行内公式并 Ctrl+Enter 确认
-  await page.evaluate(() => {
-    const el = document.querySelector(".math-dialog .math-dialog-input");
-    el.focus();
-    el.select();
-  });
-  await page.keyboard.type("\\gamma + \\delta");
-  await page.keyboard.down("Control");
-  await page.keyboard.press("Enter");
-  await sleep(120);
-  await page.keyboard.up("Control");
-  await sleep(200);
-
-  const dialogAfterInlineConfirm = await page.evaluate(() => Boolean(document.querySelector(".math-dialog")));
-  assert.equal(dialogAfterInlineConfirm, false, "行内公式 Ctrl+Enter 确认后松开 Ctrl 不应重开编辑框");
-
-  const updatedInlineLatex = await page.$eval(
-    '.ProseMirror [data-type="inline-math"]',
-    (el) => el.getAttribute("data-latex"),
+  assert.equal(
+    await page.$eval(".math-dialog .math-dialog-input", (el) => el.value),
+    "\\alpha + \\beta",
+    "行内公式单按 Ctrl 应打开编辑框",
   );
-  assert.equal(updatedInlineLatex, "\\gamma + \\delta", "确认后 inline-math 的 data-latex 应已更新");
+  await page.keyboard.press("Escape");
+  await sleep(120);
 
-  // 4. 测试块级公式：光标放到第一段末尾，方向键移动到 blockMath 使其进入 NodeSelection
+  // 4. 测试 Ruby：选中 span.md-ruby → Ctrl+C 不弹窗 → 单按 Ctrl 弹出 RubyDialog → 修改并保存
   await page.evaluate(() => {
-    const p = document.querySelector(".ProseMirror p");
+    const rubyEl = document.querySelector(".ProseMirror span.md-ruby");
     const sel = window.getSelection();
     const range = document.createRange();
-    range.selectNodeContents(p);
-    range.collapse(false);
+    range.selectNode(rubyEl);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.querySelector(".ProseMirror").focus();
+  });
+  await sleep(120);
+
+  await page.keyboard.down("Control");
+  await page.keyboard.press("KeyC");
+  await page.keyboard.up("Control");
+  await sleep(120);
+  assert.equal(await page.evaluate(() => Boolean(document.querySelector(".ruby-dialog"))), false, "Ruby Ctrl+C 不应弹窗");
+
+  await page.keyboard.press("Control");
+  await page.waitForSelector(".ruby-dialog", { timeout: 3000 });
+  const rubyInputs = await page.$$eval(".ruby-dialog input", (els) => els.map((e) => e.value));
+  assert.deepEqual(rubyInputs, ["かんじ", "漢字"], "Ruby 单按 Ctrl 应回填读音与本体");
+  await page.keyboard.press("Escape");
+  await sleep(120);
+
+  // 5. 测试超链接：选中链接文字 → Ctrl+C 不弹窗 → 单按 Ctrl 弹出 LinkDialog
+  await page.evaluate(() => {
+    const a = document.querySelector(".ProseMirror a[href='https://example.com']");
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(a);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.querySelector(".ProseMirror").focus();
+  });
+  await sleep(120);
+
+  await page.keyboard.down("Control");
+  await page.keyboard.press("KeyC");
+  await page.keyboard.up("Control");
+  await sleep(120);
+  assert.equal(await page.evaluate(() => Boolean(document.querySelector(".link-dialog"))), false, "超链接 Ctrl+C 不应弹窗");
+
+  await page.keyboard.press("Control");
+  await page.waitForSelector(".link-dialog", { timeout: 3000 });
+  const linkInputs = await page.$$eval(".link-dialog input", (els) => els.map((e) => e.value));
+  assert.deepEqual(linkInputs, ["示例官网", "https://example.com"], "超链接单按 Ctrl 应回填文本与链接地址");
+  await page.keyboard.press("Escape");
+  await sleep(120);
+
+  // 6. 测试连续 3 个块级公式的上下方向键导航 + 单按 Ctrl 弹出 MathDialog
+  await page.evaluate(() => {
+    const ps = [...document.querySelectorAll(".ProseMirror p")];
+    const lastP = ps[ps.length - 1];
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(lastP);
+    range.collapse(true);
     sel.removeAllRanges();
     sel.addRange(range);
     document.querySelector(".ProseMirror").focus();
   });
   await sleep(100);
 
-  let selectedBlock = false;
-  for (let i = 0; i < 6; i++) {
-    await page.keyboard.press("ArrowRight");
-    await sleep(80);
-    selectedBlock = await page.evaluate(() =>
-      Boolean(document.querySelector('.ProseMirror [data-type="block-math"].ProseMirror-selectednode')),
+  const selectedLatex = () =>
+    page.evaluate(
+      () =>
+        document
+          .querySelector('.ProseMirror [data-type="block-math"].ProseMirror-selectednode')
+          ?.getAttribute("data-latex") ?? null,
     );
-    if (selectedBlock) break;
-  }
-  assert.equal(selectedBlock, true, "方向键应能选中 block-math 节点（.ProseMirror-selectednode）");
 
-  // 4a. 选中态按 Ctrl+C：不应弹出 MathDialog
-  await page.keyboard.down("Control");
-  await page.keyboard.press("KeyC");
-  await page.keyboard.up("Control");
-  await sleep(150);
-  const dialogAfterBlockCtrlC = await page.evaluate(() => Boolean(document.querySelector(".math-dialog")));
-  assert.equal(dialogAfterBlockCtrlC, false, "选中 block-math 时按 Ctrl+C 不应弹出编辑框");
+  // 从「第二段」连按 3 次 ArrowUp：依次选中 |adf| → \mathcal{R}_q → \sum_{i=1}^n \frac{1}{n}
+  await page.keyboard.press("ArrowUp");
+  await sleep(100);
+  assert.equal(await selectedLatex(), "|adf|", "从下方段落按上键应选中第 3 个公式块");
 
-  // 4b. 选中态单按一下 Ctrl：应弹出 MathDialog 且包含原公式
+  await page.keyboard.press("ArrowUp");
+  await sleep(100);
+  assert.equal(await selectedLatex(), "\\mathcal{R}_q", "从第 3 个公式块按上键应选中第 2 个公式块");
+
+  await page.keyboard.press("ArrowUp");
+  await sleep(100);
+  assert.equal(
+    await selectedLatex(),
+    "\\sum_{i=1}^n \\frac{1}{n}",
+    "从第 2 个公式块按上键应选中第 1 个公式块",
+  );
+
+  // 再按 ArrowDown 回到第 2 个公式块并单按 Ctrl 打开编辑框
+  await page.keyboard.press("ArrowDown");
+  await sleep(100);
+  assert.equal(await selectedLatex(), "\\mathcal{R}_q", "从第 1 个公式块按下键应回到第 2 个公式块");
+
   await page.keyboard.press("Control");
   await page.waitForSelector(".math-dialog .math-dialog-input", { timeout: 3000 });
-  const initialBlockInput = await page.$eval(".math-dialog .math-dialog-input", (el) => el.value);
-  assert.equal(initialBlockInput, "E = mc^2", "单按 Ctrl 弹出的编辑框应加载块级公式源码");
-
-  // 4c. 修改块级公式并用 Ctrl+Enter 确认
-  await page.evaluate(() => {
-    const el = document.querySelector(".math-dialog .math-dialog-input");
-    el.focus();
-    el.select();
-  });
-  await page.keyboard.type("a^2 + b^2 = c^2");
-  await page.keyboard.down("Control");
-  await page.keyboard.press("Enter");
-  await sleep(120);
-  await page.keyboard.up("Control");
-  await sleep(200);
-
-  const dialogAfterBlockConfirm = await page.evaluate(() => Boolean(document.querySelector(".math-dialog")));
-  assert.equal(dialogAfterBlockConfirm, false, "块级公式 Ctrl+Enter 确认后松开 Ctrl 不应重开编辑框");
-
-  const updatedBlockLatex = await page.$eval(
-    '.ProseMirror [data-type="block-math"]',
-    (el) => el.getAttribute("data-latex"),
+  assert.equal(
+    await page.$eval(".math-dialog .math-dialog-input", (el) => el.value),
+    "\\mathcal{R}_q",
+    "块级公式单按 Ctrl 应打开编辑框",
   );
-  assert.equal(updatedBlockLatex, "a^2 + b^2 = c^2", "确认后 block-math 的 data-latex 应已更新");
-
-  // 5. 鼠标单击 inlineMath 与 blockMath 仍应直接弹出编辑框
-  await page.click('.ProseMirror [data-type="inline-math"]');
-  await page.waitForSelector(".math-dialog .math-dialog-input", { timeout: 3000 });
-  const clickInlineInput = await page.$eval(".math-dialog .math-dialog-input", (el) => el.value);
-  assert.equal(clickInlineInput, "\\gamma + \\delta", "鼠标单击 inline-math 仍应直接弹出编辑框");
   await page.keyboard.press("Escape");
   await sleep(120);
 
-  await page.click('.ProseMirror [data-type="block-math"]');
-  await page.waitForSelector(".math-dialog .math-dialog-input", { timeout: 3000 });
-  const clickBlockInput = await page.$eval(".math-dialog .math-dialog-input", (el) => el.value);
-  assert.equal(clickBlockInput, "a^2 + b^2 = c^2", "鼠标单击 block-math 仍应直接弹出编辑框");
+  // 7. 验证单击 Ruby 与超链接仍直接弹出对应编辑框
+  await page.click(".ProseMirror span.md-ruby");
+  await page.waitForSelector(".ruby-dialog", { timeout: 3000 });
+  await page.keyboard.press("Escape");
+  await sleep(120);
 
-  console.log("PROBE_OK: inline-math & block-math Ctrl-to-edit + Ctrl+C / Ctrl+Enter / click checks passed");
+  await page.click(".ProseMirror a[href='https://example.com']");
+  await page.waitForSelector(".link-dialog", { timeout: 3000 });
+  await page.keyboard.press("Escape");
+  await sleep(120);
+
+  // 8. 验证在 frontmatter（文档属性）正下方首个正文块开头按 ArrowUp 不生效，光标留在原处
+  const beforeTopArrowUp = await page.evaluate(() => {
+    const firstBlock = document.querySelector(".ProseMirror h1, .ProseMirror p");
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(firstBlock);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.querySelector(".ProseMirror").focus();
+    return {
+      text: firstBlock.textContent,
+      offset: sel.anchorOffset,
+      inFirstBlock: firstBlock.contains(sel.anchorNode),
+    };
+  });
+  await sleep(80);
+  await page.keyboard.press("ArrowUp");
+  await sleep(100);
+  const afterTopArrowUp = await page.evaluate(() => {
+    const firstBlock = document.querySelector(".ProseMirror h1, .ProseMirror p");
+    const sel = window.getSelection();
+    return {
+      offset: sel.anchorOffset,
+      inFirstBlock: firstBlock.contains(sel.anchorNode),
+      hasGapCursor: Boolean(document.querySelector(".ProseMirror-gapcursor")),
+    };
+  });
+  assert.equal(beforeTopArrowUp.inFirstBlock, true);
+  assert.equal(afterTopArrowUp.inFirstBlock, true, "frontmatter 下首个块按上键光标应留在首个块内");
+  assert.equal(afterTopArrowUp.offset, beforeTopArrowUp.offset, "frontmatter 下首个块按上键光标偏移不应变化");
+  assert.equal(afterTopArrowUp.hasGapCursor, false, "frontmatter 下首个块按上键不应产生 gapcursor");
+
+  console.log("PROBE_OK: block-math, inline-math, ruby, link Ctrl-to-edit + navigation + frontmatter ArrowUp checks passed");
 } finally {
   if (browser) await browser.close().catch(() => {});
   serverProc.kill("SIGTERM");

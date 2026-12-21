@@ -50,7 +50,8 @@ function rubyWidthEm(text: string, scale: number): string {
   for (const ch of text) width += WIDE_CHAR_RE.test(ch) ? 1 : 0.5;
   return (width * scale).toFixed(2);
 }
-import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
+import { NodeSelection, Plugin, PluginKey, TextSelection } from "prosemirror-state";
+import { createCtrlTapController } from "./ctrl-tap";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import {
   installMarkdownRuleOnce,
@@ -80,6 +81,43 @@ function esc(s: string): string {  return s
  * 本来就不该算用户编辑 —— 打上这个标记，onUpdate 跳过 onChange（字数统计照常走）。
  */
 export const RUBY_TOGGLE_META = "tydoraRubyToggle";
+
+export function getSelectedRubyNode(
+  state: { doc?: any; selection: unknown } | null | undefined,
+): { node: any; pos: number } | null {
+  const sel = state?.selection as any;
+  if (!sel) return null;
+  if (sel instanceof NodeSelection && sel.node?.type?.name === "ruby") {
+    return { node: sel.node, pos: sel.from };
+  }
+  const $from = sel.$from;
+  const $to = sel.$to;
+  if ($from && $to && $from.parent?.type?.name === "ruby" && $from.sameParent($to)) {
+    return { node: $from.parent, pos: $from.before() };
+  }
+  if (!sel.empty && typeof sel.from === "number" && typeof sel.to === "number" && state?.doc?.nodeAt) {
+    const node = state.doc.nodeAt(sel.from);
+    if (node && node.type?.name === "ruby" && sel.from + node.nodeSize === sel.to) {
+      return { node, pos: sel.from };
+    }
+  }
+  return null;
+}
+
+export function createRubyCtrlEditController(
+  onTrigger: (info: { base: string; rt: string; pos: number }) => void,
+) {
+  return createCtrlTapController({
+    resolve: getSelectedRubyNode,
+    getKey: (target) => target.pos,
+    onTrigger: (target) =>
+      onTrigger({
+        base: target.node.textContent ?? "",
+        rt: String(target.node.attrs?.rt ?? ""),
+        pos: target.pos,
+      }),
+  });
+}
 
 /** 光标是否紧邻注音（**同一文本块内**，即视觉上的"左右两侧"）→ 是则返回展开位置 */
 function adjacentRuby(view: any): number | null {
@@ -704,6 +742,8 @@ export const Ruby = Node.create<RubyOptions>({
    * ProseMirror 收不到点击、节点无法被选中，高亮等 mark 就都用不了（实测踩过）。
    */
   addProseMirrorPlugins() {
+    const clickCb = this.options.onClick;
+    const ctrlEdit = clickCb ? createRubyCtrlEditController(clickCb) : null;
     return [
       new Plugin({
         props: {
@@ -722,6 +762,7 @@ export const Ruby = Node.create<RubyOptions>({
              */
             compositionstart: () => {
               composingHere = true;
+              ctrlEdit?.cancel();
               return false;
             },
             compositionend: () => {
@@ -731,6 +772,7 @@ export const Ruby = Node.create<RubyOptions>({
             keydown: (view, event) => {
               const ke = event as KeyboardEvent;
               if (ke.isComposing === false) composingHere = false;
+              ctrlEdit?.handleKeyDown(view.state, ke);
               /**
                * 右/下方向键：块尾的字面量没有"下一格"可去，浏览器不会移动光标，
                * 也就不会有事务让字面量收起（见 commitLiteralAtBlockEnd 的说明）。
@@ -752,8 +794,16 @@ export const Ruby = Node.create<RubyOptions>({
               }
               return false;
             },
+            keyup: (view, event) => {
+              return ctrlEdit ? ctrlEdit.handleKeyUp(view.state, event as KeyboardEvent) : false;
+            },
+            wheel: () => {
+              ctrlEdit?.cancel();
+              return false;
+            },
             /** 失焦同样说明输入告一段落 */
             blur: () => {
+              ctrlEdit?.cancel();
               composingHere = false;
               return false;
             },
@@ -772,6 +822,7 @@ export const Ruby = Node.create<RubyOptions>({
              * **不展开**、也不 preventDefault（后者会让浏览器建不了选区，拖选/Shift 扩展全废 ✗）。
              */
             mousedown: (_view, event) => {
+              ctrlEdit?.cancel();
               const me = event as MouseEvent;
               composingHere = false;
               if (me.button !== 0) return false;
@@ -991,6 +1042,16 @@ export const Ruby = Node.create<RubyOptions>({
           });
           return null;
         },
+        view: ctrlEdit
+          ? () => ({
+              update(view) {
+                ctrlEdit.syncState(view.state);
+              },
+              destroy() {
+                ctrlEdit.cancel();
+              },
+            })
+          : undefined,
       }),
       /**
        * 选区 padding 带装饰（见 rubySelPadDecorations 的说明）。

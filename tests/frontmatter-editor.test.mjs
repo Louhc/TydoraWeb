@@ -342,3 +342,21 @@ test("backspace deletes an empty paragraph between frontmatter and a table", asy
     await rm(tmp, { recursive: true, force: true });
   }
 });
+
+test("ArrowUp is blocked on the first body line right below frontmatter, but allowed in later blocks", async () => {
+  const { tmp, Frontmatter } = await loadFrontmatter();
+  const editor = createEditor(Frontmatter, [bodyParagraph("文章"), bodyParagraph("第二段")]);
+  try {
+    const firstBodyStart = editor.state.doc.firstChild.nodeSize + 1;
+    editor.commands.setTextSelection(firstBodyStart);
+    assert.equal(pressKey(editor, "ArrowUp"), true);
+    assert.equal(editor.state.selection.from, firstBodyStart);
+
+    const secondBodyStart = editor.state.doc.firstChild.nodeSize + editor.state.doc.child(1).nodeSize + 1;
+    editor.commands.setTextSelection(secondBodyStart);
+    assert.equal(pressKey(editor, "ArrowUp"), false);
+  } finally {
+    editor.destroy();
+    await rm(tmp, { recursive: true, force: true });
+  }
+});

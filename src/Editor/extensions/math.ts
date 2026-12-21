@@ -1,12 +1,13 @@
 import { Extension, type CommandProps } from "@tiptap/core";
 import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
 import { Fragment } from "@tiptap/pm/model";
-import { NodeSelection, Plugin, TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, Selection, TextSelection } from "@tiptap/pm/state";
 import katex from "katex";
 import type MarkdownIt from "markdown-it";
 import { extractLatexPreamble } from "../../../shared/frontmatter-format";
 import { parseLatexPreamble } from "../../../shared/latex-preamble";
 import { findClosingBackticks } from "../../wikilink/codeSpanGuard";
+import { createCtrlTapController, type CtrlTapKeyEvent } from "./ctrl-tap";
 
 // ============================================================================
 // \[ ... \] 显式转换（右键「插入 → 公式块」触发，不做自动解析）
@@ -939,15 +940,7 @@ function readDocLatexPreamble(doc: any): string {
   return "";
 }
 
-export interface MathCtrlKeyEvent {
-  key: string;
-  altKey?: boolean;
-  shiftKey?: boolean;
-  metaKey?: boolean;
-  repeat?: boolean;
-  isComposing?: boolean;
-  preventDefault?: () => void;
-}
+export type MathCtrlKeyEvent = CtrlTapKeyEvent;
 
 function isMathNodeName(name: string | undefined): boolean {
   return name === "blockMath" || name === "inlineMath";
@@ -970,56 +963,78 @@ export function getSelectedMathNode(
   return null;
 }
 
-/**
- * 跟踪「选中数学公式节点（blockMath / inlineMath）时单按一下 Ctrl 键」的状态机：
- * - 仅在 keydown Control 时选中了单个公式节点、期间无其他按键/指针/选区变化/失焦、
- *   且 keyup Control 时仍选中同一公式节点才触发编辑；
- * - Ctrl+C / Ctrl+X / Ctrl+A / Ctrl+滚轮 / MathDialog 内 Ctrl+Enter 关闭后松开 Ctrl 均不误触发。
- */
 export function createMathCtrlEditController(onTrigger: (node: any, pos: number) => void) {
-  let pendingPos: number | null = null;
+  return createCtrlTapController({
+    resolve: getSelectedMathNode,
+    getKey: (target) => target.pos,
+    onTrigger: (target) => onTrigger(target.node, target.pos),
+  });
+}
 
-  const cancel = () => {
-    pendingPos = null;
-  };
+/**
+ * 计算在 blockMath 节点上或紧邻 blockMath 时按 ArrowUp / ArrowDown 应落到的目标选区：
+ * - 当前为 blockMath 的 NodeSelection：向上优先选中前一个原子块节点（如相邻 blockMath），
+ *   否则落到上方块末尾；向下优先选中后一个原子块节点，否则落到下方块开头；
+ * - 当前为 GapCursor / 非文本块空选区：紧邻 blockMath 时直接选中该 blockMath；
+ * - 当前为文本块首行（ArrowUp）或末行（ArrowDown）且相邻兄弟块为 blockMath：直接选中该 blockMath。
+ */
+export function resolveVerticalBlockMathSelection(
+  state: { doc: any; selection: any },
+  dir: "up" | "down",
+  atTextblockEdge: boolean,
+): Selection | null {
+  const { doc, selection } = state;
+  const isUp = dir === "up";
 
-  return {
-    cancel,
-    syncState(state: { doc?: any; selection: unknown }) {
-      if (pendingPos === null) return;
-      const selected = getSelectedMathNode(state);
-      if (!selected || selected.pos !== pendingPos) {
-        pendingPos = null;
+  if (selection instanceof NodeSelection && selection.node.type.name === "blockMath") {
+    const edgePos = isUp ? selection.from : selection.to;
+    const $edge = doc.resolve(edgePos);
+    const sibling = isUp ? $edge.nodeBefore : $edge.nodeAfter;
+    if (sibling) {
+      if (sibling.isBlock && !sibling.isTextblock && sibling.isAtom && NodeSelection.isSelectable(sibling)) {
+        return NodeSelection.create(doc, isUp ? edgePos - sibling.nodeSize : edgePos);
       }
-    },
-    handleKeyDown(state: { doc?: any; selection: unknown }, event: MathCtrlKeyEvent): boolean {
-      if (event.key !== "Control") {
-        pendingPos = null;
-        return false;
+      const near = Selection.near($edge, isUp ? -1 : 1);
+      if (!near.eq(selection)) return near;
+    }
+    if ($edge.depth > 0) {
+      const outerPos = isUp ? $edge.before() : $edge.after();
+      const $outer = doc.resolve(outerPos);
+      const outerSibling = isUp ? $outer.nodeBefore : $outer.nodeAfter;
+      if (outerSibling) {
+        if (
+          outerSibling.isBlock &&
+          !outerSibling.isTextblock &&
+          outerSibling.isAtom &&
+          NodeSelection.isSelectable(outerSibling)
+        ) {
+          return NodeSelection.create(doc, isUp ? outerPos - outerSibling.nodeSize : outerPos);
+        }
+        const near = Selection.near($outer, isUp ? -1 : 1);
+        if (!near.eq(selection)) return near;
       }
-      if (event.repeat) return false;
-      if (event.altKey || event.shiftKey || event.metaKey || event.isComposing) {
-        pendingPos = null;
-        return false;
-      }
-      const selected = getSelectedMathNode(state);
-      pendingPos = selected ? selected.pos : null;
-      return false;
-    },
-    handleKeyUp(state: { doc?: any; selection: unknown }, event: MathCtrlKeyEvent): boolean {
-      if (event.key !== "Control") return false;
-      const expectedPos = pendingPos;
-      pendingPos = null;
-      if (expectedPos === null || event.altKey || event.shiftKey || event.metaKey || event.isComposing) {
-        return false;
-      }
-      const selected = getSelectedMathNode(state);
-      if (!selected || selected.pos !== expectedPos) return false;
-      event.preventDefault?.();
-      onTrigger(selected.node, selected.pos);
-      return true;
-    },
-  };
+    }
+    return null;
+  }
+
+  if (!selection.empty) return null;
+  const $from = selection.$from;
+  if (!$from.parent.isTextblock) {
+    const sibling = isUp ? $from.nodeBefore : $from.nodeAfter;
+    if (sibling && sibling.type.name === "blockMath") {
+      return NodeSelection.create(doc, isUp ? selection.from - sibling.nodeSize : selection.from);
+    }
+    return null;
+  }
+
+  if (!atTextblockEdge || $from.depth < 1) return null;
+  const blockBoundary = isUp ? $from.before() : $from.after();
+  const $boundary = doc.resolve(blockBoundary);
+  const adjacent = isUp ? $boundary.nodeBefore : $boundary.nodeAfter;
+  if (adjacent && adjacent.type.name === "blockMath") {
+    return NodeSelection.create(doc, isUp ? blockBoundary - adjacent.nodeSize : blockBoundary);
+  }
+  return null;
 }
 
 export const Math = Extension.create<MathOptions>({
@@ -1173,6 +1188,22 @@ export const Math = Extension.create<MathOptions>({
             },
           }),
         );
+        return true;
+      },
+      ArrowUp: () => {
+        const view = this.editor.view;
+        const atEdge = view.endOfTextblock("up");
+        const nextSel = resolveVerticalBlockMathSelection(view.state, "up", atEdge);
+        if (!nextSel) return false;
+        view.dispatch(view.state.tr.setSelection(nextSel).scrollIntoView());
+        return true;
+      },
+      ArrowDown: () => {
+        const view = this.editor.view;
+        const atEdge = view.endOfTextblock("down");
+        const nextSel = resolveVerticalBlockMathSelection(view.state, "down", atEdge);
+        if (!nextSel) return false;
+        view.dispatch(view.state.tr.setSelection(nextSel).scrollIntoView());
         return true;
       },
     };

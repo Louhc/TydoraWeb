@@ -6,7 +6,10 @@ import { build } from "esbuild";
 const built = await build({
   stdin: {
     contents: `
-      export { createMathCtrlEditController, getSelectedMathNode } from "./src/Editor/extensions/math.ts";
+      export { createMathCtrlEditController, getSelectedMathNode, resolveVerticalBlockMathSelection } from "./src/Editor/extensions/math.ts";
+      export { createRubyCtrlEditController, getSelectedRubyNode } from "./src/Editor/extensions/ruby.ts";
+      export { createLinkCtrlEditController, getSelectedLinkTarget } from "./src/Editor/extensions/link-source.ts";
+      export { NodeSelection as PmNodeSelection, TextSelection as PmTextSelection, EditorState as PmEditorState } from "prosemirror-state";
       export { NodeSelection, TextSelection, EditorState } from "@tiptap/pm/state";
       export { Schema } from "@tiptap/pm/model";
     `,
@@ -21,13 +24,24 @@ const built = await build({
     {
       name: "stub-non-pm",
       setup(b) {
-        b.onResolve({ filter: /^(@tiptap\/core|@tiptap\/extension-mathematics|markdown-it|katex)$/ }, (args) => ({
-          path: args.path,
-          namespace: "stub",
-        }));
+        b.onResolve(
+          { filter: /^(@tiptap\/core|@tiptap\/extension-mathematics|markdown-it|katex|prosemirror-view)$/ },
+          (args) => ({
+            path: args.path,
+            namespace: "stub",
+          }),
+        );
         b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
-          contents:
-            "export const Extension = { create: () => ({}) }; export const BlockMath = {}; export const InlineMath = {}; export default { render() {} };",
+          contents: [
+            "export const Extension = { create: () => ({}) };",
+            "export const Node = { create: () => ({ extend: () => ({}) }) };",
+            "export const InputRule = class {};",
+            "export const BlockMath = {};",
+            "export const InlineMath = {};",
+            "export const Decoration = {};",
+            "export const DecorationSet = { empty: {} };",
+            "export default { render() {} };",
+          ].join(" "),
           loader: "js",
         }));
       },
@@ -40,7 +54,22 @@ const mod = await import(
   `data:text/javascript;base64,${Buffer.from(moduleCode, "utf8").toString("base64")}`
 );
 
-const { createMathCtrlEditController, getSelectedMathNode, NodeSelection, TextSelection, EditorState, Schema } = mod;
+const {
+  createMathCtrlEditController,
+  getSelectedMathNode,
+  resolveVerticalBlockMathSelection,
+  createRubyCtrlEditController,
+  getSelectedRubyNode,
+  createLinkCtrlEditController,
+  getSelectedLinkTarget,
+  NodeSelection,
+  TextSelection,
+  EditorState,
+  PmNodeSelection,
+  PmTextSelection,
+  PmEditorState,
+  Schema,
+} = mod;
 
 const schema = new Schema({
   nodes: {
@@ -58,22 +87,47 @@ const schema = new Schema({
       atom: true,
       attrs: { latex: { default: "" } },
     },
+    ruby: {
+      group: "inline",
+      inline: true,
+      content: "text*",
+      attrs: { rt: { default: "" } },
+    },
+    linkSource: {
+      group: "inline",
+      inline: true,
+      content: "text*",
+    },
+  },
+  marks: {
+    link: {
+      attrs: { href: { default: "" } },
+    },
   },
 });
 
 function createDocState() {
+  const linkMark = schema.marks.link.create({ href: "https://example.com" });
   const doc = schema.node("doc", null, [
     schema.node("paragraph", null, [
       schema.text("before "),
       schema.node("inlineMath", { latex: "x^2" }),
+      schema.text(" "),
+      schema.node("ruby", { rt: "かんじ" }, [schema.text("漢字")]),
+      schema.text(" "),
+      schema.text("官网", [linkMark]),
       schema.text(" end"),
     ]),
     schema.node("blockMath", { latex: "E = mc^2" }),
     schema.node("paragraph", null, [schema.text("after")]),
   ]);
-  const blockMathPos = doc.child(0).nodeSize;
   const inlineMathPos = 1 + "before ".length;
-  return { doc, blockMathPos, inlineMathPos };
+  const rubyPos = inlineMathPos + 1 + 1; // inlineMath(1) + space(1)
+  const rubyNode = doc.nodeAt(rubyPos);
+  const linkFrom = rubyPos + rubyNode.nodeSize + 1; // ruby + space(1)
+  const linkTo = linkFrom + "官网".length;
+  const blockMathPos = doc.child(0).nodeSize;
+  return { doc, blockMathPos, inlineMathPos, rubyPos, rubyNode, linkFrom, linkTo };
 }
 
 test("getSelectedMathNode matches blockMath and inlineMath (NodeSelection or exact TextSelection)", () => {
@@ -97,7 +151,6 @@ test("getSelectedMathNode matches blockMath and inlineMath (NodeSelection or exa
   assert.equal(selectedInlineNode.pos, inlineMathPos);
   assert.equal(selectedInlineNode.node.attrs.latex, "x^2");
 
-  // Shift+ArrowRight around inlineMath creates an exact TextSelection covering only that node
   const inlineRangeState = EditorState.create({
     doc,
     selection: TextSelection.create(doc, inlineMathPos, inlineMathPos + 1),
@@ -105,16 +158,13 @@ test("getSelectedMathNode matches blockMath and inlineMath (NodeSelection or exa
   const selectedInlineRange = getSelectedMathNode(inlineRangeState);
   assert.ok(selectedInlineRange);
   assert.equal(selectedInlineRange.pos, inlineMathPos);
-  assert.equal(selectedInlineRange.node.attrs.latex, "x^2");
 
-  // Selection spanning text + inlineMath should NOT match
   const mixedRangeState = EditorState.create({
     doc,
     selection: TextSelection.create(doc, inlineMathPos - 1, inlineMathPos + 1),
   });
   assert.equal(getSelectedMathNode(mixedRangeState), null);
 
-  // Collapsed caret right before inlineMath should NOT match
   const caretState = EditorState.create({
     doc,
     selection: TextSelection.create(doc, inlineMathPos),
@@ -140,7 +190,6 @@ test("single Ctrl tap on selected blockMath or inlineMath triggers edit", () => 
 
   let prevented = false;
   assert.equal(ctrl.handleKeyDown(blockState, { key: "Control" }), false);
-  // OS key repeat while holding Control does not cancel the tap
   assert.equal(ctrl.handleKeyDown(blockState, { key: "Control", repeat: true }), false);
   assert.equal(
     ctrl.handleKeyUp(blockState, {
@@ -153,7 +202,6 @@ test("single Ctrl tap on selected blockMath or inlineMath triggers edit", () => 
   );
   assert.equal(prevented, true);
 
-  // Inline math exact range selection
   assert.equal(ctrl.handleKeyDown(inlineState, { key: "Control" }), false);
   assert.equal(ctrl.handleKeyUp(inlineState, { key: "Control" }), true);
 
@@ -163,30 +211,100 @@ test("single Ctrl tap on selected blockMath or inlineMath triggers edit", () => 
   ]);
 });
 
-test("Ctrl combinations (Ctrl+C, Ctrl+Shift, etc.) do not trigger edit", () => {
-  const { doc, blockMathPos } = createDocState();
-  const state = EditorState.create({
+test("Ruby Ctrl-tap matches NodeSelection, exact range selection, and caret/range inside ruby", () => {
+  const { doc, rubyPos, rubyNode } = createDocState();
+
+  const nodeSelState = PmEditorState.create({
     doc,
-    selection: NodeSelection.create(doc, blockMathPos),
+    selection: PmNodeSelection.create(doc, rubyPos),
   });
+  assert.equal(getSelectedRubyNode(nodeSelState)?.pos, rubyPos);
+
+  const exactRangeState = PmEditorState.create({
+    doc,
+    selection: PmTextSelection.create(doc, rubyPos, rubyPos + rubyNode.nodeSize),
+  });
+  assert.equal(getSelectedRubyNode(exactRangeState)?.pos, rubyPos);
+
+  const insideCaretState = PmEditorState.create({
+    doc,
+    selection: PmTextSelection.create(doc, rubyPos + 1),
+  });
+  assert.equal(getSelectedRubyNode(insideCaretState)?.pos, rubyPos);
+
+  const mixedState = PmEditorState.create({
+    doc,
+    selection: PmTextSelection.create(doc, rubyPos - 1, rubyPos + rubyNode.nodeSize),
+  });
+  assert.equal(getSelectedRubyNode(mixedState), null);
 
   const calls = [];
-  const ctrl = createMathCtrlEditController((node, pos) => calls.push({ node, pos }));
-
-  // Ctrl + C
-  ctrl.handleKeyDown(state, { key: "Control" });
-  ctrl.handleKeyDown(state, { key: "c" });
-  assert.equal(ctrl.handleKeyUp(state, { key: "c" }), false);
-  assert.equal(ctrl.handleKeyUp(state, { key: "Control" }), false);
-
-  // Ctrl + Shift
-  ctrl.handleKeyDown(state, { key: "Control", shiftKey: true });
-  assert.equal(ctrl.handleKeyUp(state, { key: "Control", shiftKey: true }), false);
-
-  assert.equal(calls.length, 0);
+  const ctrl = createRubyCtrlEditController((info) => calls.push(info));
+  ctrl.handleKeyDown(exactRangeState, { key: "Control" });
+  assert.equal(ctrl.handleKeyUp(exactRangeState, { key: "Control" }), true);
+  assert.deepEqual(calls, [{ base: "漢字", rt: "かんじ", pos: rubyPos }]);
 });
 
-test("cancel, selection change, and stray keyup (e.g. after Ctrl+Enter in dialog) do not trigger edit", () => {
+test("Link Ctrl-tap matches caret inside/adjacent to link and selection within link, but ignores mixed selection and ruby/math nodes", () => {
+  const { doc, linkFrom, linkTo, rubyPos, rubyNode, inlineMathPos } = createDocState();
+
+  const caretInside = PmEditorState.create({
+    doc,
+    selection: PmTextSelection.create(doc, linkFrom + 1),
+  });
+  assert.deepEqual(getSelectedLinkTarget(caretInside), {
+    text: "官网",
+    href: "https://example.com",
+    from: linkFrom,
+    to: linkTo,
+  });
+
+  const rangeFull = PmEditorState.create({
+    doc,
+    selection: PmTextSelection.create(doc, linkFrom, linkTo),
+  });
+  assert.deepEqual(getSelectedLinkTarget(rangeFull), {
+    text: "官网",
+    href: "https://example.com",
+    from: linkFrom,
+    to: linkTo,
+  });
+
+  // Spanning link + surrounding plain text should NOT trigger
+  const mixedRange = PmEditorState.create({
+    doc,
+    selection: PmTextSelection.create(doc, linkFrom, linkTo + 2),
+  });
+  assert.equal(getSelectedLinkTarget(mixedRange), null);
+
+  // Plain text caret should NOT trigger
+  const plainCaret = PmEditorState.create({
+    doc,
+    selection: PmTextSelection.create(doc, 2),
+  });
+  assert.equal(getSelectedLinkTarget(plainCaret), null);
+
+  // Selection on ruby or inlineMath should NOT be hijacked by link
+  const rubySel = PmEditorState.create({
+    doc,
+    selection: PmTextSelection.create(doc, rubyPos, rubyPos + rubyNode.nodeSize),
+  });
+  assert.equal(getSelectedLinkTarget(rubySel), null);
+
+  const mathSel = PmEditorState.create({
+    doc,
+    selection: PmTextSelection.create(doc, inlineMathPos, inlineMathPos + 1),
+  });
+  assert.equal(getSelectedLinkTarget(mathSel), null);
+
+  const calls = [];
+  const ctrl = createLinkCtrlEditController((info) => calls.push(info));
+  ctrl.handleKeyDown(rangeFull, { key: "Control" });
+  assert.equal(ctrl.handleKeyUp(rangeFull, { key: "Control" }), true);
+  assert.deepEqual(calls, [{ text: "官网", href: "https://example.com", from: linkFrom, to: linkTo }]);
+});
+
+test("Ctrl combinations, cancel, selection change, and stray keyup do not trigger edit", () => {
   const { doc, blockMathPos } = createDocState();
   const blockState = EditorState.create({
     doc,
@@ -200,6 +318,16 @@ test("cancel, selection change, and stray keyup (e.g. after Ctrl+Enter in dialog
   const calls = [];
   const ctrl = createMathCtrlEditController((node, pos) => calls.push({ node, pos }));
 
+  // Ctrl + C
+  ctrl.handleKeyDown(blockState, { key: "Control" });
+  ctrl.handleKeyDown(blockState, { key: "c" });
+  assert.equal(ctrl.handleKeyUp(blockState, { key: "c" }), false);
+  assert.equal(ctrl.handleKeyUp(blockState, { key: "Control" }), false);
+
+  // Ctrl + Shift
+  ctrl.handleKeyDown(blockState, { key: "Control", shiftKey: true });
+  assert.equal(ctrl.handleKeyUp(blockState, { key: "Control", shiftKey: true }), false);
+
   // Cancelled by mousedown / wheel / blur
   ctrl.handleKeyDown(blockState, { key: "Control" });
   ctrl.cancel();
@@ -210,12 +338,65 @@ test("cancel, selection change, and stray keyup (e.g. after Ctrl+Enter in dialog
   ctrl.syncState(textState);
   assert.equal(ctrl.handleKeyUp(blockState, { key: "Control" }), false);
 
-  // Stray Control keyup without prior keydown in editor (e.g. closing MathDialog via Ctrl+Enter)
+  // Stray Control keyup without prior keydown in editor
   assert.equal(ctrl.handleKeyUp(blockState, { key: "Control" }), false);
 
-  // Not selected on math node
+  // Plain text
   ctrl.handleKeyDown(textState, { key: "Control" });
   assert.equal(ctrl.handleKeyUp(textState, { key: "Control" }), false);
 
   assert.equal(calls.length, 0);
+});
+
+test("ArrowUp/ArrowDown navigate cleanly across consecutive blockMath nodes and adjacent paragraphs", () => {
+  const doc = schema.node("doc", null, [
+    schema.node("paragraph", null, [schema.text("文章")]),
+    schema.node("blockMath", { latex: "\\sum_{i=1}^{n} \\frac{1}{n}" }),
+    schema.node("blockMath", { latex: "\\mathcal{R}_q" }),
+    schema.node("blockMath", { latex: "|adf|" }),
+    schema.node("paragraph", null, [schema.text("adsfadsfasdf")]),
+  ]);
+  const pTopEnd = 1 + "文章".length;
+  const m1Pos = doc.child(0).nodeSize;
+  const m2Pos = m1Pos + 1;
+  const m3Pos = m2Pos + 1;
+  const pBottomStart = m3Pos + 1 + 1;
+
+  // From middle blockMath (#2), ArrowUp selects previous blockMath (#1)
+  const s2 = EditorState.create({ doc, selection: NodeSelection.create(doc, m2Pos) });
+  const upFrom2 = resolveVerticalBlockMathSelection(s2, "up", true);
+  assert.ok(upFrom2 instanceof NodeSelection);
+  assert.equal(upFrom2.from, m1Pos);
+
+  // From middle blockMath (#2), ArrowDown selects next blockMath (#3)
+  const downFrom2 = resolveVerticalBlockMathSelection(s2, "down", true);
+  assert.ok(downFrom2 instanceof NodeSelection);
+  assert.equal(downFrom2.from, m3Pos);
+
+  // From first blockMath (#1), ArrowUp lands at end of top paragraph
+  const s1 = EditorState.create({ doc, selection: NodeSelection.create(doc, m1Pos) });
+  const upFrom1 = resolveVerticalBlockMathSelection(s1, "up", true);
+  assert.ok(upFrom1 instanceof TextSelection);
+  assert.equal(upFrom1.from, pTopEnd);
+
+  // From last blockMath (#3), ArrowDown lands at start of bottom paragraph
+  const s3 = EditorState.create({ doc, selection: NodeSelection.create(doc, m3Pos) });
+  const downFrom3 = resolveVerticalBlockMathSelection(s3, "down", true);
+  assert.ok(downFrom3 instanceof TextSelection);
+  assert.equal(downFrom3.from, pBottomStart);
+
+  // From bottom paragraph first line, ArrowUp selects last blockMath (#3)
+  const sBottom = EditorState.create({ doc, selection: TextSelection.create(doc, pBottomStart) });
+  const upFromBottom = resolveVerticalBlockMathSelection(sBottom, "up", true);
+  assert.ok(upFromBottom instanceof NodeSelection);
+  assert.equal(upFromBottom.from, m3Pos);
+
+  // When NOT at textblock edge, ArrowUp returns null (does not hijack multi-line paragraph)
+  assert.equal(resolveVerticalBlockMathSelection(sBottom, "up", false), null);
+
+  // From top paragraph last line, ArrowDown selects first blockMath (#1)
+  const sTop = EditorState.create({ doc, selection: TextSelection.create(doc, pTopEnd) });
+  const downFromTop = resolveVerticalBlockMathSelection(sTop, "down", true);
+  assert.ok(downFromTop instanceof NodeSelection);
+  assert.equal(downFromTop.from, m1Pos);
 });

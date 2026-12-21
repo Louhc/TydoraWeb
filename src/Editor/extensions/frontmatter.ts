@@ -1,5 +1,5 @@
 import { Node } from "@tiptap/core";
-import { Plugin, Selection } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, Selection } from "@tiptap/pm/state";
 import { installMarkdownRuleOnce } from "./markdown-setup";
 
 export interface FrontmatterOptions {
@@ -12,6 +12,16 @@ declare module "@tiptap/core" {
       updateFrontmatterSilently: (raw: string) => ReturnType;
     };
   }
+}
+
+function isInFirstBodyBlockAfterFrontmatter(
+  $pos: { depth: number; index: (depth?: number) => number },
+): boolean {
+  if ($pos.depth < 1 || $pos.index(0) !== 1) return false;
+  for (let depth = 1; depth < $pos.depth; depth++) {
+    if ($pos.index(depth) !== 0) return false;
+  }
+  return true;
 }
 
 function escapeHtml(value: string): string {
@@ -93,10 +103,7 @@ export const Frontmatter = Node.create<FrontmatterOptions>({
         const { selection, doc } = editor.state;
         if (!selection.empty || doc.firstChild?.type.name !== this.name) return false;
         const { $from } = selection;
-        if ($from.parentOffset !== 0 || $from.depth < 1 || $from.index(0) !== 1) return false;
-        for (let depth = 1; depth < $from.depth; depth++) {
-          if ($from.index(depth) !== 0) return false;
-        }
+        if ($from.parentOffset !== 0 || !isInFirstBodyBlockAfterFrontmatter($from)) return false;
         if (
           $from.depth === 1 &&
           $from.parent.type.name === "paragraph" &&
@@ -111,6 +118,25 @@ export const Frontmatter = Node.create<FrontmatterOptions>({
           return true;
         }
         return true;
+      },
+      ArrowUp: ({ editor }) => {
+        const { selection, doc } = editor.state;
+        const first = doc.firstChild;
+        if (first?.type.name !== this.name) return false;
+        if (selection instanceof NodeSelection) {
+          return selection.from === first.nodeSize;
+        }
+        if (!selection.empty) return false;
+        const { $from } = selection;
+        if (!$from.parent.isTextblock) {
+          return selection.from <= first.nodeSize;
+        }
+        if (!isInFirstBodyBlockAfterFrontmatter($from)) return false;
+        const atTopLine =
+          typeof editor.view?.endOfTextblock === "function"
+            ? editor.view.endOfTextblock("up")
+            : true;
+        return atTopLine;
       },
       "Mod-a": ({ editor }) => {
         const { doc } = editor.state;
