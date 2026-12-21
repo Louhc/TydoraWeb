@@ -20,6 +20,7 @@ globalThis.KeyboardEvent ??= class KeyboardEvent {
     Object.assign(this, init);
   }
 };
+globalThis.requestAnimationFrame ??= () => 0;
 
 async function bundleModule(entry, prefix) {
   const tmp = await mkdtemp(path.join(ROOT, "node_modules", ".cache", prefix));
@@ -222,6 +223,120 @@ test("full web extensions keep implicit empty frontmatter body serialization sta
     assert.equal(editor.state.doc.child(1), bodyNode);
     assert.equal(editor.storage.markdown.getMarkdown(), nextRaw);
     assert.equal(editor.storage.markdown.getMarkdown(), nextRaw);
+  } finally {
+    editor?.destroy();
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("backspace deletes an empty paragraph immediately after frontmatter when another block follows", async () => {
+  const { tmp, Frontmatter } = await loadFrontmatter();
+  const editorWithNext = createEditor(Frontmatter, [
+    bodyParagraph(""),
+    bodyParagraph("Next"),
+  ]);
+  const editorOnlyEmpty = createEditor(Frontmatter, [
+    bodyParagraph(""),
+  ]);
+  const editorNonEmpty = createEditor(Frontmatter, [
+    bodyParagraph("Keep"),
+    bodyParagraph("Next"),
+  ]);
+  try {
+    // 1. frontmatter + empty paragraph + paragraph -> deletes empty paragraph, cursor moves to "Next"
+    const emptyPos = editorWithNext.state.doc.firstChild.nodeSize + 1;
+    editorWithNext.commands.setTextSelection(emptyPos);
+    assert.equal(pressKey(editorWithNext, "Backspace"), true);
+    assert.equal(editorWithNext.state.doc.firstChild.type.name, "frontmatter");
+    assert.equal(editorWithNext.state.doc.childCount, 2);
+    assert.equal(editorWithNext.state.doc.child(1).textContent, "Next");
+    assert.equal(editorWithNext.state.selection.from, editorWithNext.state.doc.firstChild.nodeSize + 1);
+
+    // 2. frontmatter + single empty paragraph -> keeps empty paragraph & frontmatter
+    const onlyEmptyPos = editorOnlyEmpty.state.doc.firstChild.nodeSize + 1;
+    editorOnlyEmpty.commands.setTextSelection(onlyEmptyPos);
+    assert.equal(pressKey(editorOnlyEmpty, "Backspace"), true);
+    assert.equal(editorOnlyEmpty.state.doc.firstChild.type.name, "frontmatter");
+    assert.equal(editorOnlyEmpty.state.doc.childCount, 2);
+    assert.equal(editorOnlyEmpty.state.doc.child(1).type.name, "paragraph");
+
+    // 3. frontmatter + non-empty paragraph + paragraph -> protects frontmatter and does not delete paragraph
+    const nonEmptyPos = editorNonEmpty.state.doc.firstChild.nodeSize + 1;
+    editorNonEmpty.commands.setTextSelection(nonEmptyPos);
+    assert.equal(pressKey(editorNonEmpty, "Backspace"), true);
+    assert.equal(editorNonEmpty.state.doc.firstChild.type.name, "frontmatter");
+    assert.equal(editorNonEmpty.state.doc.childCount, 3);
+    assert.equal(editorNonEmpty.state.doc.child(1).textContent, "Keep");
+  } finally {
+    editorWithNext.destroy();
+    editorOnlyEmpty.destroy();
+    editorNonEmpty.destroy();
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("backspace deletes an empty paragraph between frontmatter and a table", async () => {
+  const { tmp, mod } = await bundleModule("web/web-editor.tsx", "frontmatter-table-backspace-");
+  let editor;
+  try {
+    editor = new Editor({
+      element: null,
+      extensions: mod.buildWebExtensions(),
+      content: {
+        type: "doc",
+        content: [
+          { type: "frontmatter", attrs: { raw: RAW } },
+          bodyParagraph(""),
+          {
+            type: "table",
+            content: [
+              {
+                type: "tableRow",
+                content: [
+                  { type: "tableHeader", content: [bodyParagraph("A")] },
+                  { type: "tableHeader", content: [bodyParagraph("B")] },
+                ],
+              },
+              {
+                type: "tableRow",
+                content: [
+                  { type: "tableCell", content: [bodyParagraph("1")] },
+                  { type: "tableCell", content: [bodyParagraph("2")] },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    editor.view.updateState(EditorState.create({
+      doc: editor.state.doc,
+      schema: editor.schema,
+      selection: editor.state.selection,
+      plugins: editor.extensionManager.plugins,
+    }));
+    editor.editorView = {
+      get state() { return editor.editorState; },
+      isDestroyed: false,
+      updateState(state) { editor.editorState = state; },
+      dispatch(transaction) { editor.dispatchTransaction(transaction); },
+      someProp(name, callback) {
+        for (const plugin of editor.extensionManager.plugins) {
+          const value = plugin.props[name];
+          if (value && callback(value)) return true;
+        }
+        return false;
+      },
+      destroy() {},
+    };
+
+    const emptyPos = editor.state.doc.firstChild.nodeSize + 1;
+    editor.commands.setTextSelection(emptyPos);
+    assert.equal(pressKey(editor, "Backspace"), true);
+    assert.equal(editor.state.doc.firstChild.type.name, "frontmatter");
+    assert.equal(editor.state.doc.child(1).type.name, "table");
+    assert.equal(editor.state.selection.$from.parent.textContent, "A");
+    assert.equal(editor.state.selection.$from.parentOffset, 0);
   } finally {
     editor?.destroy();
     await rm(tmp, { recursive: true, force: true });

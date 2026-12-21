@@ -1,5 +1,5 @@
 import { Node } from "@tiptap/core";
-import { Plugin } from "@tiptap/pm/state";
+import { Plugin, Selection } from "@tiptap/pm/state";
 import { installMarkdownRuleOnce } from "./markdown-setup";
 
 export interface FrontmatterOptions {
@@ -90,12 +90,25 @@ export const Frontmatter = Node.create<FrontmatterOptions>({
   addKeyboardShortcuts() {
     return {
       Backspace: ({ editor }) => {
-        const { selection } = editor.state;
-        if (!selection.empty || editor.state.doc.firstChild?.type.name !== this.name) return false;
+        const { selection, doc } = editor.state;
+        if (!selection.empty || doc.firstChild?.type.name !== this.name) return false;
         const { $from } = selection;
         if ($from.parentOffset !== 0 || $from.depth < 1 || $from.index(0) !== 1) return false;
         for (let depth = 1; depth < $from.depth; depth++) {
           if ($from.index(depth) !== 0) return false;
+        }
+        if (
+          $from.depth === 1 &&
+          $from.parent.type.name === "paragraph" &&
+          $from.parent.content.size === 0 &&
+          doc.childCount > 2
+        ) {
+          const from = $from.before(1);
+          const to = $from.after(1);
+          const tr = editor.state.tr.delete(from, to);
+          tr.setSelection(Selection.near(tr.doc.resolve(Math.min(from, tr.doc.content.size)), 1));
+          editor.view.dispatch(tr.scrollIntoView());
+          return true;
         }
         return true;
       },

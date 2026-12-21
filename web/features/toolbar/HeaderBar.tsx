@@ -162,30 +162,29 @@ export default function HeaderBar({
         )}
       </div>
 
-      <div className="header-mode flex items-center p-0.5 rounded-md bg-[var(--bg-secondary)]" role="group" aria-label="编辑模式">
-        <button
-          type="button"
-          onClick={() => onChangeMode("wysiwym")}
-          disabled={!hasActiveNote}
-          aria-pressed={mode === "wysiwym"}
-          title="即时渲染 (Ctrl+/)"
-          className={`workspace-mode-button ${mode === "wysiwym" ? "workspace-mode-active" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}
+      <button
+        type="button"
+        onClick={() => onChangeMode(mode === "wysiwym" ? "source" : "wysiwym")}
+        disabled={!hasActiveNote}
+        aria-pressed={mode === "source"}
+        aria-label={mode === "wysiwym" ? "切换至源码模式" : "切换至即时渲染"}
+        title={mode === "wysiwym" ? "切换至源码模式 (Ctrl+/)" : "切换至即时渲染 (Ctrl+/)"}
+        data-mode={mode}
+        className="header-mode workspace-mode-toggle flex items-center p-0.5 rounded-md bg-[var(--bg-secondary)]"
+      >
+        <span
+          className={`workspace-mode-button ${mode === "wysiwym" ? "workspace-mode-active" : "text-[var(--text-secondary)]"}`}
         >
           <FileText className="w-3.5 h-3.5" />
           <span>即时</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onChangeMode("source")}
-          disabled={!hasActiveNote}
-          aria-pressed={mode === "source"}
-          title="源码模式 (Ctrl+/)"
-          className={`workspace-mode-button ${mode === "source" ? "workspace-mode-active" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}
+        </span>
+        <span
+          className={`workspace-mode-button ${mode === "source" ? "workspace-mode-active" : "text-[var(--text-secondary)]"}`}
         >
           <Code2 className="w-3.5 h-3.5" />
           <span>源码</span>
-        </button>
-      </div>
+        </span>
+      </button>
 
       <div className="header-actions flex items-center justify-end gap-1 sm:gap-1.5">
         <a

@@ -66,7 +66,10 @@ test("P04: HeaderBar hides saved status and exposes pending and failed saves and
       assert.match(html, new RegExp(`data-save-status="${status}"`));
       assert.doesNotMatch(html, /已保存/);
       if (label) assert.ok(html.includes(label), `${status} must render ${label}`);
-      assert.match(html, /aria-pressed="true"[^>]*title="源码模式 \(Ctrl\+\/\)"|title="源码模式 \(Ctrl\+\/\)"[^>]*aria-pressed="true"/);
+      assert.match(html, /class="header-mode workspace-mode-toggle[^"]*"/);
+      assert.match(html, /aria-pressed="true"[^>]*data-mode="source"|data-mode="source"[^>]*aria-pressed="true"/);
+      assert.match(html, />即时</);
+      assert.match(html, />源码</);
       assert.match(html, /aria-label="前台查看已发布文章"/);
       assert.match(html, />前台</);
       assert.match(html, /data-display-title="true"[^>]*>YAML 文档标题</);
