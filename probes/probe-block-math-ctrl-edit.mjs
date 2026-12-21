@@ -355,7 +355,46 @@ try {
     `标题按钮右侧按钮不应位移：before=${beforeHeading.listLeft}, after=${afterHeading.listLeft}`,
   );
 
-  console.log("PROBE_OK: math/ruby/link Ctrl-to-edit + navigation + frontmatter ArrowUp + heading toolbar checks passed");
+  // 10. 验证有序列表项内 Shift+Enter 后输入 `- ` 创建嵌套无序列表
+  await page.evaluate(() => {
+    const pm = document.querySelector(".ProseMirror");
+    pm.focus();
+    const lastBlock = pm.lastElementChild;
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(lastBlock);
+    range.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  });
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("1. First item");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("This uses Fast Fourier Sampling over the NTRU lattice.");
+  await page.keyboard.down("Shift");
+  await page.keyboard.press("Enter");
+  await page.keyboard.up("Shift");
+  await page.keyboard.type("- nested bullet");
+  await sleep(200);
+
+  const nestedCheck = await page.evaluate(() => {
+    const nestedLi = document.querySelector(".ProseMirror ol > li > ul > li");
+    const parentLi = nestedLi?.closest("ol > li");
+    return {
+      hasNested: Boolean(nestedLi),
+      nestedText: nestedLi?.textContent?.trim() || "",
+      parentFirstP: parentLi?.querySelector(":scope > p")?.textContent?.trim() || "",
+    };
+  });
+  assert.equal(nestedCheck.hasNested, true, "列表项内 Shift+Enter 后输入 `- ` 应创建嵌套 ul > li");
+  assert.equal(nestedCheck.nestedText, "nested bullet", "嵌套子列表项应包含输入文本");
+  assert.equal(
+    nestedCheck.parentFirstP,
+    "This uses Fast Fourier Sampling over the NTRU lattice.",
+    "原列表项上半段文本应保持完整",
+  );
+
+  console.log("PROBE_OK: math/ruby/link Ctrl-to-edit + navigation + frontmatter + toolbar + nested list checks passed");
 } finally {
   if (browser) await browser.close().catch(() => {});
   serverProc.kill("SIGTERM");

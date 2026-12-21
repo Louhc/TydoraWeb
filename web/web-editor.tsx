@@ -58,6 +58,7 @@ import {
 import { TemplateError } from "@/Editor/extensions/template-error";
 import { TemplateLive } from "@/Editor/extensions/template-live";
 import { Callout } from "@/Editor/extensions/callout";
+import { NestedListInput } from "@/Editor/extensions/nested-list-input";
 import { StripStyle } from "@/Editor/extensions/strip-style";
 import { HardBreakCleanup } from "@/Editor/extensions/hardbreak-cleanup";
 import { LinkSource } from "@/Editor/extensions/link-source";
@@ -365,6 +366,7 @@ export function buildWebExtensions(opts?: {
     SearchHighlight,
     WikiLink,
     PaperRef,
+    NestedListInput,
     MixedListSplit as any,
   ];
 }
