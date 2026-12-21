@@ -23,7 +23,7 @@ const built = await build({
         }));
         b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({
           contents:
-            "export const Extension = { create: () => ({}) }; export const BlockMath = {}; export const InlineMath = {}; export const Fragment = {}; export const TextSelection = {}; export const Plugin = class {}; export default { render() {} };",
+            "export const Extension = { create: () => ({}) }; export const BlockMath = {}; export const InlineMath = {}; export const Fragment = {}; export const NodeSelection = class {}; export const TextSelection = {}; export const Plugin = class {}; export default { render() {} };",
           loader: "js",
         }));
       },

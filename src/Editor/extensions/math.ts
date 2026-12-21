@@ -1,7 +1,7 @@
 import { Extension, type CommandProps } from "@tiptap/core";
 import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
 import { Fragment } from "@tiptap/pm/model";
-import { Plugin, TextSelection } from "@tiptap/pm/state";
+import { NodeSelection, Plugin, TextSelection } from "@tiptap/pm/state";
 import katex from "katex";
 import type MarkdownIt from "markdown-it";
 import { extractLatexPreamble } from "../../../shared/frontmatter-format";
@@ -939,6 +939,79 @@ function readDocLatexPreamble(doc: any): string {
   return "";
 }
 
+export interface BlockMathCtrlKeyEvent {
+  key: string;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  metaKey?: boolean;
+  repeat?: boolean;
+  isComposing?: boolean;
+  preventDefault?: () => void;
+}
+
+export function getSelectedBlockMath(
+  state: { selection: unknown } | null | undefined,
+): { node: any; pos: number } | null {
+  const sel = state?.selection as any;
+  if (!sel) return null;
+  if (sel instanceof NodeSelection && sel.node?.type?.name === "blockMath") {
+    return { node: sel.node, pos: sel.from };
+  }
+  return null;
+}
+
+/**
+ * 跟踪「选中 blockMath 时单按一下 Ctrl 键」的状态机：
+ * - 仅在 keydown Control 时选中了 blockMath、期间无其他按键/指针/选区变化/失焦、
+ *   且 keyup Control 时仍选中同一 blockMath 节点才触发编辑；
+ * - Ctrl+C / Ctrl+X / Ctrl+A / Ctrl+滚轮 / MathDialog 内 Ctrl+Enter 关闭后松开 Ctrl 均不误触发。
+ */
+export function createBlockMathCtrlEditController(onTrigger: (node: any, pos: number) => void) {
+  let pendingPos: number | null = null;
+
+  const cancel = () => {
+    pendingPos = null;
+  };
+
+  return {
+    cancel,
+    syncState(state: { selection: unknown }) {
+      if (pendingPos === null) return;
+      const selected = getSelectedBlockMath(state);
+      if (!selected || selected.pos !== pendingPos) {
+        pendingPos = null;
+      }
+    },
+    handleKeyDown(state: { selection: unknown }, event: BlockMathCtrlKeyEvent): boolean {
+      if (event.key !== "Control") {
+        pendingPos = null;
+        return false;
+      }
+      if (event.repeat) return false;
+      if (event.altKey || event.shiftKey || event.metaKey || event.isComposing) {
+        pendingPos = null;
+        return false;
+      }
+      const selected = getSelectedBlockMath(state);
+      pendingPos = selected ? selected.pos : null;
+      return false;
+    },
+    handleKeyUp(state: { selection: unknown }, event: BlockMathCtrlKeyEvent): boolean {
+      if (event.key !== "Control") return false;
+      const expectedPos = pendingPos;
+      pendingPos = null;
+      if (expectedPos === null || event.altKey || event.shiftKey || event.metaKey || event.isComposing) {
+        return false;
+      }
+      const selected = getSelectedBlockMath(state);
+      if (!selected || selected.pos !== expectedPos) return false;
+      event.preventDefault?.();
+      onTrigger(selected.node, selected.pos);
+      return true;
+    },
+  };
+}
+
 export const Math = Extension.create<MathOptions>({
   name: "math",
   addOptions() {
@@ -957,6 +1030,8 @@ export const Math = Extension.create<MathOptions>({
       macros: Record<string, string>;
       listeners: Set<() => void>;
     };
+    const clickCb = this.options.onClick;
+    const ctrlEdit = clickCb ? createBlockMathCtrlEditController(clickCb) : null;
     const syncFromDoc = (doc: any) => {
       const nextPreamble = readDocLatexPreamble(doc);
       if (nextPreamble === storage.preamble) return;
@@ -966,11 +1041,39 @@ export const Math = Extension.create<MathOptions>({
     };
     return [
       new Plugin({
+        props: ctrlEdit
+          ? {
+              handleDOMEvents: {
+                keydown(view, event) {
+                  return ctrlEdit.handleKeyDown(view.state, event);
+                },
+                keyup(view, event) {
+                  return ctrlEdit.handleKeyUp(view.state, event);
+                },
+                mousedown() {
+                  ctrlEdit.cancel();
+                  return false;
+                },
+                wheel() {
+                  ctrlEdit.cancel();
+                  return false;
+                },
+                blur() {
+                  ctrlEdit.cancel();
+                  return false;
+                },
+              },
+            }
+          : undefined,
         view(editorView) {
           syncFromDoc(editorView.state.doc);
           return {
             update(view) {
               syncFromDoc(view.state.doc);
+              ctrlEdit?.syncState(view.state);
+            },
+            destroy() {
+              ctrlEdit?.cancel();
             },
           };
         },
