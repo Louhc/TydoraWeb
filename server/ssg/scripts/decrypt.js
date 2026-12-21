@@ -138,6 +138,8 @@
     }
     container.innerHTML = decrypted.bodyHtml || "";
     container.hidden = false;
+    var relockBtn = document.querySelector("[data-encrypted-relock]");
+    if (relockBtn) relockBtn.hidden = false;
     gate.remove();
     payloadEl.remove();
   }
@@ -159,7 +161,16 @@
     var button = gate.querySelector("[data-encrypted-submit]");
     var errorEl = gate.querySelector("[data-encrypted-error]");
     var container = document.querySelector("[data-encrypted-target]");
+    var relockBtn = document.querySelector("[data-encrypted-relock]");
     if (!form || !input || !button || !container) return;
+
+    if (relockBtn) {
+      relockBtn.addEventListener("click", function () {
+        clearCachedKey();
+        var homeUrl = relockBtn.getAttribute("data-home-url") || "/";
+        window.location.replace(homeUrl);
+      });
+    }
 
     // 30 天内已解锁过当前文章时自动本地解密，无需再次输入密码
     tryAutoDecrypt(payload).then(function (decrypted) {

@@ -209,7 +209,24 @@ try {
     await sleep(100);
   }
   assert.equal(await ev(`document.querySelector('[data-encrypted-target="1"]')?.textContent?.includes(${JSON.stringify(secretText)})`), true, "前台解锁后刷新 30 天内应自动解密");
-  console.log("[PASS] 前台静态页 WebCrypto 错密拦截、解密与 30 天免密缓存全部通过");
+  assert.equal(await ev(`document.querySelector('[data-encrypted-relock="1"]')?.hidden`), false, "解锁后应显示销毁令牌按钮");
+
+  // Click destroy-token button -> redirects to home page and re-opening requires password again
+  await ev(`document.querySelector('[data-encrypted-relock="1"]').click()`);
+  for (let i = 0; i < 40; i++) {
+    if (await ev(`location.pathname === '/' || location.pathname === '/index.html'`)) break;
+    await sleep(100);
+  }
+  assert.ok(await ev(`location.pathname === '/' || location.pathname === '/index.html'`), "点击销毁令牌后应回到主页");
+
+  await send("Page.navigate", { url: `${base}/enc-demo.html` });
+  for (let i = 0; i < 60; i++) {
+    if (await ev(`!!document.querySelector('[data-encrypted-gate="1"]')`)) break;
+    await sleep(100);
+  }
+  assert.equal(await ev(`!!document.querySelector('[data-encrypted-gate="1"]')`), true, "销毁令牌后再次打开应重新要求输入密码");
+  assert.equal(await ev(`document.querySelector('[data-encrypted-relock="1"]')?.hidden`), true, "未解锁前不应显示销毁令牌按钮");
+  console.log("[PASS] 前台静态页 WebCrypto 解密、30 天免密缓存及销毁令牌重锁回主页全部通过");
 } finally {
   if (ws) try { ws.close(); } catch {}
   if (browser) { browser.kill(); await sleep(300); }

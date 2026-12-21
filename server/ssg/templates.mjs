@@ -618,6 +618,7 @@ export function renderEncryptedArticlePage({
             ${post.pinned ? `<span class="pin-badge">${ICON_PIN}<span>置顶</span></span>` : ""}
             <span class="lock-badge">${ICON_LOCK}<span>已加密</span></span>
             <span class="meta-stat article-meta-date">${ICON_CAL}<time datetime="${escHtml(post.date)}">${escHtml(post.date)}</time></span>
+            <button type="button" class="encrypted-relock-btn" data-encrypted-relock="1" data-home-url="${escHtml(homeUrl)}" title="重新上锁并返回主页，下次查看需重新输入密码" hidden>${ICON_LOCK}<span>重新上锁</span></button>
           </div>
         </header>
 
