@@ -5,7 +5,7 @@ import { NodeSelection, Plugin, Selection, TextSelection } from "@tiptap/pm/stat
 import katex from "katex";
 import type MarkdownIt from "markdown-it";
 import { extractLatexPreamble } from "../../../shared/frontmatter-format";
-import { parseLatexPreamble } from "../../../shared/latex-preamble";
+import { parseLatexPreamble, type LatexMacroMap } from "../../../shared/latex-preamble";
 import { findClosingBackticks } from "../../wikilink/codeSpanGuard";
 import { createCtrlTapController, type CtrlTapKeyEvent } from "./ctrl-tap";
 
@@ -934,7 +934,7 @@ export interface MathOptions {
 
 function readDocLatexPreamble(doc: any): string {
   const first = doc?.firstChild;
-  if (first && first.type?.name === "frontmatter") {
+  if (first && (first.type?.name === "frontmatter" || first.type?.name === "slideFrontmatter")) {
     return extractLatexPreamble(String(first.attrs?.raw || ""));
   }
   return "";
@@ -1124,14 +1124,14 @@ export const Math = Extension.create<MathOptions>({
   addStorage() {
     return {
       preamble: "",
-      macros: {} as Record<string, string>,
+      macros: {} as LatexMacroMap,
       listeners: new Set<() => void>(),
     };
   },
   addProseMirrorPlugins() {
     const storage = this.storage as {
       preamble: string;
-      macros: Record<string, string>;
+      macros: LatexMacroMap;
       listeners: Set<() => void>;
     };
     const clickCb = this.options.onClick;
@@ -1333,13 +1333,13 @@ export const Math = Extension.create<MathOptions>({
             wrapper.dataset.type = "inline-math";
             wrapper.setAttribute("data-latex", node.attrs.latex);
             const mathStorage = (this.editor.storage as any)?.math as
-              | { macros?: Record<string, string>; listeners?: Set<() => void> }
+              | { macros?: LatexMacroMap; listeners?: Set<() => void> }
               | undefined;
             const renderMath = () => {
               try {
                 const docMacros = mathStorage?.macros;
-                const mergedMacros = {
-                  ...(baseOpts.macros as Record<string, string> | undefined),
+                const mergedMacros: LatexMacroMap = {
+                  ...(baseOpts.macros as LatexMacroMap | undefined),
                   ...(docMacros || {}),
                 };
                 katex.render(node.attrs.latex, wrapper, {
@@ -1423,13 +1423,13 @@ export const Math = Extension.create<MathOptions>({
             wrapper.setAttribute("data-latex", node.attrs.latex);
             wrapper.appendChild(innerWrapper);
             const mathStorage = (this.editor.storage as any)?.math as
-              | { macros?: Record<string, string>; listeners?: Set<() => void> }
+              | { macros?: LatexMacroMap; listeners?: Set<() => void> }
               | undefined;
             const renderMath = () => {
               try {
                 const docMacros = mathStorage?.macros;
-                const mergedMacros = {
-                  ...(baseOpts.macros as Record<string, string> | undefined),
+                const mergedMacros: LatexMacroMap = {
+                  ...(baseOpts.macros as LatexMacroMap | undefined),
                   ...(docMacros || {}),
                 };
                 katex.render(node.attrs.latex, innerWrapper, {

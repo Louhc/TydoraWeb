@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import katex from "katex";
+import type { LatexMacroMap } from "@shared/latex-preamble";
 import { AlertCircle, Check, Copy, Sigma, Trash2, X } from "lucide-react";
 
 export interface MathDialogState {
@@ -18,7 +19,7 @@ interface MathDialogProps {
   lockBlock?: boolean;
   canDelete?: boolean;
   readOnly?: boolean;
-  macros?: Record<string, string>;
+  macros?: LatexMacroMap;
   onConfirm: (latex: string, block: boolean) => void;
   onDelete?: () => void;
   onCancel: () => void;

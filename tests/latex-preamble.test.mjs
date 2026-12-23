@@ -88,3 +88,27 @@ test("renderTydoraMarkdown applies YAML latex preamble macros to inline & block 
     "Macros should not leak to documents without latex preamble",
   );
 });
+
+test("bbm and dsfont packages render \\mathbbm{1}, \\mathbbm{0}, \\mathbbm{a}, \\mathbbm{R}, and \\mathds{1} cleanly", () => {
+  const doc = [
+    "---",
+    "title: Indicator",
+    "latex: |",
+    "  \\usepackage{bbm, dsfont}",
+    "---",
+    "",
+    "指示函数 $\\mathbbm{1}_{A}(x)$、无花括号 $\\mathbbm 1$、数字 $\\mathbbm{0}$、小写 $\\mathbbm{a}$、大写 $\\mathbbm{R}$、dsfont $\\mathds{1}$ 与 $\\mathbbmss{1}$。",
+  ].join("\n");
+
+  const res = renderTydoraMarkdown(doc);
+  assert.equal(res.hasMath, true);
+  assert.equal(res.html.includes("katex-error"), false, `Unexpected katex-error: ${res.html}`);
+  assert.equal(res.html.includes("color:#cc0000"), false, `Unexpected undefined macro: ${res.html}`);
+  // \mathbbm{1} / \mathds{1} / \mathbbmss{1} 应展开为 1 + 负间距 + l 的双线 1，而非退化为普通 1
+  assert.match(res.html, /margin-right:-0\.2333em/);
+  // \mathbbm{R} 仍走原生 KaTeX mathbb
+  assert.match(res.html, /<span class="mord mathbb">R<\/span>/);
+  // \mathbbm{0} / \mathbbm{a} 映射到 Unicode 双线字符
+  assert.equal(res.html.includes("𝟘"), true);
+  assert.equal(res.html.includes("𝕒"), true);
+});

@@ -41,7 +41,7 @@ import {
   splitFrontmatter,
 } from "./tydora-format";
 import { extractFrontmatterTags, extractLatexPreamble } from "./frontmatter-format";
-import { parseLatexPreamble } from "./latex-preamble";
+import { parseLatexPreamble, type LatexMacroMap } from "./latex-preamble";
 import { decodePaperRef, PAPER_REF_SCHEME, type PaperRefAnchor } from "./paper-format";
 import type { ArticleTitleSource } from "./article-title";
 
@@ -468,7 +468,7 @@ function mathBlockRule(state: any, start: number, end: number, silent: boolean) 
   return true;
 }
 
-function renderKatex(latex: string, displayMode: boolean, macros?: Record<string, string>): string {
+function renderKatex(latex: string, displayMode: boolean, macros?: LatexMacroMap): string {
   try {
     return katex.renderToString(latex.trim(), {
       displayMode,

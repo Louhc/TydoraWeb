@@ -7,7 +7,7 @@ declare module "katex" {
     errorColor?: string;
     strict?: boolean | "ignore" | "warn" | "error";
     trust?: boolean;
-    macros?: Record<string, string>;
+    macros?: Record<string, string | ((context: any) => string)>;
     maxExpand?: number;
   }
   const katex: {

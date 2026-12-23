@@ -9,9 +9,12 @@
  *   并在 `unsupportedPackages` 中温和提示。
  */
 
+export type LatexMacroValue = string | ((context: any) => string);
+export type LatexMacroMap = Record<string, LatexMacroValue>;
+
 export interface LatexPreambleResult {
   /** 传给 KaTeX `options.macros` 的宏定义表 */
-  macros: Record<string, string>;
+  macros: LatexMacroMap;
   /** 已识别的内置或宏模拟 \usepackage 名称 */
   enabledPackages: string[];
   /** KaTeX 无法支持的 \usepackage 名称 */
@@ -41,16 +44,85 @@ const BUILTIN_PACKAGES = new Set([
   "latexsym",
 ]);
 
+const DOUBLE_STRUCK_LOWER: Record<string, string> = {
+  a: "𝕒",
+  b: "𝕓",
+  c: "𝕔",
+  d: "𝕕",
+  e: "𝕖",
+  f: "𝕗",
+  g: "𝕘",
+  h: "𝕙",
+  i: "𝕚",
+  j: "𝕛",
+  l: "𝕝",
+  m: "𝕞",
+  n: "𝕟",
+  o: "𝕠",
+  p: "𝕡",
+  q: "𝕢",
+  r: "𝕣",
+  s: "𝕤",
+  t: "𝕥",
+  u: "𝕦",
+  v: "𝕧",
+  w: "𝕨",
+  x: "𝕩",
+  y: "𝕪",
+  z: "𝕫",
+};
+
+const DOUBLE_STRUCK_DIGIT: Record<string, string> = {
+  "0": "𝟘",
+  "2": "𝟚",
+  "3": "𝟛",
+  "4": "𝟜",
+  "5": "𝟝",
+  "6": "𝟞",
+  "7": "𝟟",
+  "8": "𝟠",
+  "9": "𝟡",
+};
+
+/**
+ * 模拟 `bbm`（\mathbbm / \mathbbmss / \mathbbmtt）与 `dsfont`（\mathds）：
+ * KaTeX 原生 `\mathbb` 仅内置 A-Z 与 k，对 `\mathbb{1}` 等数字和小写字母会静默退化为普通字符。
+ * - `1` 使用纯 KaTeX 内置字形组合 `{\mathrm{1}\mkern-4.2mu\mathrm{l}}`，具备精确度量且不依赖系统字体；
+ * - `A-Z` / `k` 直接走 KaTeX 原生 `\mathbb`；
+ * - 其余数字与小写字母映射至 Unicode 双线字符并附 `\vphantom` 补齐高度度量。
+ */
+function expandBlackboardBold(context: { consumeArgs(n: number): Array<Array<{ text: string }>> }): string {
+  const argTokens = context.consumeArgs(1)[0];
+  if (!argTokens || argTokens.length === 0) return "";
+  const raw = [...argTokens]
+    .reverse()
+    .map((t) => t.text)
+    .join("");
+  if (/^[A-Za-z0-9]+$/.test(raw)) {
+    const parts = [...raw].map((ch) => {
+      if (ch === "1") return "{\\mathrm{1}\\mkern-4.2mu\\mathrm{l}}";
+      if ((ch >= "A" && ch <= "Z") || ch === "k") return `\\mathbb{${ch}}`;
+      if (DOUBLE_STRUCK_DIGIT[ch]) return `{\\vphantom{0}\\text{${DOUBLE_STRUCK_DIGIT[ch]}}}`;
+      if (DOUBLE_STRUCK_LOWER[ch]) return `{\\vphantom{x}\\text{${DOUBLE_STRUCK_LOWER[ch]}}}`;
+      return `\\mathbb{${ch}}`;
+    });
+    return parts.length > 1 ? `{${parts.join("")}}` : parts[0];
+  }
+  return `\\mathbb{${raw}}`;
+}
+
 /** 通过标准 KaTeX 宏模拟的常用数学宏包 */
-const EMULATED_PACKAGES: Record<string, Record<string, string>> = {
+const EMULATED_PACKAGES: Record<string, LatexMacroMap> = {
   bm: {
     "\\bm": "\\boldsymbol{#1}",
   },
   bbm: {
-    "\\mathbbm": "\\mathbb{#1}",
+    "\\mathbbm": expandBlackboardBold,
+    "\\mathbbmss": expandBlackboardBold,
+    "\\mathbbmtt": expandBlackboardBold,
   },
   dsfont: {
-    "\\mathds": "\\mathbb{#1}",
+    "\\mathds": expandBlackboardBold,
   },
   xspace: {
     "\\xspace": "",
@@ -146,7 +218,7 @@ function readMacroName(s: string, i: number): { name: string; end: number } | nu
 }
 
 export function parseLatexPreamble(preamble: string): LatexPreambleResult {
-  const macros: Record<string, string> = {};
+  const macros: LatexMacroMap = {};
   const enabledPackages: string[] = [];
   const unsupportedPackages: string[] = [];
   const warnings: string[] = [];
