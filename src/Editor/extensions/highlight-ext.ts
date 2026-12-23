@@ -62,33 +62,46 @@ export function applyMarkToInlineNodes(
     const { state } = editor;
     const type = state.schema.marks[markName];
     if (!type) return false;
-    const { from, to } = state.selection;
+    const { from, to, empty } = state.selection;
+    if (empty) return false;
     const tr = state.tr;
     let changed = false;
-    state.doc.nodesBetween(from, to, (node: any, pos: number) => {
+    state.doc.nodesBetween(from, to, (node: any, pos: number, parent: any) => {
       if (!node.isInline || node.isText) return true; // 只看行内**节点**（注音/图片等）
-      if (!node.type.allowsMarkType(type)) return true;
+      if (parent && !parent.type.allowsMarkType(type)) return false;
       const mark = attrs ? type.create(attrs) : null;
       const next = mark ? mark.addToSet(node.marks) : node.marks.filter((m: any) => m.type !== type);
       const same =
         next.length === node.marks.length && next.every((m: any, i: number) => m.eq(node.marks[i]));
-      if (same) return true;
-      tr.setNodeMarkup(pos, undefined, node.attrs, next);
+      if (!same) {
+        tr.setNodeMarkup(pos, undefined, node.attrs, next);
+        changed = true;
+      }
       /**
-       * ⚠️ 同时去掉**节点内部文本**上的同一个 mark ✓。
+       * ⚠️ 始终去掉**节点内部文本**上的同一个 mark ✓（即便外层节点已有该 mark 导致 same === true，
+       * 上一步 setMark 仍可能刚刚把 mark 加到了内部文本上）。
        *
-       * 否则会出现"两层高亮"✗：内层文本有 mark（`setMark` 加的 ✓）+ 外层节点也有 mark
+       * 否则会出现"两层叠加"✗：内层文本有 mark（`setMark` 加的 ✓）+ 外层节点也有 mark
        *（本函数加的 ✓）→ DOM 变成 `<mark><span class="md-ruby"><mark>控</mark></span></mark>`
-       * → 两层半透明叠加，看起来明显更深 ✗（用户实测："控"字似乎有两层高亮 ✓）。
-       * 序列化只有一层 ✓（会合并），所以这个现象只出现在渲染层 ✓。
+       * 或双层 `<strong>` / `<span class="md-underline">` ✗。
        */
       const innerFrom = pos + 1;
       const innerTo = pos + node.nodeSize - 1;
       if (innerTo > innerFrom) {
-        tr.removeMark(innerFrom, innerTo, type);
-        changed = true;
+        let hasInnerMark = false;
+        node.descendants((child: any) => {
+          if (child.isText && child.marks.some((m: any) => m.type === type)) {
+            hasInnerMark = true;
+            return false;
+          }
+          return true;
+        });
+        if (hasInnerMark) {
+          tr.removeMark(innerFrom, innerTo, type);
+          changed = true;
+        }
       }
-      return true;
+      return false;
     });
     if (changed) editor.view.dispatch(tr);
     return changed;

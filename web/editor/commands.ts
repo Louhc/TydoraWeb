@@ -16,6 +16,7 @@ import {
   type UnderlineStyleId,
 } from "@shared/palette";
 import { applyMarkToInlineNodes } from "@/Editor/extensions/highlight-ext";
+import { getSelectedRubyNode } from "@/Editor/extensions/ruby";
 import { getHighlighterColor, setHighlighterColor } from "@/Editor/highlighter";
 import { findLinkRangeAt } from "@/Editor/link-source";
 import type { WebSourceHandle } from "../web-source-editor";
@@ -54,16 +55,48 @@ export type BlockFormatKind =
   | "table"
   | "hr";
 
-function selectionHasMark(editor: Editor, name: string): boolean {
+export function selectionHasMark(
+  editor: Editor,
+  name: string,
+  attrs?: Record<string, any>,
+): boolean {
   const { from, to, empty } = editor.state.selection;
-  if (empty) return editor.isActive(name);
+  const type = editor.state.schema.marks[name];
+  if (!type) return false;
+  const matchesMark = (m: any): boolean => {
+    if (m.type !== type) return false;
+    if (!attrs) return true;
+    return Object.entries(attrs).every(([k, v]) => m.attrs?.[k] === v);
+  };
+  if (empty) {
+    if (attrs ? editor.isActive(name, attrs) : editor.isActive(name)) return true;
+    const $from = editor.state.selection.$from;
+    if ($from.parent.type.name === "ruby") {
+      return $from.parent.marks.some(matchesMark);
+    }
+    return false;
+  }
+  let found = false;
   let all = true;
   editor.state.doc.nodesBetween(from, to, (node) => {
-    if (node.isText && !node.marks.some((m) => m.type.name === name)) {
-      all = false;
+    if (!node.isInline) return true;
+    if (node.isText) {
+      found = true;
+      if (!node.marks.some(matchesMark)) {
+        all = false;
+      }
+      return false;
     }
+    if (node.type.name === "ruby") {
+      found = true;
+      if (!node.marks.some(matchesMark)) {
+        all = false;
+      }
+      return false;
+    }
+    return false;
   });
-  return all;
+  return found && all;
 }
 
 export function runInlineFormat(ctx: CommandContext, kind: InlineFormatKind): void {
@@ -200,7 +233,7 @@ export function toggleCurrentHighlight(ctx: CommandContext): void {
   }
   const ed = ctx.getEditor();
   if (!ed || ed.isDestroyed) return;
-  const removing = ed.isActive("highlight", { color: c });
+  const removing = selectionHasMark(ed, "highlight", { color: c });
   if (removing) {
     ed.chain().focus().unsetHighlight().run();
     applyMarkToInlineNodes(ed, "highlight", null);
@@ -227,7 +260,7 @@ export function runUnderline(ctx: CommandContext, style: UnderlineStyleId): void
   const ed = ctx.getEditor();
   if (!ed || ed.isDestroyed) return;
   window.dispatchEvent(new CustomEvent("underline-style-changed", { detail: { style } }));
-  if (ed.isActive("underline", { style })) {
+  if (selectionHasMark(ed, "underline", { style })) {
     ed.chain().focus().unsetMark("underline").run();
     applyMarkToInlineNodes(ed, "underline", null);
   } else {
@@ -263,16 +296,14 @@ export function runInsertRuby(ctx: CommandContext): void {
   const ed = ctx.getEditor();
   if (!ed || ed.isDestroyed) return;
   const { from, to } = ed.state.selection;
-  const $from = ed.state.doc.resolve(from);
-  if ($from.parent.type.name === "ruby") {
-    const rubyPos = $from.before();
-    const rubyNode = $from.parent;
+  const selectedRuby = getSelectedRubyNode(ed.state);
+  if (selectedRuby) {
     window.dispatchEvent(
       new CustomEvent("ruby-dialog-open", {
         detail: {
-          base: rubyNode.textContent ?? "",
-          rt: String(rubyNode.attrs?.rt ?? ""),
-          pos: rubyPos,
+          base: selectedRuby.node.textContent ?? "",
+          rt: String(selectedRuby.node.attrs?.rt ?? ""),
+          pos: selectedRuby.pos,
         },
       }),
     );

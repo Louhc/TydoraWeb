@@ -40,6 +40,7 @@ import {
   runInsertRuby,
   runTextColor,
   runUnderline,
+  selectionHasMark,
   uploadAndInsertImage,
   type CommandContext,
 } from "../../editor/commands";
@@ -147,9 +148,9 @@ function readActiveFormats(ed: Editor | null): ActiveFormats {
     }
   }
   return {
-    bold: ed.isActive("bold"),
-    italic: ed.isActive("italic"),
-    strike: ed.isActive("strike"),
+    bold: selectionHasMark(ed, "bold"),
+    italic: selectionHasMark(ed, "italic"),
+    strike: selectionHasMark(ed, "strike"),
     code: ed.isActive("code"),
     link: ed.isActive("link"),
     headingLevel,
@@ -158,9 +159,9 @@ function readActiveFormats(ed: Editor | null): ActiveFormats {
     task: ed.isActive("taskList"),
     quote: ed.isActive("blockquote"),
     codeblock: ed.isActive("codeBlock"),
-    underline: ed.isActive("underline"),
-    textColor: ed.isActive("textColor"),
-    highlight: ed.isActive("highlight"),
+    underline: selectionHasMark(ed, "underline"),
+    textColor: selectionHasMark(ed, "textColor"),
+    highlight: selectionHasMark(ed, "highlight"),
   };
 }
 
@@ -662,7 +663,7 @@ export default function FormatToolbar({
         expanded={popover?.kind === "hl"}
         onClick={(e) => togglePopover("hl", 176, e)}
       />
-      <ToolBtn {...toolProps} icon={FileText} tip="插入注音（Ruby）" onClick={() => runInsertRuby(cmdCtx)} />
+      <ToolBtn {...toolProps} icon={FileText} tip="插入注音（Ruby）" shortcut="⌘G" onClick={() => runInsertRuby(cmdCtx)} />
 
       {/* 零延迟自定义悬浮提示（含快捷键角标） */}
       {tooltip &&

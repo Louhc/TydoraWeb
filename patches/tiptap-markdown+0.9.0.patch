@@ -81,7 +81,7 @@ index da5639e..a23a359 100644
 +    this.atoms = [];
    }
    render(node, parent, index) {
-+    const atomFrom = node.isInline && !node.isText && node.isLeaf ? this.out.length : -1;
++    const atomFrom = node.isInline && !node.isText ? this.out.length : -1;
      super.render(node, parent, index);
 +    // 只记「写出了非空白内容」的行内叶子节点：写空白的（尾随 hardBreak）不需要保护
 +    if (atomFrom >= 0 && this.out.slice(atomFrom).trim().length > 0) {
@@ -223,7 +223,7 @@ index b682117..0a40cbc 100644
 +      this.atoms = [];
      }
      render(node, parent, index) {
-+      const atomFrom = node.isInline && !node.isText && node.isLeaf ? this.out.length : -1;
++      const atomFrom = node.isInline && !node.isText ? this.out.length : -1;
        super.render(node, parent, index);
 +      // 只记「写出了非空白内容」的行内叶子节点：写空白的（尾随 hardBreak）不需要保护
 +      if (atomFrom >= 0 && this.out.slice(atomFrom).trim().length > 0) {

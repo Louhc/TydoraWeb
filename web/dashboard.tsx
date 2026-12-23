@@ -36,6 +36,7 @@ import { BLOG_FRONTEND_URL, IS_DEMO, getNoteDisplayTitle, notesApi } from "./api
 import type { CodeTheme } from "@/themes/codeThemes";
 import {
   runInsertLink,
+  runInsertRuby,
   uploadAndInsertImage,
   type CommandContext,
   type EditorMode,
@@ -397,6 +398,36 @@ function Workspace({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [layout.setRightOpen, setRightTab, mode, handleChangeMode, handleSaveNow, creating, store.activeSlug, store.readOnly, toast, isSlides, exportFormat, docExportFormat, xhsOpen]);
+
+  // Ruby 快捷键（Ctrl+G）：在捕获阶段拦截，优先级高于浏览器默认「查找下一个」快捷键
+  useEffect(() => {
+    const onRubyShortcut = (e: KeyboardEvent) => {
+      if (e.isComposing || e.altKey || e.shiftKey) return;
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "g") return;
+      if (exportFormat || docExportFormat || xhsOpen || settingsOpen) return;
+      if (document.querySelector('[role="dialog"], dialog[open]')) {
+        e.preventDefault();
+        return;
+      }
+      const active = document.activeElement;
+      const inPlainInput =
+        active instanceof HTMLElement &&
+        (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+      if (inPlainInput) return;
+      if (!creating && store.activeSlug && !store.readOnly) {
+        e.preventDefault();
+        e.stopPropagation();
+        runInsertRuby({
+          mode,
+          getEditor: () => editorRef.current?.getEditor() ?? null,
+          getSource: () => sourceRef.current,
+          onToast: toast,
+        });
+      }
+    };
+    window.addEventListener("keydown", onRubyShortcut, true);
+    return () => window.removeEventListener("keydown", onRubyShortcut, true);
+  }, [mode, creating, store.activeSlug, store.readOnly, toast, exportFormat, docExportFormat, xhsOpen, settingsOpen]);
 
   useEffect(() => {
     if (!layout.isMobile || (!layout.leftOpen && !layout.rightOpen)) return;

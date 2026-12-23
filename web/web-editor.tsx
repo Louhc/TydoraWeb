@@ -31,7 +31,7 @@ import { CodeBlockLowlight } from "@tiptap/extension-code-block-lowlight";
 import { common, createLowlight } from "lowlight";
 import { TextColor } from "@/Editor/extensions/text-color";
 import { FontFamily } from "@/Editor/extensions/font-family";
-import { TydoraHighlight } from "@/Editor/extensions/highlight-ext";
+import { applyMarkToInlineNodes, TydoraHighlight } from "@/Editor/extensions/highlight-ext";
 import { Markdown } from "tiptap-markdown";
 import {
   Math as MathExtension,
@@ -71,7 +71,7 @@ import {
   mdOffsetToPmPos,
   pmPosToMdOffset,
 } from "@/Editor/markdown-position-map";
-import type { ModeSyncAnchor } from "./editor/commands";
+import { selectionHasMark, type ModeSyncAnchor } from "./editor/commands";
 import { isSafeNavigableHref } from "./features/overlays/LinkDialog";
 import { DARK_CODE_VARS } from "./state/useTheme";
 import { extractRawFrontmatterBlock } from "@shared/frontmatter-format";
@@ -229,9 +229,60 @@ export function buildWebExtensions(opts?: {
         };
       },
     }),
-    Bold,
-    Italic,
-    Strike,
+    Bold.extend({
+      addKeyboardShortcuts() {
+        const parentShortcuts = this.parent?.() ?? {};
+        const wrapped: Record<string, () => boolean> = {};
+        for (const key of Object.keys(parentShortcuts)) {
+          wrapped[key] = () => {
+            const ed = this.editor;
+            const apply = !selectionHasMark(ed, "bold");
+            const ok = apply
+              ? ed.chain().focus().setBold().run()
+              : ed.chain().focus().unsetBold().run();
+            applyMarkToInlineNodes(ed, "bold", apply ? {} : null);
+            return ok;
+          };
+        }
+        return wrapped;
+      },
+    }),
+    Italic.extend({
+      addKeyboardShortcuts() {
+        const parentShortcuts = this.parent?.() ?? {};
+        const wrapped: Record<string, () => boolean> = {};
+        for (const key of Object.keys(parentShortcuts)) {
+          wrapped[key] = () => {
+            const ed = this.editor;
+            const apply = !selectionHasMark(ed, "italic");
+            const ok = apply
+              ? ed.chain().focus().setItalic().run()
+              : ed.chain().focus().unsetItalic().run();
+            applyMarkToInlineNodes(ed, "italic", apply ? {} : null);
+            return ok;
+          };
+        }
+        return wrapped;
+      },
+    }),
+    Strike.extend({
+      addKeyboardShortcuts() {
+        const parentShortcuts = this.parent?.() ?? {};
+        const wrapped: Record<string, () => boolean> = {};
+        for (const key of Object.keys(parentShortcuts)) {
+          wrapped[key] = () => {
+            const ed = this.editor;
+            const apply = !selectionHasMark(ed, "strike");
+            const ok = apply
+              ? ed.chain().focus().setStrike().run()
+              : ed.chain().focus().unsetStrike().run();
+            applyMarkToInlineNodes(ed, "strike", apply ? {} : null);
+            return ok;
+          };
+        }
+        return wrapped;
+      },
+    }),
     // 禁用 @tiptap/extension-code 自带 markInputRule（多字符 IME 一次性提交 `` `中文` `` 时
     // 其 textEnd 计算越界会抛 TypeError: Cannot read properties of undefined (reading 'nodeSize')）；
     // 行内代码即时识别统一由 TemplateLive 在 appendTransaction 中安全处理（兼容单字、IME 与 `` 左移填字）。
@@ -951,13 +1002,33 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     [editor],
   );
 
-  const handleContextMenu = (e: React.MouseEvent) => {
-    const anchor = (e.target as HTMLElement | null)?.closest?.("a:not(.wiki-link)") as HTMLAnchorElement | null;
+  const getNavigableAnchorHref = (target: EventTarget | null): string | null => {
+    const anchor = (target as HTMLElement | null)?.closest?.("a:not(.wiki-link)") as HTMLAnchorElement | null;
     const rawHref = anchor?.getAttribute("href")?.trim() || "";
-    if (anchor && isSafeNavigableHref(rawHref)) {
+    return anchor && isSafeNavigableHref(rawHref) ? rawHref : null;
+  };
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (e.button === 1 && getNavigableAnchorHref(e.target)) {
+      e.preventDefault();
+    }
+  };
+
+  const handleAuxClick = (e: React.MouseEvent) => {
+    if (e.button !== 1) return;
+    const href = getNavigableAnchorHref(e.target);
+    if (!href) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.open(href, "_blank", "noopener,noreferrer");
+  };
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    const href = getNavigableAnchorHref(e.target);
+    if (href) {
       e.preventDefault();
       e.stopPropagation();
-      window.open(rawHref, "_blank", "noopener,noreferrer");
+      window.open(href, "_blank", "noopener,noreferrer");
       return;
     }
     if (!editable || !onContextMenu) return;
@@ -966,7 +1037,13 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
   };
 
   return (
-    <div ref={hostRef} className="h-full flex flex-col min-h-0" onContextMenu={handleContextMenu}>
+    <div
+      ref={hostRef}
+      className="h-full flex flex-col min-h-0"
+      onMouseDown={handleMouseDown}
+      onAuxClick={handleAuxClick}
+      onContextMenu={handleContextMenu}
+    >
       <div
         ref={scrollerRef}
         className={`tiptap-editor${showLineNumbers ? "" : " hide-ir-line-numbers"} flex-1 min-h-0 relative`}
