@@ -52,6 +52,7 @@ test("paper frontmatter parses with coexisting fields and patches only the paper
     { venue: "CRYPTO" },
     { doi: "10.1000/new" },
     { arxivId: "2601.00002" },
+    { eprintId: "2025/1234" },
     { readingProgress: { pageIndex: 9, offsetRatio: 0.5 } },
   ];
   for (const patch of patches) {

@@ -45,16 +45,6 @@ export default function PdfPageView({
   }, [pageNumber, registerPage]);
 
   useEffect(() => {
-    setLayoutViewport((previous) => {
-      if (!previous || (previous.scale === scale && previous.rotation === rotation)) return previous;
-      const quarterTurn = Math.abs(rotation - previous.rotation) % 180 !== 0;
-      const baseWidth = (quarterTurn ? previous.height : previous.width) / previous.scale;
-      const baseHeight = (quarterTurn ? previous.width : previous.height) / previous.scale;
-      return { width: baseWidth * scale, height: baseHeight * scale, scale, rotation };
-    });
-  }, [scale, rotation]);
-
-  useEffect(() => {
     if (!visible) {
       setViewport(null);
       const canvas = canvasRef.current;
@@ -146,6 +136,21 @@ export default function PdfPageView({
     ? highlight.rects.map((rect) => pdfRectToOverlay(rect, viewport))
     : [];
 
+  const baseDimensions = layoutViewport
+    ? (() => {
+        const quarterTurn = Math.abs(rotation - layoutViewport.rotation) % 180 !== 0;
+        return {
+          width: (quarterTurn ? layoutViewport.height : layoutViewport.width) / layoutViewport.scale,
+          height: (quarterTurn ? layoutViewport.width : layoutViewport.height) / layoutViewport.scale,
+        };
+      })()
+    : {
+        width: rotation % 180 !== 0 ? 792 : 612,
+        height: rotation % 180 !== 0 ? 612 : 792,
+      };
+  const pageWidth = baseDimensions.width * scale;
+  const pageHeight = baseDimensions.height * scale;
+
   return (
     <div
       ref={hostRef}
@@ -153,8 +158,8 @@ export default function PdfPageView({
       data-page-index={pageNumber - 1}
       data-anchor-target={highlight ? "true" : undefined}
       style={{
-        width: layoutViewport ? `${layoutViewport.width}px` : `${612 * scale}px`,
-        height: layoutViewport ? `${layoutViewport.height}px` : `${792 * scale}px`,
+        width: `${pageWidth}px`,
+        height: `${pageHeight}px`,
       }}
       onMouseUp={onSelectText}
     >

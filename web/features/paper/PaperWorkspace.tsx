@@ -8,7 +8,6 @@ import {
   type PaperReadingProgress,
   type PaperRefAnchor,
 } from "@shared/paper-format";
-import { notesApi } from "../../api/notesApi";
 import type { EditorMode } from "../../editor/commands";
 import type { WebEditorHandle } from "../../web-editor";
 import type { WebSourceHandle } from "../../web-source-editor";
@@ -25,6 +24,7 @@ interface PaperWorkspaceProps {
   editorRef: RefObject<WebEditorHandle | null>;
   sourceRef: RefObject<WebSourceHandle | null>;
   onChange: (md: string) => void;
+  onUploadPdf: (file: File) => Promise<void>;
   onToast: (message: string, type?: "success" | "info" | "danger") => void;
   children: ReactNode;
 }
@@ -46,6 +46,7 @@ export default function PaperWorkspace({
   editorRef,
   sourceRef,
   onChange,
+  onUploadPdf,
   onToast,
   children,
 }: PaperWorkspaceProps) {
@@ -184,21 +185,6 @@ export default function PaperWorkspace({
     return () => window.removeEventListener("paper-ref-click", onPaperRefClick);
   }, [onToast, selectMobilePane]);
 
-  const uploadPdf = useCallback(async (file: File) => {
-    try {
-      const uploaded = await notesApi.uploadPaperPdf(slug, file);
-      changeMeta({
-        pdfUrl: uploaded.url,
-        pdfHash: uploaded.pdfHash,
-        pageCount: null,
-        readingProgress: { pageIndex: 0, offsetRatio: 0 },
-      });
-      onToast("PDF 已保存到 Assets；旧版 PDF 资产保留，旧引用会按哈希校验。", "success");
-    } catch (error) {
-      onToast(`PDF 上传失败：${(error as Error).message}`, "danger");
-    }
-  }, [changeMeta, onToast, slug]);
-
   const applyNoteWidth = useCallback((value: number, remember = true) => {
     const root = rootRef.current;
     const width = root ? root.clientWidth - 9 : 0;
@@ -323,7 +309,7 @@ export default function PaperWorkspace({
           meta={meta}
           readOnly={readOnly}
           onMetaChange={changeMeta}
-          onUpload={uploadPdf}
+          onUpload={onUploadPdf}
           onToast={onToast}
           onBeforeInteract={captureEditorSelection}
           onCreateAnchor={insertAnchor}

@@ -263,6 +263,23 @@ function Workspace({
 
   const creating = composeDir !== null;
   const paperMeta = useMemo(() => parsePaperMeta(store.md), [store.md]);
+  const latestMdRef = useRef(store.md);
+  latestMdRef.current = store.md;
+  const handleUploadPaperPdf = useCallback(async (file: File) => {
+    if (!store.activeSlug || store.readOnly) return;
+    try {
+      const uploaded = await notesApi.uploadPaperPdf(store.activeSlug, file);
+      store.editMd(updatePaperMeta(latestMdRef.current, {
+        pdfUrl: uploaded.url,
+        pdfHash: uploaded.pdfHash,
+        pageCount: null,
+        readingProgress: { pageIndex: 0, offsetRatio: 0 },
+      }));
+      toast("PDF 已保存到 Assets；旧版 PDF 资产保留，旧引用会按哈希校验。", "success");
+    } catch (error) {
+      toast(`PDF 上传失败：${(error as Error).message}`, "danger");
+    }
+  }, [store.activeSlug, store.editMd, store.readOnly, toast]);
   const isSlides = useMemo(() => parseFrontmatter(store.md).kind === "slides", [store.md]);
   const mathMacros = useMemo(() => {
     const preamble = extractLatexPreamble(store.md);
@@ -1306,6 +1323,7 @@ function Workspace({
                 editorRef={editorRef}
                 sourceRef={sourceRef}
                 onChange={store.editMd}
+                onUploadPdf={handleUploadPaperPdf}
                 onToast={toast}
               >
                 {editorContent}
@@ -1451,6 +1469,9 @@ function Workspace({
         }}
         onAddFrontmatter={store.addFrontmatter}
         onHydrateIndexes={() => void store.hydrateUnindexedNotes()}
+        isPaper={Boolean(paperMeta)}
+        hasPaperPdf={Boolean(paperMeta?.pdfUrl)}
+        onReplacePaperPdf={paperMeta ? handleUploadPaperPdf : undefined}
       />
       <SettingsModal
         open={settingsOpen}

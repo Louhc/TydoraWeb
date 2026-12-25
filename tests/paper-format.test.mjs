@@ -5,6 +5,8 @@ import {
   createPaperMeta,
   decodePaperRef,
   encodePaperRef,
+  iacrEprintHref,
+  normalizeIacrEprintId,
   parseFrontmatter,
   parsePaperMeta,
   parseTydoraDocument,
@@ -79,6 +81,7 @@ test("PaperMeta round trips and preserves unrelated frontmatter and body", () =>
     venue: "CRYPTO",
     doi: "10.1000/example",
     arxivId: "2501.00001",
+    eprintId: "2025/1234",
     pdfUrl: "/assets/papers/generated/a.pdf",
     pdfHash: "a".repeat(64),
     pageCount: 12,
@@ -101,6 +104,24 @@ test("PaperMeta round trips and preserves unrelated frontmatter and body", () =>
   assert.equal(updated.split("\n").filter((line) => line.startsWith("paper:")).length, 1);
   assert.match(updated, /custom: 未识别字段/);
   assert.equal(updated.split("## 阅读笔记")[1], "\n");
+});
+
+test("IACR ePrint ID normalizes full URLs, PDF links and prefixes safely", () => {
+  assert.equal(normalizeIacrEprintId("2025/1234"), "2025/1234");
+  assert.equal(normalizeIacrEprintId("https://eprint.iacr.org/2025/1234"), "2025/1234");
+  assert.equal(normalizeIacrEprintId("https://eprint.iacr.org/2025/1234.pdf"), "2025/1234");
+  assert.equal(normalizeIacrEprintId("http://eprint.iacr.org/2024/042/"), "2024/042");
+  assert.equal(normalizeIacrEprintId("eprint.iacr.org/2025/999#page=2"), "2025/999");
+  assert.equal(normalizeIacrEprintId("IACR 2025/1234"), "2025/1234");
+  assert.equal(normalizeIacrEprintId("ePrint: 2025/1234"), "2025/1234");
+  assert.equal(iacrEprintHref("https://eprint.iacr.org/2025/1234.pdf"), "https://eprint.iacr.org/2025/1234");
+  assert.equal(iacrEprintHref("not-an-id"), "");
+
+  // Legacy notes without eprintId still parse cleanly with empty eprintId
+  const legacyPaper = setPaperMeta("正文", createPaperMeta("Legacy")).replace(',"eprintId":""', "");
+  assert.equal(parsePaperMeta(legacyPaper)?.eprintId, "");
+  const patched = updatePaperMeta(legacyPaper, { eprintId: "https://eprint.iacr.org/2025/1234.pdf" });
+  assert.equal(parsePaperMeta(patched)?.eprintId, "2025/1234");
 });
 
 test("paper notes can be created without PDF and with a custom template", () => {

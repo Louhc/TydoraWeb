@@ -161,6 +161,55 @@ async function checkPdfHorizontalLockAndCenter(cdp, label) {
   assert.equal(zoomed.scrollLeft, 0, `${label} zoomed: scrollLeft must remain 0: ${JSON.stringify(zoomed)}`);
   assert(Math.abs(zoomed.centerDelta) <= 2, `${label} zoomed: page must stay centered when zoomed in: ${JSON.stringify(zoomed)}`);
   console.log(`[PASS] ${label}: overflowX=hidden, scrollLeft=0, fit centerDelta=${before.centerDelta}px, zoomed(${zoomed.pageWidth}px > ${zoomed.scrollerClientWidth}px) centerDelta=${zoomed.centerDelta}px`);
+
+  // Verify Ctrl+wheel zoom & vertical center preservation
+  await cdp.eval(`document.querySelector('.pdf-toolbar button[title="适应宽度"]').click()`);
+  await sleep(180);
+  const centerBefore = await cdp.eval(`(() => {
+    const scroller = document.querySelector('.pdf-scroller');
+    const page2 = document.querySelector('.pdf-page[data-page-index="2"]');
+    scroller.scrollTop = Math.max(0, page2.offsetTop + page2.offsetHeight * 0.5 - scroller.clientHeight / 2);
+    const centerY = scroller.scrollTop + scroller.clientHeight / 2;
+    return {
+      ratio: (centerY - page2.offsetTop) / page2.offsetHeight,
+      zoomText: document.querySelector('.pdf-zoom-label').textContent.trim(),
+      visualScale: window.visualViewport?.scale ?? 1,
+    };
+  })()`);
+  await sleep(120);
+  // Ctrl+wheel up (modifiers: 2 = Ctrl) -> zoom in
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: pt.x, y: pt.y, deltaX: 0, deltaY: -120, modifiers: 2 });
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: pt.x, y: pt.y, deltaX: 0, deltaY: -120, modifiers: 2 });
+  await sleep(220);
+  const centerAfterIn = await cdp.eval(`(() => {
+    const scroller = document.querySelector('.pdf-scroller');
+    const page2 = document.querySelector('.pdf-page[data-page-index="2"]');
+    const centerY = scroller.scrollTop + scroller.clientHeight / 2;
+    return {
+      ratio: (centerY - page2.offsetTop) / page2.offsetHeight,
+      zoomText: document.querySelector('.pdf-zoom-label').textContent.trim(),
+      visualScale: window.visualViewport?.scale ?? 1,
+    };
+  })()`);
+  assert(parseInt(centerAfterIn.zoomText, 10) > parseInt(centerBefore.zoomText, 10), `${label} Ctrl+wheel up did not zoom PDF: ${JSON.stringify({ centerBefore, centerAfterIn })}`);
+  assert.equal(centerAfterIn.visualScale, 1, `${label} browser page zoomed unexpectedly`);
+  assert(Math.abs(centerAfterIn.ratio - centerBefore.ratio) <= 0.025, `${label} vertical center drifted on zoom in: ${JSON.stringify({ centerBefore, centerAfterIn })}`);
+
+  // Ctrl+wheel down -> zoom out
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: pt.x, y: pt.y, deltaX: 0, deltaY: 120, modifiers: 2 });
+  await sleep(220);
+  const centerAfterOut = await cdp.eval(`(() => {
+    const scroller = document.querySelector('.pdf-scroller');
+    const page2 = document.querySelector('.pdf-page[data-page-index="2"]');
+    const centerY = scroller.scrollTop + scroller.clientHeight / 2;
+    return {
+      ratio: (centerY - page2.offsetTop) / page2.offsetHeight,
+      zoomText: document.querySelector('.pdf-zoom-label').textContent.trim(),
+    };
+  })()`);
+  assert(parseInt(centerAfterOut.zoomText, 10) < parseInt(centerAfterIn.zoomText, 10), `${label} Ctrl+wheel down did not zoom out PDF: ${JSON.stringify({ centerAfterIn, centerAfterOut })}`);
+  assert(Math.abs(centerAfterOut.ratio - centerBefore.ratio) <= 0.025, `${label} vertical center drifted on zoom out: ${JSON.stringify({ centerBefore, centerAfterOut })}`);
+  console.log(`[PASS] ${label} Ctrl+wheel zoom (${centerBefore.zoomText} -> ${centerAfterIn.zoomText} -> ${centerAfterOut.zoomText}) kept center ratio (${centerBefore.ratio.toFixed(3)} -> ${centerAfterIn.ratio.toFixed(3)} -> ${centerAfterOut.ratio.toFixed(3)})`);
 }
 
 async function main() {
@@ -312,21 +361,50 @@ async function main() {
 
     await checkPdfHorizontalLockAndCenter(cdp, "Backend editor continuous");
 
-    // Switch backend to single-page mode and re-verify centering when zoomed
-    await cdp.eval(`document.querySelector('.pdf-toolbar button[title="切换单页模式"]').click()`);
-    await cdp.waitFor(`document.querySelector('.pdf-scroller.single .pdf-page[data-page-index="0"] .textLayer span')`, "backend single page");
-    const singleZoomed = await cdp.eval(`(() => {
-      const scroller = document.querySelector('.pdf-scroller');
-      const page = document.querySelector('.pdf-page[data-page-index="0"]');
-      const sr = scroller.getBoundingClientRect();
-      const pr = page.getBoundingClientRect();
-      const scrollerCenter = sr.left + scroller.clientWidth / 2;
-      const pageCenter = pr.left + pr.width / 2;
-      return { scrollLeft: scroller.scrollLeft, centerDelta: Math.round((pageCenter - scrollerCenter) * 10) / 10, pageWidth: Math.round(pr.width), scrollerClientWidth: scroller.clientWidth };
+    // Verify simplified backend toolbar, open-in-new-tab, selection menu with 页引用, and RightDrawer 替换 PDF
+    const toolbarAudit = await cdp.eval(`(() => {
+      const tb = document.querySelector('.paper-pdf-pane .pdf-toolbar');
+      const labels = Array.from(tb.querySelectorAll('button, a')).map((el) => el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent.trim());
+      const openLink = tb.querySelector('a[title="在新标签页打开 PDF"]');
+      return {
+        labels,
+        hasOpenLink: Boolean(openLink && openLink.getAttribute('target') === '_blank' && openLink.getAttribute('href')?.includes('.pdf')),
+      };
     })()`);
-    assert.equal(singleZoomed.scrollLeft, 0);
-    assert(Math.abs(singleZoomed.centerDelta) <= 2, `Backend single mode not centered: ${JSON.stringify(singleZoomed)}`);
-    console.log(`[PASS] Backend editor single mode: scrollLeft=0, centerDelta=${singleZoomed.centerDelta}px`);
+    assert(toolbarAudit.hasOpenLink, `Missing open-in-new-tab link: ${JSON.stringify(toolbarAudit)}`);
+    for (const removed of ["全文搜索", "缩略图导航", "顺时针旋转", "切换单页模式", "将当前页作为定位按钮插入笔记", "在 PDF 上拖选区域并插入笔记", "替换 PDF", "更多 PDF 工具"]) {
+      assert(!toolbarAudit.labels.includes(removed), `Removed button still present: ${removed} in ${JSON.stringify(toolbarAudit.labels)}`);
+    }
+
+    // Select text on currently visible page 2 -> selection popup should include 页引用
+    await cdp.waitFor(`!!document.querySelector('.paper-pdf-pane .pdf-page[data-page-index="2"] .textLayer span')`, "page 2 textLayer");
+    const selectionMenu = await cdp.eval(`(() => {
+      const span = document.querySelector('.paper-pdf-pane .pdf-page[data-page-index="2"] .textLayer span');
+      const range = document.createRange();
+      range.selectNodeContents(span);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      span.closest('.pdf-page').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      return true;
+    })()`);
+    assert(selectionMenu);
+    await cdp.waitFor(`!!document.querySelector('.pdf-selection-toolbar')`, "selection popup");
+    const popupButtons = await cdp.eval(`Array.from(document.querySelectorAll('.pdf-selection-toolbar button')).map((b) => b.textContent.trim())`);
+    assert.deepEqual(popupButtons, ["添加到笔记", "页引用", "复制原文"], `Unexpected selection popup buttons: ${JSON.stringify(popupButtons)}`);
+    await cdp.eval(`Array.from(document.querySelectorAll('.pdf-selection-toolbar button')).find((b) => b.textContent.includes('页引用')).click()`);
+    await cdp.waitFor(`!document.querySelector('.pdf-selection-toolbar')`, "selection popup closed after 页引用");
+
+    // Verify 替换 PDF is in RightDrawer 文档 tab
+    await cdp.eval(`(() => {
+      const toggle = document.querySelector('button[title*="右侧"], button[aria-label*="右侧"]');
+      const drawer = document.querySelector('aside[aria-label="右侧工作栏"]');
+      if (drawer && drawer.getBoundingClientRect().width < 50 && toggle) toggle.click();
+    })()`);
+    await sleep(150);
+    await cdp.eval(`Array.from(document.querySelectorAll('aside[aria-label="右侧工作栏"] button')).find((b) => b.textContent.trim() === '文档')?.click()`);
+    await cdp.waitFor(`!!document.querySelector('aside[aria-label="右侧工作栏"] [data-replace-paper-pdf="1"]')?.textContent.includes('替换 PDF')`, "RightDrawer 替换 PDF button");
+    console.log(`[PASS] Backend toolbar simplified (${toolbarAudit.labels.join(", ")}), selection popup has 页引用, RightDrawer 文档 tab has 替换 PDF`);
 
     assert.equal(cdp.errors.length, 0, `Runtime exceptions: ${JSON.stringify(cdp.errors)}`);
     console.log("[ALL PASS] Paper scroll lock & horizontal center verification succeeded.");

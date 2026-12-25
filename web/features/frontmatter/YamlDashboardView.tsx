@@ -39,6 +39,7 @@ import {
   type GenericFrontmatterField,
 } from "@shared/frontmatter-format";
 import { parseLatexPreamble } from "@shared/latex-preamble";
+import { iacrEprintHref, normalizeIacrEprintId } from "@shared/paper-format";
 import {
   patchSlideDeckMeta,
   SLIDE_ASPECT_RATIOS,
@@ -206,29 +207,38 @@ function ChipEditor({ items, onChange, addLabel, disabled }: ChipEditorProps) {
 }
 
 interface ExternalIdProps {
-  kind: "doi" | "arxivId";
+  kind: "eprintId" | "doi" | "arxivId";
   value: string;
   disabled: boolean;
   onCommit: (value: string) => void;
 }
 
 function ExternalIdField({ kind, value, disabled, onCommit }: ExternalIdProps) {
-  const label = kind === "doi" ? "DOI" : "arXiv";
-  const href = kind === "doi"
-    ? `https://doi.org/${value}`
-    : `https://arxiv.org/abs/${encodeURIComponent(value)}`;
+  const label = kind === "eprintId" ? "IACR" : kind === "doi" ? "DOI" : "arXiv";
+  const ariaLabel = kind === "eprintId" ? "IACR ePrint" : label;
+  const placeholder = kind === "eprintId" ? "2025/1234" : kind === "doi" ? "10.…" : "2601.…";
+  const href = !value
+    ? ""
+    : kind === "eprintId"
+      ? iacrEprintHref(value)
+      : kind === "doi"
+        ? `https://doi.org/${value}`
+        : `https://arxiv.org/abs/${encodeURIComponent(value)}`;
+  const handleCommit = (next: string) => {
+    onCommit(kind === "eprintId" ? normalizeIacrEprintId(next) : next);
+  };
   return (
     <span className={`fm-external-id ${value ? "has-value" : ""}`}>
       <InlineEdit
         value={value}
-        onCommit={onCommit}
-        ariaLabel={label}
-        placeholder={kind === "doi" ? "10.…" : "2601.…"}
+        onCommit={handleCommit}
+        ariaLabel={ariaLabel}
+        placeholder={placeholder}
         display={value ? `${label} ${value}` : `+ ${label}`}
         disabled={disabled}
       />
-      {value && (
-        <a href={href} target="_blank" rel="noreferrer" aria-label={`打开 ${label}`} title={href}>
+      {href && (
+        <a href={href} target="_blank" rel="noreferrer" aria-label={`打开 ${ariaLabel}`} title={href}>
           <ExternalLink aria-hidden="true" />
         </a>
       )}
@@ -760,8 +770,11 @@ export default function YamlDashboardView({ node, editor, extension, updateAttri
                 disabled={!editable}
               />
             </div>
-            <ExternalIdField kind="doi" value={paper.doi} disabled={!editable} onCommit={(doi) => patchPaper({ doi })} />
-            <ExternalIdField kind="arxivId" value={paper.arxivId} disabled={!editable} onCommit={(arxivId) => patchPaper({ arxivId })} />
+            <div className="fm-paper-external-ids">
+              <ExternalIdField kind="eprintId" value={paper.eprintId} disabled={!editable} onCommit={(eprintId) => patchPaper({ eprintId })} />
+              <ExternalIdField kind="doi" value={paper.doi} disabled={!editable} onCommit={(doi) => patchPaper({ doi })} />
+              <ExternalIdField kind="arxivId" value={paper.arxivId} disabled={!editable} onCommit={(arxivId) => patchPaper({ arxivId })} />
+            </div>
           </div>
           <div className="fm-paper-authors">
             <span>作者</span>

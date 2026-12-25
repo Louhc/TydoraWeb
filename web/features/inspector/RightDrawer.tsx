@@ -9,10 +9,12 @@ import {
   Image as ImageIcon,
   Images,
   ListTree,
+  Loader2,
   Lock,
   Presentation,
   Search,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import type { NoteSummary } from "../../api/notesApi";
@@ -78,6 +80,9 @@ interface RightDrawerProps {
   onRequestDelete?: () => void;
   onAddFrontmatter: () => void;
   onHydrateIndexes: () => void;
+  isPaper?: boolean;
+  hasPaperPdf?: boolean;
+  onReplacePaperPdf?: (file: File) => Promise<void>;
 }
 
 /**
@@ -126,6 +131,9 @@ export default function RightDrawer({
   onRequestDelete,
   onAddFrontmatter,
   onHydrateIndexes,
+  isPaper = false,
+  hasPaperPdf = false,
+  onReplacePaperPdf,
 }: RightDrawerProps) {
   const tagVersion = useSyncExternalStore(subscribeTags, getTagsVersion, getTagsVersion);
   const [activeHeading, setActiveHeading] = useState<string | null>(null);
@@ -135,6 +143,18 @@ export default function RightDrawer({
   const [encryptPublicTitle, setEncryptPublicTitle] = useState("");
   const [encryptPassword, setEncryptPassword] = useState("");
   const [encryptError, setEncryptError] = useState("");
+  const [paperPdfBusy, setPaperPdfBusy] = useState(false);
+  const paperPdfInputRef = React.useRef<HTMLInputElement>(null);
+
+  const handleReplacePaperPdf = async (file: File) => {
+    if (!onReplacePaperPdf || readOnly || paperPdfBusy) return;
+    setPaperPdfBusy(true);
+    try {
+      await onReplacePaperPdf(file);
+    } finally {
+      setPaperPdfBusy(false);
+    }
+  };
 
   const lastRequest = React.useRef(pageRequest);
   const pageCard = React.useRef<HTMLElement>(null);
@@ -531,6 +551,36 @@ export default function RightDrawer({
                 </div>
               </div>
             </section>
+
+            {isPaper && (
+              <section className="space-y-2" data-paper-pdf-section="1">
+                <h3>论文 PDF</h3>
+                <input
+                  ref={paperPdfInputRef}
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  hidden
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file) void handleReplacePaperPdf(file);
+                  }}
+                />
+                <button
+                  type="button"
+                  data-replace-paper-pdf="1"
+                  disabled={!hasActiveNote || readOnly || locked || paperPdfBusy || !onReplacePaperPdf}
+                  onClick={() => paperPdfInputRef.current?.click()}
+                  title={readOnly ? "只读文档不可替换 PDF" : "上传新的 PDF 替换当前论文"}
+                  className="w-full text-left px-2.5 py-2 rounded-md bg-t-bg/60 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {paperPdfBusy
+                    ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)] shrink-0" />
+                    : <Upload className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />}
+                  <span>{paperPdfBusy ? "正在上传 PDF…" : hasPaperPdf ? "替换 PDF" : "上传 PDF"}</span>
+                </button>
+              </section>
+            )}
 
             {showAddFrontmatter && (
               <section className="space-y-2" data-frontmatter-migration="1">

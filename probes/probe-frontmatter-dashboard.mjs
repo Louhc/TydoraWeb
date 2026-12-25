@@ -273,9 +273,11 @@ try {
   await cdp.editInline("会议或期刊", "CRYPTO 2026");
   await cdp.editInline("DOI", "10.1000/dashboard");
   await cdp.editInline("arXiv", "2601.00002");
-  await cdp.waitFor(`(() => { const raw = document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw; return raw.includes('"year":2026') && raw.includes('"venue":"CRYPTO 2026"') && raw.includes('"doi":"10.1000/dashboard"') && raw.includes('"arxivId":"2601.00002"'); })()`, "论文字段写回");
+  await cdp.editInline("IACR ePrint", "https://eprint.iacr.org/2025/1234.pdf");
+  await cdp.waitFor(`(() => { const raw = document.querySelector('.ProseMirror').editor.state.doc.firstChild.attrs.raw; return raw.includes('"year":2026') && raw.includes('"venue":"CRYPTO 2026"') && raw.includes('"doi":"10.1000/dashboard"') && raw.includes('"arxivId":"2601.00002"') && raw.includes('"eprintId":"2025/1234"'); })()`, "论文字段写回");
   assert.equal(await cdp.eval(`document.querySelector('a[aria-label="打开 DOI"]').getAttribute('href')`), "https://doi.org/10.1000/dashboard");
   assert.equal(await cdp.eval(`document.querySelector('a[aria-label="打开 arXiv"]').getAttribute('href')`), "https://arxiv.org/abs/2601.00002");
+  assert.equal(await cdp.eval(`document.querySelector('a[aria-label="打开 IACR ePrint"]').getAttribute('href')`), "https://eprint.iacr.org/2025/1234");
 
   await cdp.eval(`Array.from(document.querySelectorAll('.fm-inline-value')).find((node) => node.getAttribute('aria-label') === '会议或期刊，点击编辑').click()`);
   await cdp.setInput('input[aria-label="会议或期刊"]', "Uncommitted Venue");
@@ -291,7 +293,7 @@ try {
   await cdp.switchMode("source");
   await cdp.waitFor(`document.querySelector('.paper-meta-heading')?.innerText.includes('${pdfHash.slice(0, 8)}')`, "源码模式精简论文状态栏");
   const sourceText = await cdp.eval(`document.querySelector('.cm-content').innerText`);
-  for (const expected of ["title: Dashboard Notes", "Dashboard Paper", "Original Author", "Bob", "Alice", "2026", "CRYPTO 2026", "10.1000/dashboard", "2601.00002", pdfHash, pdfUrl, `"scale":${machineBaseline.readingProgress.scale}`, `"rotation":${machineBaseline.readingProgress.rotation}`, "# 保留论文注释", "custom: keep-me", "tags: [research, demo]"]) {
+  for (const expected of ["title: Dashboard Notes", "Dashboard Paper", "Original Author", "Bob", "Alice", "2026", "CRYPTO 2026", "10.1000/dashboard", "2601.00002", "2025/1234", pdfHash, pdfUrl, `"scale":${machineBaseline.readingProgress.scale}`, `"rotation":${machineBaseline.readingProgress.rotation}`, "# 保留论文注释", "custom: keep-me", "tags: [research, demo]"]) {
     assert(sourceText.includes(expected), `源码缺少：${expected}`);
   }
   await cdp.switchMode("wysiwym");

@@ -1,6 +1,7 @@
 /**
  * 公网博客 HTML 模板（极简学术/技术风，外链 CSS/JS，安全转义，零 inline XSS）。
  */
+import { iacrEprintHref } from "../dist/shared.mjs";
 
 export function escHtml(s) {
   return String(s ?? "").replace(
@@ -863,6 +864,7 @@ export function renderPaperArticlePage({
   const pdf = resolvePaperPdf(basePath, paper.pdfUrl);
   const title = getPostDisplayTitle(post);
   const description = post.excerpt || title;
+  const eprintUrl = iacrEprintHref(paper.eprintId);
   const doiUrl = paperDoiHref(paper.doi);
   const arxivUrl = paperArxivHref(paper.arxivId);
 
@@ -893,6 +895,9 @@ export function renderPaperArticlePage({
     paper.venue
       ? `<div class="paper-meta-row"><dt>发表</dt><dd>${escHtml(paper.venue)}</dd></div>`
       : "",
+    paper.eprintId
+      ? `<div class="paper-meta-row"><dt>IACR</dt><dd>${eprintUrl ? `<a href="${escHtml(eprintUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(paper.eprintId)}</a>` : escHtml(paper.eprintId)}</dd></div>`
+      : "",
     paper.doi
       ? `<div class="paper-meta-row"><dt>DOI</dt><dd>${doiUrl ? `<a href="${escHtml(doiUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(paper.doi)}</a>` : escHtml(paper.doi)}</dd></div>`
       : "",
@@ -917,6 +922,7 @@ export function renderPaperArticlePage({
       venue: paper.venue,
       doi: paper.doi,
       arxivId: paper.arxivId,
+      eprintId: paper.eprintId || "",
     },
     post: {
       slug: post.slug,
@@ -938,7 +944,7 @@ export function renderPaperArticlePage({
       : {}),
     ...(paper.year !== null ? { datePublished: String(paper.year) } : {}),
     ...(paper.venue ? { publication: { "@type": "PublicationIssue", name: paper.venue } } : {}),
-    ...(doiUrl || arxivUrl ? { sameAs: [doiUrl, arxivUrl].filter(Boolean) } : {}),
+    ...(eprintUrl || doiUrl || arxivUrl ? { sameAs: [eprintUrl, doiUrl, arxivUrl].filter(Boolean) } : {}),
   };
 
   const readerScript = pdf.url && readerAssets?.script

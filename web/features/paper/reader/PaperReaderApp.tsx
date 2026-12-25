@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ChevronLeft,
@@ -22,6 +22,13 @@ import type { PaperRefAnchor } from "@shared/paper-format";
 import PdfPageView from "../PdfPageView";
 import PdfThumbnail from "../PdfThumbnail";
 import { anchorScrollTop, pdfRectToOverlay } from "../pdfCoordinates";
+import {
+  capturePdfViewportCenter,
+  clampPdfScale,
+  nextScaleFromWheel,
+  restorePdfViewportCenter,
+  type PdfZoomAnchor,
+} from "../pdfZoom";
 import usePdfDocument from "../shared/usePdfDocument";
 import {
   PAPER_READER_NAVIGATE_EVENT,
@@ -96,6 +103,7 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
   const pageViewportsRef = useRef(new Map<number, { viewport: PageViewport; scale: number; rotation: number }>());
   const renderWaitersRef = useRef(new Map<number, Array<() => void>>());
   const pendingScrollRef = useRef<{ pageIndex: number; scale: number; rotation: number } | null>(null);
+  const pendingZoomAnchorRef = useRef<PdfZoomAnchor | null>(null);
   const pendingAnchorRef = useRef<{ anchor: PaperRefAnchor; updateUrl: boolean } | null>(null);
   const anchorGenerationRef = useRef(0);
   const highlightTimerRef = useRef<number | null>(null);
@@ -275,10 +283,19 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
       ? widthScale
       : Math.max(0.25, Math.min(widthScale, (scroller.clientHeight - 48) / viewport.height)));
     if (Math.abs(nextScale - latestRef.current.scale) < 0.0001) return;
-    pendingScrollRef.current = { pageIndex: latestRef.current.currentPage, scale: nextScale, rotation: latestRef.current.rotation };
+    if (pendingScrollRef.current) {
+      pendingScrollRef.current = { ...pendingScrollRef.current, scale: nextScale };
+    } else if (!pendingZoomAnchorRef.current) {
+      pendingZoomAnchorRef.current = capturePdfViewportCenter(
+        scroller,
+        pageElementsRef.current,
+        latestRef.current.pageCount,
+        latestRef.current.currentPage,
+      );
+    }
     latestRef.current.scale = nextScale;
     setScale(nextScale);
-    requestAnimationFrame(() => flushPendingScroll(latestRef.current.currentPage));
+    if (pendingScrollRef.current) requestAnimationFrame(() => flushPendingScroll(latestRef.current.currentPage));
   }, [doc, flushPendingScroll]);
 
   useEffect(() => {
@@ -300,14 +317,46 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
   }, [doc, calculateFit, flushPendingScroll]);
 
   const changeScale = useCallback((next: number) => {
-    const value = Math.max(0.25, Math.min(5, next));
+    const value = clampPdfScale(next);
     fitRequestRef.current++;
     latestRef.current.scaleMode = "custom";
-    latestRef.current.scale = value;
     setScaleMode("custom");
-    pendingScrollRef.current = { pageIndex: latestRef.current.currentPage, scale: value, rotation: latestRef.current.rotation };
-    setScale(value);
+    if (Math.abs(value - latestRef.current.scale) > 0.0001) {
+      const scroller = scrollerRef.current;
+      pendingScrollRef.current = null;
+      if (scroller && !pendingZoomAnchorRef.current) {
+        pendingZoomAnchorRef.current = capturePdfViewportCenter(
+          scroller,
+          pageElementsRef.current,
+          latestRef.current.pageCount,
+          latestRef.current.currentPage,
+        );
+      }
+      latestRef.current.scale = value;
+      setScale(value);
+    }
   }, []);
+
+  useLayoutEffect(() => {
+    const anchor = pendingZoomAnchorRef.current;
+    const scroller = scrollerRef.current;
+    if (!anchor || !scroller) return;
+    if (restorePdfViewportCenter(scroller, pageElementsRef.current, anchor)) {
+      pendingZoomAnchorRef.current = null;
+    }
+  }, [scale, rotation]);
+
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || !doc) return;
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      changeScale(nextScaleFromWheel(latestRef.current.scale, event.deltaY, event.deltaMode));
+    };
+    scroller.addEventListener("wheel", onWheel, { passive: false });
+    return () => scroller.removeEventListener("wheel", onWheel);
+  }, [changeScale, doc]);
 
   const commitPageDraft = () => {
     const target = Number(pageDraft);

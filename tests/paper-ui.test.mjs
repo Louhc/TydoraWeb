@@ -91,6 +91,40 @@ test("PDF coordinates survive scale, rotation and client offset changes, and scr
   }
 });
 
+test("PDF zoom helpers step smoothly on wheel and preserve viewport center across scale changes", async () => {
+  const { tmp, mod } = await bundle("web/features/paper/pdfZoom.ts");
+  try {
+    assert.ok(mod.nextScaleFromWheel(1, -120) > 1.09 && mod.nextScaleFromWheel(1, -120) < 1.11);
+    assert.ok(mod.nextScaleFromWheel(1, 120) < 0.92 && mod.nextScaleFromWheel(1, 120) > 0.9);
+    assert.ok(mod.nextScaleFromWheel(1, -10) > 1 && mod.nextScaleFromWheel(1, -10) < 1.08);
+    assert.equal(mod.nextScaleFromWheel(5, -120), 5);
+    assert.equal(mod.nextScaleFromWheel(0.25, 120), 0.25);
+
+    const scroller = { scrollTop: 1628, clientHeight: 800, scrollHeight: 5000 };
+    const pagesBefore = new Map([
+      [0, { offsetTop: 16, offsetHeight: 792 }],
+      [1, { offsetTop: 824, offsetHeight: 792 }],
+      [2, { offsetTop: 1632, offsetHeight: 792 }],
+    ]);
+    const anchor = mod.capturePdfViewportCenter(scroller, pagesBefore, 3, 0);
+    assert.equal(anchor.pageIndex, 2);
+    assert.ok(Math.abs(anchor.ratio - 0.5) < 0.001);
+
+    const pagesAfter = new Map([
+      [0, { offsetTop: 16, offsetHeight: 1188 }],
+      [1, { offsetTop: 1220, offsetHeight: 1188 }],
+      [2, { offsetTop: 2424, offsetHeight: 1188 }],
+    ]);
+    scroller.scrollHeight = 7000;
+    assert.equal(mod.restorePdfViewportCenter(scroller, pagesAfter, anchor), true);
+    const newCenterY = scroller.scrollTop + scroller.clientHeight / 2;
+    const newRatio = (newCenterY - 2424) / 1188;
+    assert.ok(Math.abs(newRatio - anchor.ratio) < 0.001);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
 test("PaperRef markdown-it rule round trips complete anchors without duplicate rules", async () => {
   const { tmp, mod } = await bundle("src/Editor/extensions/paper-ref.ts");
   try {

@@ -233,6 +233,15 @@
   padding-top: 0;
 }
 
+.fm-paper-external-ids {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .fm-external-id {
   display: inline-flex;
   align-items: center;

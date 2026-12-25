@@ -20,10 +20,31 @@ export interface PaperMeta {
   venue: string;
   doi: string;
   arxivId: string;
+  eprintId: string;
   pdfUrl: string;
   pdfHash: string;
   pageCount: number | null;
   readingProgress: PaperReadingProgress;
+}
+
+const IACR_EPRINT_URL_RE = /^(?:https?:\/\/)?eprint\.iacr\.org\/(\d{4}\/\d{1,6})(?:\.pdf)?(?:[/?#].*)?$/i;
+const IACR_EPRINT_PREFIX_RE = /^(?:iacr(?:\s+eprint)?|eprint)[\s:]+(\d{4}\/\d{1,6})$/i;
+const IACR_EPRINT_ID_RE = /^\d{4}\/\d{1,6}$/;
+
+export function normalizeIacrEprintId(value: string): string {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return "";
+  const urlMatch = trimmed.match(IACR_EPRINT_URL_RE);
+  if (urlMatch) return urlMatch[1];
+  const prefixMatch = trimmed.match(IACR_EPRINT_PREFIX_RE);
+  if (prefixMatch) return prefixMatch[1];
+  return trimmed;
+}
+
+export function iacrEprintHref(value: string): string {
+  const id = normalizeIacrEprintId(value);
+  if (!IACR_EPRINT_ID_RE.test(id)) return "";
+  return `https://eprint.iacr.org/${id}`;
 }
 
 export type PaperRect = [number, number, number, number];
@@ -50,6 +71,7 @@ export function createPaperMeta(title = ""): PaperMeta {
     venue: "",
     doi: "",
     arxivId: "",
+    eprintId: "",
     pdfUrl: "",
     pdfHash: "",
     pageCount: null,
@@ -101,6 +123,7 @@ export function normalizePaperMeta(raw: unknown): PaperMeta | null {
     venue: cleanText(value.venue, 1024),
     doi: cleanText(value.doi, 1024),
     arxivId: cleanText(value.arxivId, 1024),
+    eprintId: normalizeIacrEprintId(cleanText(value.eprintId, 1024)),
     pdfUrl: cleanText(value.pdfUrl, 4096),
     pdfHash: /^[a-f0-9]{64}$/i.test(String(value.pdfHash || ""))
       ? String(value.pdfHash).toLowerCase()

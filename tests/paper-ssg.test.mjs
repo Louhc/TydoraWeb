@@ -88,6 +88,7 @@ test("paper template emits safe Manifest, metadata and shared SEO while ordinary
     venue: "CRYPTO",
     doi: "10.1000/example",
     arxivId: "2501.00001v2",
+    eprintId: "2025/1234",
     pdfUrl: PDF_URL,
     pdfHash: PDF_HASH,
     pageCount: 12,
@@ -143,6 +144,8 @@ test("paper template emits safe Manifest, metadata and shared SEO while ordinary
   assert.match(html, /<script type="module" src="\/demo\/static\/paper-reader\/assets\/paper-reader-test.js"><\/script>/);
   assert.match(html, /<link rel="stylesheet" href="\/demo\/static\/paper-reader\/assets\/paper-reader-test.css">/);
   assert.match(html, /href="\/demo\/assets\/papers\/[^"]+" target="_blank"[^>]*>打开 \/ 下载 PDF/);
+  assert.match(html, /https:\/\/eprint\.iacr\.org\/2025\/1234/);
+  assert.match(html, /<dt>IACR<\/dt><dd><a href="https:\/\/eprint\.iacr\.org\/2025\/1234"/);
   assert.match(html, /https:\/\/doi.org\/10.1000\/example/);
   assert.match(html, /https:\/\/arxiv.org\/abs\/2501.00001v2/);
 
