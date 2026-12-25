@@ -236,7 +236,9 @@ export default function PaperReaderApp({ manifest, mountElement }: PaperReaderAp
   const onScroll = useCallback(() => {
     const scroller = scrollerRef.current;
     const latest = latestRef.current;
-    if (!scroller || pendingScrollRef.current || latest.pageCount <= 0) return;
+    if (!scroller) return;
+    if (scroller.scrollLeft !== 0) scroller.scrollLeft = 0;
+    if (pendingScrollRef.current || latest.pageCount <= 0) return;
     const marker = scroller.scrollTop + 24;
     let pageIndex = latest.currentPage;
     if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {

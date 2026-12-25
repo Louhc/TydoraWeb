@@ -1,20 +1,47 @@
+html:has(.paper-shell) {
+  height: 100%;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+body:has(.paper-shell) {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+body:has(.paper-shell) .site-header {
+  flex-shrink: 0;
+}
+
+body:has(.paper-shell) .site-footer {
+  display: none;
+}
+
 .paper-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   width: 100%;
   max-width: 1500px;
   margin: 0 auto;
-  padding: 32px 28px 72px;
-  flex: 1;
+  padding: 16px 28px 20px;
+  overflow: hidden;
 }
 
 .paper-crumb {
-  margin-bottom: 24px;
+  flex: none;
+  margin-bottom: 14px;
 }
 
 .paper-workspace {
   display: grid;
   grid-template-columns: minmax(360px, var(--paper-notes-size, 44%)) 14px minmax(480px, 1fr);
   align-items: stretch;
-  height: clamp(540px, 78vh, 900px);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .paper-mobile-tabs {
@@ -34,6 +61,7 @@
   height: 100%;
   padding: 28px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
 }
@@ -245,12 +273,14 @@ a.paper-ref.active {
 
 .paper-reader-fallback {
   display: flex;
-  min-height: 420px;
-  padding: 48px 24px;
+  flex: 1;
+  min-height: 0;
+  padding: 36px 24px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 16px;
+  overflow-y: auto;
   color: var(--text-secondary);
   text-align: center;
 }
@@ -291,8 +321,9 @@ a.paper-ref.active {
 @media (max-width: 899px) {
   .paper-workspace {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
     height: auto;
-    gap: 24px;
+    gap: 16px;
   }
 
   .paper-splitter {
@@ -301,22 +332,28 @@ a.paper-ref.active {
 
   .paper-notes {
     height: auto;
-    overflow: visible;
+    min-height: 0;
+    overflow-y: auto;
   }
 
   .paper-reader {
     height: auto;
+    min-height: 0;
   }
 
   .paper-reader-fallback {
-    min-height: 280px;
+    padding: 20px 16px;
   }
+
   .paper-workspace[data-paper-ready="true"] {
+    display: flex;
+    flex-direction: column;
     gap: 12px;
   }
 
   .paper-workspace[data-paper-ready="true"] .paper-mobile-tabs {
     display: flex;
+    flex: none;
     padding: 3px;
     border: 1px solid var(--border);
     border-radius: 9px;
@@ -350,10 +387,9 @@ a.paper-ref.active {
   }
 
   .paper-workspace[data-paper-ready="true"] :is(.paper-notes, .paper-reader) {
-    height: min(76vh, 760px);
-    height: min(76dvh, 760px);
-    min-height: min(420px, calc(100vh - 150px));
-    min-height: min(420px, calc(100dvh - 150px));
+    flex: 1;
+    height: auto;
+    min-height: 0;
   }
 
   .paper-workspace[data-paper-ready="true"] .paper-notes {
@@ -382,7 +418,7 @@ a.paper-ref.active {
 
 @media (max-width: 767px) {
   .paper-shell {
-    padding: 24px 16px 56px;
+    padding: 12px 16px 16px;
   }
 
   .paper-notes {

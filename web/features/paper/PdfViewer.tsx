@@ -302,6 +302,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
   const onScroll = useCallback(() => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
+    if (scroller.scrollLeft !== 0) scroller.scrollLeft = 0;
     if (scroller.scrollTop !== lastScrollTopRef.current) {
       lastScrollTopRef.current = scroller.scrollTop;
       setSelectionPopup(null);
