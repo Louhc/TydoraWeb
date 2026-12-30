@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { BookOpen, FileText } from "lucide-react";
 import {
+  encodePaperRef,
   normalizePaperRef,
+  PAPER_REF_SCHEME,
   serializePaperRef,
   updatePaperMeta,
   type PaperMeta,
@@ -32,10 +34,6 @@ interface PaperWorkspaceProps {
 type EditorSelectionSnapshot =
   | { mode: "wysiwym"; from: number; to: number }
   | { mode: "source"; from: number; to: number };
-
-function escapeSourceText(value: string): string {
-  return value.replace(/[\\`*_$~{}\[\]<>|&]/g, "\\$&");
-}
 
 export default function PaperWorkspace({
   slug,
@@ -120,13 +118,10 @@ export default function PaperWorkspace({
       onToast("当前文档为只读，无法添加论文引用", "danger");
       return;
     }
-    const quote = anchor.quote?.replace(/\s+/g, " ").trim() || "";
-    const trailingText = `${quote ? ` “${quote}”` : ""} `;
     const snapshot = selectionRef.current;
     window.getSelection()?.removeAllRanges();
 
     if (modeRef.current === "source") {
-      const sourceTrailingText = `${quote ? ` “${escapeSourceText(quote)}”` : ""} `;
       const source = sourceRef.current;
       if (!source) {
         onToast("源码编辑器尚未就绪，请稍后重试", "danger");
@@ -136,7 +131,7 @@ export default function PaperWorkspace({
       source.replaceRange(
         source.getSelection().from,
         source.getSelection().to,
-        serializePaperRef(anchor) + sourceTrailingText,
+        `${serializePaperRef(anchor)} `,
       );
       source.focus();
     } else {
@@ -153,9 +148,10 @@ export default function PaperWorkspace({
           to: Math.max(0, Math.min(snapshot.to, max)),
         });
       }
+      const href = `${PAPER_REF_SCHEME}${encodePaperRef(anchor)}`;
       const inserted = chain.insertContent([
-        { type: "paperRef", attrs: anchor },
-        { type: "text", text: trailingText },
+        { type: "text", text: anchor.label, marks: [{ type: "link", attrs: { href } }] },
+        { type: "text", text: " " },
       ]).focus().run();
       if (!inserted) {
         onToast("无法在当前位置插入引用，请将光标移到正文后重试", "danger");

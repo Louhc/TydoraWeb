@@ -548,6 +548,11 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
   }), [jumpToAnchor]);
 
   if (!meta.pdfUrl) {
+    const externalPdf = meta.eprintId
+      ? { label: "前往 IACR ePrint 手动下载 PDF", url: `https://eprint.iacr.org/${meta.eprintId}.pdf` }
+      : meta.arxivId
+        ? { label: "前往 arXiv 手动下载 PDF", url: `https://arxiv.org/pdf/${meta.arxivId}.pdf` }
+        : null;
     return (
       <div className="pdf-empty" onPointerDown={onBeforeInteract}>
         <FileUp className="w-8 h-8" />
@@ -558,6 +563,17 @@ const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function PdfViewer
             {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
             选择 PDF
           </button>
+        )}
+        {externalPdf && (
+          <a
+            className="pdf-empty-source-link"
+            href={externalPdf.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>{externalPdf.label}</span>
+          </a>
         )}
         {readOnly && <span>此文档为只读，无法添加 PDF。</span>}
         <input ref={fileInputRef} type="file" accept="application/pdf,.pdf" hidden onChange={(event) => void uploadFile(event.target.files?.[0])} />

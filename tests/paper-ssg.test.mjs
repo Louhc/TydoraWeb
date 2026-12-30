@@ -53,6 +53,11 @@ test("PaperRef renders an accessible PDF page fallback and collects normalized a
   assert.doesNotMatch(rendered.html, /data-paper-anchor="[^"]*"[^>]*700\.5/);
   assert.deepEqual(rendered.paperAnchors, [anchor]);
   assert.deepEqual(rendered.paperAnchorConflicts, []);
+
+  const renamed = renderTydoraMarkdown(`[自定义显示文本](paperref:${encodePaperRef(BASE_ANCHOR)})`, {
+    paper: { pdfUrl: `/demo${PDF_URL}` },
+  });
+  assert.match(renamed.html, /<a href="\/demo\/assets\/papers\/[^\"]+#page=8" class="paper-ref" data-paper-anchor="paper-anchor-1"[^>]*>自定义显示文本<\/a>/);
 });
 
 test("PaperRef handles missing PDFs, malformed payloads and conflicting duplicate IDs deterministically", () => {

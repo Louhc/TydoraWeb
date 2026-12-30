@@ -786,13 +786,17 @@ export function createInitialDocumentBody(input: {
   docType: "normal" | "paper";
   title: string;
   templateMd?: string;
+  paperMeta?: Partial<Omit<PaperMeta, "schema" | "readingProgress">>;
 }): string {
   const body = input.templateMd || "";
   if (/^[^\S\n]*---[ \t]*\r?(?:\n|$)/.test(body) && !extractRawFrontmatterBlock(body)) return body;
   const withMetadata = patchDocumentMetadata(body, { title: input.title.trim() });
-  return input.docType === "paper"
-    ? setPaperMeta(withMetadata, createPaperMeta(""))
-    : withMetadata;
+  if (input.docType !== "paper") return withMetadata;
+  const basePaper = createPaperMeta("");
+  return setPaperMeta(withMetadata, {
+    ...basePaper,
+    ...(input.paperMeta || {}),
+  });
 }
 
 /** 显式更新指定字段。无围栏时新建公共字段，损坏或无法安全修改时整次保持原文。 */

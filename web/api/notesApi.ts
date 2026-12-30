@@ -243,6 +243,21 @@ export interface UploadPaperResponse {
   size: number;
 }
 
+export type PaperImportSource = "iacr" | "arxiv" | "doi";
+
+export interface ResolvedPaperMetadata {
+  source: PaperImportSource;
+  id: string;
+  title: string;
+  authors: string[];
+  year: number | null;
+  venue: string;
+  doi: string;
+  arxivId: string;
+  eprintId: string;
+  pdfAvailable: boolean;
+}
+
 export interface AuthStatusResponse {
   authRequired: boolean;
   authenticated: boolean;
@@ -749,6 +764,42 @@ export const notesApi = {
       }),
       credentials: "same-origin",
       body: file,
+      signal,
+    });
+    if (!res.ok) {
+      if (res.status === 401) notifyAuthExpired();
+      throw await parseApiError(res);
+    }
+    return (await res.json()) as UploadPaperResponse;
+  },
+
+  async resolvePaperMetadata(query: string, signal?: AbortSignal): Promise<ResolvedPaperMetadata> {
+    const res = await fetch(resolveApiUrl("/api/papers/resolve"), {
+      method: "POST",
+      headers: buildAuthHeaders({ "content-type": "application/json" }),
+      credentials: "same-origin",
+      body: JSON.stringify({ query }),
+      signal,
+    });
+    if (!res.ok) {
+      if (res.status === 401) notifyAuthExpired();
+      throw await parseApiError(res);
+    }
+    const data = (await res.json()) as { ok: boolean; paper: ResolvedPaperMetadata };
+    return data.paper;
+  },
+
+  async importPaperPdf(
+    slug: string,
+    source: "iacr" | "arxiv",
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<UploadPaperResponse> {
+    const res = await fetch(resolveApiUrl("/api/assets/paper/import"), {
+      method: "POST",
+      headers: buildAuthHeaders({ "content-type": "application/json" }),
+      credentials: "same-origin",
+      body: JSON.stringify({ slug, source, id }),
       signal,
     });
     if (!res.ok) {

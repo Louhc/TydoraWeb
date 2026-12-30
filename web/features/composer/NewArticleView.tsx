@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BookOpen,
   Check,
+  Download,
   FilePlus2,
   FileText,
   FileUp,
@@ -20,7 +21,7 @@ import {
 import { validateSlug } from "@shared/tydora-format";
 import { createInitialSlideDeck } from "@shared/slides-format";
 import { createInitialDocumentBody } from "@shared/frontmatter-format";
-import type { NoteSummary } from "../../api/notesApi";
+import { notesApi, type NoteSummary, type ResolvedPaperMetadata } from "../../api/notesApi";
 import { renderTemplateContent, type ArticleTemplate } from "../../state/useTemplates";
 import TemplateEditorForm from "../settings/TemplateEditorForm";
 
@@ -40,6 +41,7 @@ interface NewArticleViewProps {
     initialMd: string;
     docType: "normal" | "paper" | "slides";
     pdfFile: File | null;
+    paperImport: { source: "iacr" | "arxiv"; id: string } | null;
   }) => Promise<boolean>;
 }
 
@@ -47,12 +49,12 @@ interface NewArticleViewProps {
 function slugSegmentFromTitle(raw: string): string {
   return raw
     .trim()
-    .replace(/[\\]/g, "-")
+    .replace(/\s*:\s*/g, " - ")
+    .replace(/[\\/*?"<>|]+/g, "-")
     .replace(/\.\.+/g, ".")
-    .replace(/[\x00-\x1f]/g, "")
-    .replace(/\/+/g, "-")
-    .replace(/^\/+|\/+$/g, "")
-    .trim();
+    .replace(/[\x00-\x1f\x7f]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(/^[.\s]+|[.\s]+$/g, "");
 }
 
 /** 规范化用户输入的目录路径 */
@@ -106,6 +108,12 @@ export default function NewArticleView({
   const [docType, setDocType] = useState<"normal" | "paper" | "slides">("normal");
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [pdfError, setPdfError] = useState("");
+  const [paperQuery, setPaperQuery] = useState("");
+  const [resolvingPaper, setResolvingPaper] = useState(false);
+  const [paperImportError, setPaperImportError] = useState("");
+  const [importedPaper, setImportedPaper] = useState<ResolvedPaperMetadata | null>(null);
+  const [autoDownloadPdf, setAutoDownloadPdf] = useState(true);
+  const lastImportedTitleRef = useRef("");
   const [templateId, setTemplateId] = useState("");
   const [inlineCreateOpen, setInlineCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -130,6 +138,12 @@ export default function NewArticleView({
     setDocType("normal");
     setPdfFile(null);
     setPdfError("");
+    setPaperQuery("");
+    setResolvingPaper(false);
+    setPaperImportError("");
+    setImportedPaper(null);
+    setAutoDownloadPdf(true);
+    lastImportedTitleRef.current = "";
     setTemplateId("");
     setSubmitting(false);
     setCreateError("");
@@ -263,9 +277,41 @@ export default function NewArticleView({
         docType,
         title: documentTitle,
         templateMd: previewMd,
+        paperMeta: docType === "paper" && importedPaper
+          ? {
+            title: importedPaper.title,
+            authors: importedPaper.authors,
+            year: importedPaper.year,
+            venue: importedPaper.venue,
+            doi: importedPaper.doi,
+            arxivId: importedPaper.arxivId,
+            eprintId: importedPaper.eprintId,
+          }
+          : undefined,
       }),
-    [docType, documentTitle, previewMd],
+    [docType, documentTitle, previewMd, importedPaper],
   );
+
+  const handleResolvePaper = async () => {
+    const q = paperQuery.trim();
+    if (!q || resolvingPaper || submitting) return;
+    setResolvingPaper(true);
+    setPaperImportError("");
+    try {
+      const paper = await notesApi.resolvePaperMetadata(q);
+      setImportedPaper(paper);
+      setAutoDownloadPdf(paper.pdfAvailable);
+      if (paper.title && (!title.trim() || title.trim() === lastImportedTitleRef.current)) {
+        setTitle(paper.title);
+      }
+      lastImportedTitleRef.current = paper.title;
+      setCreateError("");
+    } catch (error) {
+      setPaperImportError((error as Error).message || "获取论文信息失败，请检查编号后重试");
+    } finally {
+      setResolvingPaper(false);
+    }
+  };
 
   const selectPdf = (file: File | undefined) => {
     if (!file) return;
@@ -295,6 +341,15 @@ export default function NewArticleView({
         initialMd,
         docType,
         pdfFile: docType === "paper" ? pdfFile : null,
+        paperImport:
+          docType === "paper" &&
+          !pdfFile &&
+          importedPaper &&
+          autoDownloadPdf &&
+          importedPaper.pdfAvailable &&
+          (importedPaper.source === "iacr" || importedPaper.source === "arxiv")
+            ? { source: importedPaper.source, id: importedPaper.id }
+            : null,
       });
       if (!ok) setCreateError("创建失败，请检查路径与网络连接后重试。详细原因见页面提示。");
     } catch (error) {
@@ -607,6 +662,9 @@ export default function NewArticleView({
                         if (item.id !== "paper") {
                           setPdfFile(null);
                           setPdfError("");
+                          setPaperQuery("");
+                          setPaperImportError("");
+                          setImportedPaper(null);
                         }
                         if (item.id === "slides") setTemplateId("");
                       }}
@@ -623,59 +681,189 @@ export default function NewArticleView({
               })}
             </div>
             {docType === "paper" && (
-              <div className="rounded-lg border border-t-border/40 px-3 py-2.5 space-y-2">
-                <input
-                  ref={pdfInputRef}
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  data-pdf-input="1"
-                  className="hidden"
-                  disabled={submitting}
-                  onChange={(event) => {
-                    selectPdf(event.target.files?.[0]);
-                    event.target.value = "";
-                  }}
-                />
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => pdfInputRef.current?.click()}
-                    disabled={submitting}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/50 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-t-accent/50 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <FileUp className="w-3.5 h-3.5 text-[var(--accent)]" />
-                    {pdfFile ? "更换 PDF" : "选择 PDF"}
-                  </button>
-                  <span className="text-[11px] text-[var(--text-tertiary)]">
-                    可选，创建论文笔记时自动上传；也可以稍后在阅读器中上传。
-                  </span>
-                </div>
-                {pdfFile && (
-                  <div data-pdf-selected="1" className="flex items-center gap-2 min-w-0 text-[11px]">
-                    <FileText className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
-                    <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]" title={pdfFile.name}>{pdfFile.name}</span>
-                    <span className="shrink-0 text-[var(--text-tertiary)]">
-                      {pdfFile.size >= 1024 * 1024 ? `${(pdfFile.size / 1024 / 1024).toFixed(2)} MB` : `${Math.max(1, Math.ceil(pdfFile.size / 1024))} KB`}
-                    </span>
+              <div className="rounded-lg border border-t-border/40 px-3 py-3 space-y-3">
+                {/* 通过 IACR / arXiv / DOI 编号导入元数据与 PDF */}
+                <div className="space-y-2">
+                  <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+                    通过编号导入（IACR ePrint / arXiv / DOI）
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={paperQuery}
+                      data-paper-import-input="1"
+                      aria-label="论文编号或链接（IACR / arXiv / DOI）"
+                      onChange={(e) => {
+                        setPaperQuery(e.target.value);
+                        setPaperImportError("");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          void handleResolvePaper();
+                        }
+                      }}
+                      disabled={submitting || resolvingPaper}
+                      spellCheck={false}
+                      placeholder="例如 2024/1234、2401.12345、10.1007/... 或论文链接"
+                      className="flex-1 min-w-0 h-8 px-2.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/45 text-xs font-mono text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+                    />
                     <button
                       type="button"
-                      data-pdf-remove="1"
-                      aria-label="移除所选 PDF"
-                      title="移除所选 PDF"
-                      onClick={() => setPdfFile(null)}
-                      disabled={submitting}
-                      className="w-10 h-10 inline-flex items-center justify-center rounded text-[var(--text-tertiary)] hover:text-[var(--danger)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-50"
+                      data-paper-import-btn="1"
+                      onClick={() => void handleResolvePaper()}
+                      disabled={!paperQuery.trim() || resolvingPaper || submitting}
+                      className="h-8 px-3 rounded-md bg-[var(--bg-secondary)] border border-t-border/50 text-xs font-medium text-[var(--text-primary)] hover:border-t-accent/55 hover:text-[var(--accent)] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-45 disabled:pointer-events-none shrink-0"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      {resolvingPaper ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>获取中</span>
+                        </>
+                      ) : (
+                        <>
+                          <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
+                          <span>导入信息</span>
+                        </>
+                      )}
                     </button>
                   </div>
-                )}
-                {pdfError && (
-                  <div role="alert" data-pdf-error="1" className="flex items-center gap-1.5 text-[11px] text-[var(--danger)]">
-                    <AlertCircle className="w-3.5 h-3.5" />
-                    {pdfError}
+
+                  {paperImportError && (
+                    <div role="alert" data-paper-import-error="1" className="flex items-center gap-1.5 text-[11px] text-[var(--danger)]">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{paperImportError}</span>
+                    </div>
+                  )}
+
+                  {importedPaper && (
+                    <div
+                      data-paper-import-card="1"
+                      className="rounded-md bg-[var(--bg-secondary)] border border-t-accent/35 px-3 py-2 space-y-1.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                            <span className="px-1.5 py-0.5 rounded bg-t-accent/15 text-[var(--accent)] font-medium">
+                              {importedPaper.source === "iacr"
+                                ? "IACR ePrint"
+                                : importedPaper.source === "arxiv"
+                                  ? "arXiv"
+                                  : "DOI"}
+                            </span>
+                            <span className="font-mono text-[var(--text-secondary)]">
+                              {importedPaper.id}
+                            </span>
+                            {importedPaper.year && (
+                              <span className="text-[var(--text-tertiary)]">· {importedPaper.year}</span>
+                            )}
+                            {importedPaper.venue && (
+                              <span className="text-[var(--text-tertiary)] truncate">· {importedPaper.venue}</span>
+                            )}
+                          </div>
+                          <div className="text-xs font-medium text-[var(--text-primary)] leading-snug">
+                            {importedPaper.title}
+                          </div>
+                          {importedPaper.authors.length > 0 && (
+                            <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                              {importedPaper.authors.slice(0, 4).join(", ")}
+                              {importedPaper.authors.length > 4 ? ` 等 ${importedPaper.authors.length} 位作者` : ""}
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          data-paper-import-clear="1"
+                          aria-label="清除导入的论文信息"
+                          title="清除导入的论文信息"
+                          onClick={() => {
+                            setImportedPaper(null);
+                            setPaperImportError("");
+                          }}
+                          disabled={submitting}
+                          className="p-1 rounded text-[var(--text-tertiary)] hover:text-[var(--danger)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {importedPaper.pdfAvailable && !pdfFile && (
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)] cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            data-paper-auto-pdf="1"
+                            checked={autoDownloadPdf}
+                            onChange={(e) => setAutoDownloadPdf(e.target.checked)}
+                            disabled={submitting}
+                            className="accent-[var(--accent)]"
+                          />
+                          <span>创建时自动下载并关联 PDF</span>
+                        </label>
+                      )}
+                      {!importedPaper.pdfAvailable && !pdfFile && (
+                        <div className="text-[11px] text-[var(--text-tertiary)]">
+                          该来源未提供直接 PDF 链接，可在下方手动选择本地 PDF 或稍后上传。
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="border-t border-t-border/35 pt-2.5 space-y-2">
+                  <input
+                    ref={pdfInputRef}
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    data-pdf-input="1"
+                    className="hidden"
+                    disabled={submitting}
+                    onChange={(event) => {
+                      selectPdf(event.target.files?.[0]);
+                      event.target.value = "";
+                    }}
+                  />
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => pdfInputRef.current?.click()}
+                      disabled={submitting}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/50 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-t-accent/50 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <FileUp className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      {pdfFile ? "更换本地 PDF" : "选择本地 PDF"}
+                    </button>
+                    <span className="text-[11px] text-[var(--text-tertiary)]">
+                      可选，选择本地文件时将优先使用本地 PDF；也可以稍后在阅读器中上传。
+                    </span>
                   </div>
-                )}
+                  {pdfFile && (
+                    <div data-pdf-selected="1" className="flex items-center gap-2 min-w-0 text-[11px]">
+                      <FileText className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
+                      <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]" title={pdfFile.name}>{pdfFile.name}</span>
+                      <span className="shrink-0 text-[var(--text-tertiary)]">
+                        {pdfFile.size >= 1024 * 1024 ? `${(pdfFile.size / 1024 / 1024).toFixed(2)} MB` : `${Math.max(1, Math.ceil(pdfFile.size / 1024))} KB`}
+                      </span>
+                      <button
+                        type="button"
+                        data-pdf-remove="1"
+                        aria-label="移除所选 PDF"
+                        title="移除所选 PDF"
+                        onClick={() => setPdfFile(null)}
+                        disabled={submitting}
+                        className="w-10 h-10 inline-flex items-center justify-center rounded text-[var(--text-tertiary)] hover:text-[var(--danger)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-50"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  {pdfError && (
+                    <div role="alert" data-pdf-error="1" className="flex items-center gap-1.5 text-[11px] text-[var(--danger)]">
+                      <AlertCircle className="w-3.5 h-3.5" />
+                      {pdfError}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </fieldset>

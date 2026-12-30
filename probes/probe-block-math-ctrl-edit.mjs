@@ -456,7 +456,26 @@ try {
   assert.equal(listAfterEnter.count, 2, "在列表项内选中 block-math 按 Enter 应开启第 2 项");
   assert.equal(listAfterEnter.lastText, "Second item after math", "新开启的列表项应接收后续输入");
 
-  console.log("PROBE_OK: math/ruby/link Ctrl-to-edit + navigation + frontmatter + toolbar + nested list + list-math Enter checks passed");
+  // 12. 验证中键点击编辑器中的超链接会像右键一样打开链接页面（且不弹出 LinkDialog）
+  await page.evaluate(() => {
+    window.__openedLinks = [];
+    window.open = (url, target, features) => {
+      window.__openedLinks.push({ url: String(url), target, features });
+      return null;
+    };
+  });
+  await page.click(".ProseMirror a[href='https://example.com']", { button: "middle" });
+  await sleep(150);
+  const middleClickResult = await page.evaluate(() => ({
+    opened: window.__openedLinks,
+    hasLinkDialog: Boolean(document.querySelector(".link-dialog")),
+  }));
+  assert.equal(middleClickResult.hasLinkDialog, false, "中键点击超链接不应弹出编辑弹窗");
+  assert.deepEqual(middleClickResult.opened, [
+    { url: "https://example.com", target: "_blank", features: "noopener,noreferrer" },
+  ]);
+
+  console.log("PROBE_OK: math/ruby/link Ctrl-to-edit + navigation + frontmatter + toolbar + nested list + list-math Enter + middle-click link checks passed");
 } finally {
   if (browser) await browser.close().catch(() => {});
   serverProc.kill("SIGTERM");

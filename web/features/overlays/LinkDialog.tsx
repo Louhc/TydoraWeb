@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ExternalLink, Link2, Unlink, X } from "lucide-react";
+import { decodePaperRef, PAPER_REF_SCHEME } from "@shared/paper-format";
 
 export interface LinkDialogState {
   text: string;
@@ -24,6 +25,9 @@ interface LinkDialogProps {
 export function isSafeNavigableHref(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed || trimmed === "#") return false;
+  if (trimmed.startsWith(PAPER_REF_SCHEME)) {
+    return decodePaperRef(trimmed.slice(PAPER_REF_SCHEME.length)) !== null;
+  }
   if (trimmed.startsWith("/") || trimmed.startsWith("#")) return true;
   try {
     const parsed = new URL(trimmed, typeof window !== "undefined" ? window.location.origin : "https://example.com");
@@ -31,6 +35,19 @@ export function isSafeNavigableHref(raw: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function navigateLinkHref(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith(PAPER_REF_SCHEME)) {
+    const anchor = decodePaperRef(trimmed.slice(PAPER_REF_SCHEME.length));
+    if (!anchor) return false;
+    window.dispatchEvent(new CustomEvent("paper-ref-click", { detail: { anchor } }));
+    return true;
+  }
+  if (!isSafeNavigableHref(trimmed)) return false;
+  window.open(trimmed, "_blank", "noopener,noreferrer");
+  return true;
 }
 
 export default function LinkDialog({
@@ -106,8 +123,12 @@ export default function LinkDialog({
               <button
                 type="button"
                 data-link-open="1"
-                title="在新标签页打开链接"
-                onClick={() => window.open(cleanHref, "_blank", "noopener,noreferrer")}
+                title={cleanHref.startsWith(PAPER_REF_SCHEME) ? "定位到论文对应位置" : "在新标签页打开链接"}
+                onClick={() => {
+                  if (navigateLinkHref(cleanHref) && cleanHref.startsWith(PAPER_REF_SCHEME)) {
+                    onCancel();
+                  }
+                }}
                 className="px-2 py-1 rounded-lg text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1 transition-colors cursor-pointer"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -166,7 +187,7 @@ export default function LinkDialog({
           </label>
 
           <div className="text-[11px] text-[var(--text-tertiary)]">
-            提示：正文内左键点击超链接可打开此对话框编辑，右键点击超链接可直接跳转网页。
+            提示：正文内左键点击超链接可打开此对话框编辑，右键点击超链接可直接跳转。
           </div>
 
           {/* 底部按钮 */}

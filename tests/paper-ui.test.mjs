@@ -125,27 +125,18 @@ test("PDF zoom helpers step smoothly on wheel and preserve viewport center acros
   }
 });
 
-test("PaperRef markdown-it rule round trips complete anchors without duplicate rules", async () => {
-  const { tmp, mod } = await bundle("src/Editor/extensions/paper-ref.ts");
+test("PaperRef uses standard Markdown links and passes LinkDialog href validation", async () => {
+  const { tmp, mod } = await bundle("web/features/overlays/LinkDialog.tsx");
   try {
-    const storage = mod.PaperRef.config.addStorage();
     const markdown = new MarkdownIt({ html: true });
-    storage.markdown.parse.setup(markdown);
     const source = `前文 ${serializePaperRef(sampleAnchor)} 后文`;
-    const first = markdown.render(source);
-    const second = markdown.render(source);
-    assert.equal(first, second);
-    assert.equal((first.match(/data-paper-ref=/g) || []).length, 1);
-    assert.match(first, /class="paper-ref"/);
-    const payload = first.match(/data-paper-ref="([A-Za-z0-9_-]+)"/)?.[1];
-    assert.ok(payload);
-    assert.deepEqual(decodePaperRef(payload), sampleAnchor);
-
-    let serialized = "";
-    storage.markdown.serialize({ write: (value) => { serialized += value; } }, { attrs: sampleAnchor });
-    assert.equal(serialized, serializePaperRef(sampleAnchor));
-    assert.equal(encodePaperRef(sampleAnchor), payload);
-    assert.doesNotMatch(markdown.render("[bad](paperref:not-valid!)"), /data-paper-ref/);
+    const html = markdown.render(source);
+    const href = html.match(/<a href="(paperref:[A-Za-z0-9_-]+)">/)?.[1];
+    assert.ok(href);
+    assert.equal(href, `paperref:${encodePaperRef(sampleAnchor)}`);
+    assert.deepEqual(decodePaperRef(href.slice("paperref:".length)), sampleAnchor);
+    assert.equal(mod.isSafeNavigableHref(href), true);
+    assert.equal(mod.isSafeNavigableHref("paperref:not-valid!"), false);
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

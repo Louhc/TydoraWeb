@@ -899,7 +899,14 @@ function Workspace({
     [creating, mode, store.activeSlug, store.open, layout.isMobile, layout.closeAll],
   );
 
-  const handleCreateSubmit = useCallback(async (payload: { slug: string; title: string; initialMd: string; docType: "normal" | "paper" | "slides"; pdfFile: File | null }) => {
+  const handleCreateSubmit = useCallback(async (payload: {
+    slug: string;
+    title: string;
+    initialMd: string;
+    docType: "normal" | "paper" | "slides";
+    pdfFile: File | null;
+    paperImport: { source: "iacr" | "arxiv"; id: string } | null;
+  }) => {
     const ok = await store.createNote(payload.slug, {
       title: payload.title,
       initialMd: payload.initialMd,
@@ -908,9 +915,16 @@ function Workspace({
       focusAfterCreateRef.current = true;
       setComposeDir(null);
     }
-    if (ok && payload.docType === "paper" && payload.pdfFile) {
+    if (ok && payload.docType === "paper" && (payload.pdfFile || payload.paperImport)) {
+      const isRemote = !payload.pdfFile && Boolean(payload.paperImport);
       try {
-        const uploaded = await notesApi.uploadPaperPdf(payload.slug, payload.pdfFile);
+        const uploaded = payload.pdfFile
+          ? await notesApi.uploadPaperPdf(payload.slug, payload.pdfFile)
+          : await notesApi.importPaperPdf(
+              payload.slug,
+              payload.paperImport!.source,
+              payload.paperImport!.id,
+            );
         store.editMd(updatePaperMeta(payload.initialMd, {
           pdfUrl: uploaded.url,
           pdfHash: uploaded.pdfHash,
@@ -918,10 +932,15 @@ function Workspace({
           readingProgress: { pageIndex: 0, offsetRatio: 0 },
         }));
         const saved = await store.flushSave(payload.slug);
-        if (saved) toast("PDF 已上传并关联到论文笔记", "success");
-        else toast("PDF 已上传，但论文信息尚未保存，请稍后重试", "danger");
+        if (saved) toast(isRemote ? "论文 PDF 已自动下载并关联" : "PDF 已上传并关联到论文笔记", "success");
+        else toast(isRemote ? "PDF 已导入，但论文信息尚未保存，请稍后重试" : "PDF 已上传，但论文信息尚未保存，请稍后重试", "danger");
       } catch (error) {
-        toast(`论文笔记已创建，但 PDF 上传失败：${(error as Error).message}`, "danger");
+        toast(
+          isRemote
+            ? `论文笔记已创建，但自动下载 PDF 失败：${(error as Error).message}`
+            : `论文笔记已创建，但 PDF 上传失败：${(error as Error).message}`,
+          "danger",
+        );
       }
     }
     return ok;

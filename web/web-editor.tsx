@@ -46,7 +46,6 @@ import { TableFloatingToolbar } from "@/Editor/extensions/table-floating-toolbar
 import { TableFloatingToolbar as TableFloatingToolbarComponent } from "@/Editor/TableFloatingToolbar";
 import { SearchHighlight } from "@/Editor/extensions/search-highlight";
 import { WikiLink } from "@/Editor/extensions/wiki-link";
-import { PaperRef } from "@/Editor/extensions/paper-ref";
 import { Frontmatter } from "@/Editor/extensions/frontmatter";
 import { SlideAwareHorizontalRule, SlideFrontmatter } from "@/Editor/extensions/slide-separator";
 import {
@@ -72,7 +71,7 @@ import {
   pmPosToMdOffset,
 } from "@/Editor/markdown-position-map";
 import { selectionHasMark, type ModeSyncAnchor } from "./editor/commands";
-import { isSafeNavigableHref } from "./features/overlays/LinkDialog";
+import { isSafeNavigableHref, navigateLinkHref } from "./features/overlays/LinkDialog";
 import { DARK_CODE_VARS } from "./state/useTheme";
 import { extractRawFrontmatterBlock } from "@shared/frontmatter-format";
 import type { SlidePageMetaPatch } from "@shared/slides-format";
@@ -303,7 +302,10 @@ export function buildWebExtensions(opts?: {
     TableHeader,
     Heading.configure({ levels: [1, 2, 3, 4, 5, 6] }),
     HardBreak,
-    Link.configure({ openOnClick: false }),
+    Link.configure({
+      openOnClick: false,
+      protocols: [{ scheme: "paperref", optionalSlashes: true }],
+    }),
     Image.configure({ inline: true }).extend({
       addAttributes() {
         return {
@@ -416,7 +418,6 @@ export function buildWebExtensions(opts?: {
     TableFloatingToolbar,
     SearchHighlight,
     WikiLink,
-    PaperRef,
     NestedListInput,
     MixedListSplit as any,
   ];
@@ -554,8 +555,6 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
               return "\n";
             case "wikiLink":
               return String(leafNode.attrs?.alias || leafNode.attrs?.target || "");
-            case "paperRef":
-              return String(leafNode.attrs?.quote || leafNode.attrs?.label || "");
             case "inlineMath":
             case "blockMath":
               return String(leafNode.attrs?.latex || "");
@@ -1020,7 +1019,7 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     if (!href) return;
     e.preventDefault();
     e.stopPropagation();
-    window.open(href, "_blank", "noopener,noreferrer");
+    navigateLinkHref(href);
   };
 
   const handleContextMenu = (e: React.MouseEvent) => {
@@ -1028,7 +1027,7 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     if (href) {
       e.preventDefault();
       e.stopPropagation();
-      window.open(href, "_blank", "noopener,noreferrer");
+      navigateLinkHref(href);
       return;
     }
     if (!editable || !onContextMenu) return;

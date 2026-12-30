@@ -184,42 +184,8 @@ body:has(.paper-shell) .site-footer {
   max-width: none;
 }
 
-.paper-ref {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  margin: 0 1px;
-  padding: 1px 7px;
-  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-  color: var(--accent);
-  font-size: 0.88em;
-  line-height: 1.55;
-  text-decoration: none;
-  vertical-align: baseline;
-}
-
-a.paper-ref::before {
-  content: "↗";
-  font-size: 0.85em;
-  opacity: 0.75;
-}
-
-a.paper-ref:hover,
-a.paper-ref.active {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-}
-
-a.paper-ref.active {
-  box-shadow: 0 0 0 1px var(--accent);
-}
-
 .paper-ref-invalid,
 .paper-ref-unavailable {
-  border-color: var(--border);
-  background: var(--bg-secondary);
   color: var(--text-tertiary);
 }
 

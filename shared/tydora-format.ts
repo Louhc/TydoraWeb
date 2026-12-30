@@ -37,6 +37,7 @@ export const FS_PATH_MAX_BYTES = 4096;
 export const FILENAME_TOO_LONG_MESSAGE = "文件名过长，请缩短名称后重试。";
 
 const RESERVED_FS_SEGMENT_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i;
+const INVALID_FS_CHARS_RE = /[:*?"<>|]/;
 const utf8Encoder = new TextEncoder();
 
 /** 跨环境（浏览器与 Node.js）计算字符串的 UTF-8 字节长度 */
@@ -86,6 +87,13 @@ export function validateSlug(
       valid: false,
       code: "invalid_chars",
       message: "路径不能包含反斜杠、连续斜杠或首尾斜杠",
+    };
+  }
+  if (INVALID_FS_CHARS_RE.test(slug)) {
+    return {
+      valid: false,
+      code: "invalid_chars",
+      message: '路径不能包含 : * ? " < > | 等非法文件名字符',
     };
   }
   if (slug.includes("..")) {

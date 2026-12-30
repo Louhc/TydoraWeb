@@ -326,6 +326,10 @@ function hydrateFallbackHtmlTags(text: string): string {
 
 // ── PaperRef 行内语法（保留可见 label，完整 Anchor 仅进入 Manifest） ────────
 
+function unescapePaperRefLabel(raw: string): string {
+  return raw.replace(/\\([\\[\]])/g, "$1");
+}
+
 function paperRefInlineRule(state: any, silent: boolean) {
   if (state.linkLevel > 0 || state.src[state.pos] !== "[") return false;
   const schemeMarker = `](${PAPER_REF_SCHEME}`;
@@ -345,10 +349,11 @@ function paperRefInlineRule(state: any, silent: boolean) {
   const payloadStart = labelClose + schemeMarker.length;
   const payloadEnd = state.src.indexOf(")", payloadStart);
   if (payloadEnd < 0) return false;
+  const rawLabel = unescapePaperRefLabel(state.src.slice(state.pos + 1, labelClose)).trim();
   const anchor = decodePaperRef(state.src.slice(payloadStart, payloadEnd));
   if (!silent) {
     const token = state.push("paper_ref", "", 0);
-    token.meta = { anchor };
+    token.meta = { anchor, label: rawLabel };
   }
   state.pos = payloadEnd + 1;
   return true;
@@ -885,9 +890,10 @@ export function renderTydoraMarkdown(rawMd: string, options: RenderOptions = {})
       paperAnchorConflicts.add(anchor.anchorId);
     }
 
-    const title = escAttr(anchor.quote || anchor.label);
+    const displayLabel = (tokens[idx].meta?.label as string | undefined) || anchor.label;
+    const title = escAttr(anchor.quote || displayLabel);
     const id = escAttr(anchor.anchorId);
-    const label = escHtml(anchor.label);
+    const label = escHtml(displayLabel);
     const pdfUrl = options.paper?.pdfUrl || "";
     if (!pdfUrl) {
       return `<span class="paper-ref paper-ref-unavailable" data-paper-anchor="${id}" title="尚未关联 PDF">${label}</span>`;

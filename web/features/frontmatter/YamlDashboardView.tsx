@@ -584,6 +584,42 @@ function CommonMetadata({ fields, raw, disabled, onRawChange }: CommonMetadataPr
   );
 }
 
+export const YAML_DASHBOARD_COLLAPSED_STORAGE_KEY = "tydora-yaml-dashboard-collapsed";
+
+type DashboardKind = "normal" | "paper" | "slides";
+
+function readCollapsedMap(): Partial<Record<DashboardKind, boolean>> {
+  try {
+    const raw = window.localStorage.getItem(YAML_DASHBOARD_COLLAPSED_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Partial<Record<DashboardKind, boolean>> = {};
+    for (const key of ["normal", "paper", "slides"] as const) {
+      if (typeof (parsed as Record<string, unknown>)[key] === "boolean") {
+        out[key] = (parsed as Record<string, unknown>)[key] as boolean;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function readYamlDashboardCollapsed(kind: DashboardKind): boolean {
+  const stored = readCollapsedMap()[kind];
+  return typeof stored === "boolean" ? stored : kind === "normal";
+}
+
+export function writeYamlDashboardCollapsed(kind: DashboardKind, collapsed: boolean): void {
+  try {
+    const next = { ...readCollapsedMap(), [kind]: collapsed };
+    window.localStorage.setItem(YAML_DASHBOARD_COLLAPSED_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    /* 隐私模式或存储受限时静默忽略 */
+  }
+}
+
 function CollapseButton({ collapsed, onClick }: { collapsed: boolean; onClick: () => void }) {
   return (
     <button
@@ -602,8 +638,25 @@ function CollapseButton({ collapsed, onClick }: { collapsed: boolean; onClick: (
 export default function YamlDashboardView({ node, editor, extension, updateAttributes }: ReactNodeViewProps) {
   const raw = String(node.attrs.raw || "");
   const parsed = useMemo(() => parseFrontmatter(raw), [raw]);
-  const [collapsed, setCollapsed] = useState(parsed.kind === "normal");
+  const dashboardKind: DashboardKind | null = parsed.kind === "invalid" ? null : parsed.kind;
+  const [collapsed, setCollapsed] = useState(() =>
+    dashboardKind ? readYamlDashboardCollapsed(dashboardKind) : false,
+  );
   const [editable, setEditable] = useState(editor.isEditable);
+
+  useEffect(() => {
+    if (dashboardKind) {
+      setCollapsed(readYamlDashboardCollapsed(dashboardKind));
+    }
+  }, [dashboardKind]);
+
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      if (dashboardKind) writeYamlDashboardCollapsed(dashboardKind, next);
+      return next;
+    });
+  }, [dashboardKind]);
 
   useEffect(() => {
     const syncEditable = () => setEditable(editor.isEditable);
@@ -658,7 +711,7 @@ export default function YamlDashboardView({ node, editor, extension, updateAttri
           <Presentation aria-hidden="true" />
           <span className="fm-heading-title">Slides 演示</span>
           <span className="fm-heading-summary">{themeValid ? themeLabels[themeValue as keyof typeof themeLabels] : "主题无效"} · {aspectRatioValid ? aspectRatioValue : "比例无效"}</span>
-          <CollapseButton collapsed={collapsed} onClick={() => setCollapsed((value) => !value)} />
+          <CollapseButton collapsed={collapsed} onClick={toggleCollapsed} />
         </div>
         <div className="fm-dashboard-body" hidden={collapsed}>
           <CommonMetadata fields={parsed.fields} raw={raw} disabled={!editable} onRawChange={onRawChange} />
@@ -732,7 +785,7 @@ export default function YamlDashboardView({ node, editor, extension, updateAttri
           <BookOpen aria-hidden="true" />
           <span className="fm-heading-title">{metadata.title || "未命名笔记"}</span>
           <span className="fm-heading-summary">{hasPages ? `${currentPage}/${pageCount} 页` : "未关联 PDF"}</span>
-          <CollapseButton collapsed={collapsed} onClick={() => setCollapsed((value) => !value)} />
+          <CollapseButton collapsed={collapsed} onClick={toggleCollapsed} />
         </div>
         <div className="fm-dashboard-body" hidden={collapsed}>
           <CommonMetadata fields={parsed.fields} raw={raw} disabled={!editable} onRawChange={onRawChange} />

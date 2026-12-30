@@ -8,6 +8,7 @@ import { createPublishedWikiLinkResolver, renderSlideDeck } from "../ssg/render-
 import { printDocumentPdf, printPdf } from "../slides/print-pdf.mjs";
 import { remotePdf } from "../slides/print-client.mjs";
 import { buildDocumentPdfHtml } from "../export-doc.mjs";
+import { downloadPaperPdfStream, resolvePaperMetadata } from "../paper-import.mjs";
 
 async function replyPdf(ctx, body) {
   const { res, reply, vault, buildId } = ctx;
@@ -506,6 +507,88 @@ export async function handleSystemRoutes(ctx) {
         return true;
       }
       throw err;
+    }
+    return true;
+  }
+
+  // 解析论文元数据（IACR ePrint / arXiv / DOI）：仅查白名单官方接口
+  if (req.method === "POST" && seg[0] === "papers" && seg[1] === "resolve" && seg.length === 2) {
+    if (!ensureFreshClient() || !enforceDemoRate(4)) return true;
+    let body;
+    try {
+      body = JSON.parse(await readUtf8Body(req, 16 * 1024));
+    } catch {
+      reply(400, { error: "bad_json", message: "请求体格式无效" });
+      return true;
+    }
+    try {
+      const paper = await resolvePaperMetadata(body?.query);
+      reply(200, { ok: true, paper }, { "cache-control": "no-store" });
+    } catch (err) {
+      const status = typeof err?.status === "number" ? err.status : 502;
+      reply(status, {
+        error: err?.code || "paper_resolve_failed",
+        message: err?.message || "获取论文元数据失败",
+      });
+    }
+    return true;
+  }
+
+  // 从白名单来源（IACR / arXiv）流式下载 PDF 并落盘关联到目标论文笔记
+  if (req.method === "POST" && seg[0] === "assets" && seg[1] === "paper" && seg[2] === "import" && seg.length === 3) {
+    if (!ensureFreshClient() || !enforceDemoRate(4)) return true;
+    if (auth.noAuth && !isAdmin) {
+      req.resume();
+      reply(403, { error: "forbidden", message: "Demo 访客不可导入 PDF，仅管理员可添加或替换论文文件。" });
+      return true;
+    }
+    let body;
+    try {
+      body = JSON.parse(await readUtf8Body(req, 16 * 1024));
+    } catch {
+      reply(400, { error: "bad_json", message: "请求体格式无效" });
+      return true;
+    }
+    const slug = String(body?.slug || "").trim();
+    const source = String(body?.source || "").trim();
+    const id = String(body?.id || "").trim();
+    if (!validateSlug(slug, { kind: "doc" }).valid || !(await vault.docExists(slug))) {
+      reply(404, { error: "note_not_found", message: "目标论文笔记不存在" });
+      return true;
+    }
+    const denied = auth.checkMutationPermission(slug, vault.getMetaEntry(slug), true, guestId, { isAdmin });
+    if (denied) {
+      reply(denied.status, { error: denied.error, message: denied.message });
+      return true;
+    }
+    const maxBytes = vault.pdfMaxBytes;
+    try {
+      const downloaded = await downloadPaperPdfStream(source, id, { maxBytes });
+      const result = await vault.savePaperAsset(downloaded.stream, "application/pdf", downloaded.filename, maxBytes);
+      if (result.error) {
+        const status = result.error === "PDF_TOO_LARGE" ? 413 : 400;
+        reply(status, { error: result.error, message: "远端文件不是有效的 PDF" });
+        return true;
+      }
+      reply(201, {
+        ok: true,
+        url: result.url,
+        name: result.filename,
+        paperId: result.paperId,
+        pdfHash: result.sha256,
+        size: result.size,
+      });
+    } catch (err) {
+      if (err?.code === "PDF_TOO_LARGE") {
+        reply(413, { error: "pdf_too_large", message: `PDF 不能超过 ${Math.floor(maxBytes / 1024 / 1024)} MB` });
+        return true;
+      }
+      const status = typeof err?.status === "number" ? err.status : 502;
+      reply(status, {
+        error: err?.code || "paper_pdf_import_failed",
+        message: err?.message || "导入论文 PDF 失败",
+        ...(err?.pdfUrl ? { pdfUrl: err.pdfUrl } : {}),
+      });
     }
     return true;
   }
