@@ -132,6 +132,25 @@ try {
   assert.equal(front.hrStyle, "solid");
   assert.equal(front.hrGapTop, "32px");
 
+  // 3b. 验证前台搜索框弹出与收起动画（is-open 切换与延时 hidden）
+  await page.click("[data-open-search]");
+  await sleep(60);
+  const searchOpen = await page.evaluate(() => {
+    const el = document.getElementById("search-overlay");
+    return Boolean(el && !el.hidden && el.classList.contains("is-open"));
+  });
+  assert.equal(searchOpen, true, "点击搜索框后弹窗应带 is-open 动画展开");
+  await page.keyboard.press("Escape");
+  await sleep(40);
+  const searchClosing = await page.evaluate(() => {
+    const el = document.getElementById("search-overlay");
+    return Boolean(el && !el.hidden && !el.classList.contains("is-open"));
+  });
+  assert.equal(searchClosing, true, "按 Esc 收起时应先移除 is-open 播放退场动画");
+  await sleep(350);
+  const searchClosed = await page.evaluate(() => Boolean(document.getElementById("search-overlay")?.hidden));
+  assert.equal(searchClosed, true, "退场动画结束后弹窗应隐藏");
+
   const mfRes = await fetch(`${BASE_URL}/static/site.webmanifest`);
   assert.equal(mfRes.status, 200);
   const mf = await mfRes.json();

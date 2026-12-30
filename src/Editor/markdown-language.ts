@@ -64,16 +64,49 @@ const templateShorthand = {
   ],
 };
 
-/** 预检文档开头 `---` 是否存在闭合的 `---` / `...`，避免误吞普通水平线之后的正文。 */
-function hasClosingFrontmatterFence(cx: any): boolean {
+const YAML_KV_LINE_RE = /^\s*[a-zA-Z_][a-zA-Z0-9_.-]*\s*:(?:\s|$)/;
+const YAML_CONT_LINE_RE = /^\s*(?:-\s+|\s+\S)/;
+
+/**
+ * 预检当前位置 `---` 是否构成合法 YAML 块：
+ * - 文档顶部（start === 0）：只要后续存在闭合 `---` / `...` 即视为 Frontmatter；
+ * - 文档中部（如 Slides 单页 YAML 块 `---\nbackground: ...\n---`）：
+ *   要求紧接首行不为空、至少包含一行 `key:` 键值对、且块内所有非空行均为 YAML 语法，
+ *   避免误吞普通水平线或幻灯片分隔线之间的正文与 `# 标题`。
+ */
+function hasClosingFrontmatterFence(cx: any, startPos: number): boolean {
   const input = cx?.input;
   if (!input || typeof input.read !== "function" || typeof input.length !== "number") return false;
-  const sample = String(input.read(0, Math.min(input.length, 65536)));
+  const maxSpan = startPos === 0 ? 65536 : 4096;
+  const sample = String(input.read(startPos, Math.min(input.length, startPos + maxSpan)));
   const lines = sample.split(/\r?\n/);
   if (lines.length < 2 || lines[0].trim() !== "---") return false;
-  for (let i = 1; i < lines.length; i++) {
-    const trimmed = lines[i].trim();
-    if (trimmed === "---" || trimmed === "...") return true;
+
+  if (startPos === 0) {
+    for (let i = 1; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (trimmed === "---" || trimmed === "...") return true;
+    }
+    return false;
+  }
+
+  // 文档中部 YAML 块（Slides 每页配置）：开栅栏后紧跟内容（不以空行起头），且每行均为合法 YAML
+  if (!lines[1].trim()) return false;
+  let kvCount = 0;
+  const limit = Math.min(lines.length, 42);
+  for (let i = 1; i < limit; i++) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    if (trimmed === "---" || trimmed === "...") {
+      return kvCount > 0;
+    }
+    if (!trimmed) continue;
+    if (YAML_KV_LINE_RE.test(raw)) {
+      kvCount++;
+      continue;
+    }
+    if (YAML_CONT_LINE_RE.test(raw)) continue;
+    return false;
   }
   return false;
 }
@@ -134,11 +167,12 @@ const yamlFrontmatter = {
       name: "Frontmatter",
       before: "HorizontalRule",
       parse(cx: any, line: any) {
-        if (cx.lineStart !== 0 || line.text.trim() !== "---") return false;
-        if (!hasClosingFrontmatterFence(cx)) return false;
+        if (line.text.trim() !== "---") return false;
+        const blockStart: number = cx.lineStart;
+        if (!hasClosingFrontmatterFence(cx, blockStart)) return false;
 
         const children: any[] = [
-          cx.elt("FrontmatterMark", 0, line.text.length),
+          cx.elt("FrontmatterMark", blockStart, blockStart + line.text.length),
         ];
         while (cx.nextLine()) {
           const start = cx.lineStart;
@@ -147,7 +181,7 @@ const yamlFrontmatter = {
           const trimmed = text.trim();
           if (trimmed === "---" || trimmed === "...") {
             children.push(cx.elt("FrontmatterMark", start, end));
-            cx.addElement(cx.elt("Frontmatter", 0, end, children));
+            cx.addElement(cx.elt("Frontmatter", blockStart, end, children));
             cx.nextLine();
             return true;
           }

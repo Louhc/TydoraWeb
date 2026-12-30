@@ -130,16 +130,81 @@
   // ── ⌘K / Ctrl+K 搜索弹窗 ──────────────────────────────────────────────
   function initSearch() {
     var overlay = document.getElementById("search-overlay");
+    var modal = overlay ? overlay.querySelector(".search-modal") : null;
     var input = document.getElementById("search-input");
     var results = document.getElementById("search-results");
     var closeButton = overlay ? overlay.querySelector("[data-close-search]") : null;
+    var typeButtons = overlay ? Array.prototype.slice.call(overlay.querySelectorAll("[data-search-type]")) : [];
     var triggers = document.querySelectorAll("[data-open-search]");
     if (!overlay || !input || !results) return;
 
     var selectedIndex = -1;
     var currentItems = [];
+    var activeType = "all";
     var returnFocus = null;
     var previousOverflow = "";
+    var closeTimer = 0;
+    var isClosing = false;
+    var prefersReducedMotion = function () {
+      return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    };
+
+    var ICON_DOC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>';
+    var ICON_SLIDES_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>';
+    var ICON_PAPER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>';
+    var ICON_LOCK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+    var ICON_CAL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>';
+
+    function parseSearchQuery(raw) {
+      var tags = [];
+      var rest = String(raw || "").replace(/#([^\s#]+)/g, function (_m, tag) {
+        if (tag) tags.push(tag.toLowerCase());
+        return " ";
+      });
+      return {
+        tags: tags,
+        text: rest.replace(/\s+/g, " ").trim().toLowerCase(),
+      };
+    }
+
+    function appendHighlightedText(parent, text, keyword) {
+      var str = String(text || "");
+      if (!keyword) {
+        parent.textContent = str;
+        return;
+      }
+      var lower = str.toLowerCase();
+      var idx = lower.indexOf(keyword);
+      if (idx < 0) {
+        parent.textContent = str;
+        return;
+      }
+      if (idx > 0) parent.appendChild(document.createTextNode(str.slice(0, idx)));
+      var mark = document.createElement("mark");
+      mark.className = "search-hit";
+      mark.textContent = str.slice(idx, idx + keyword.length);
+      parent.appendChild(mark);
+      if (idx + keyword.length < str.length) {
+        parent.appendChild(document.createTextNode(str.slice(idx + keyword.length)));
+      }
+    }
+
+    function setActiveType(nextType) {
+      activeType = nextType || "all";
+      typeButtons.forEach(function (btn) {
+        var on = btn.getAttribute("data-search-type") === activeType;
+        btn.classList.toggle("is-active", on);
+        btn.setAttribute("aria-selected", on ? "true" : "false");
+      });
+    }
+
+    typeButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        setActiveType(btn.getAttribute("data-search-type") || "all");
+        renderList(input.value);
+        input.focus();
+      });
+    });
 
     function loadBlogIndex() {
       var el = document.getElementById("blog-index");
@@ -162,21 +227,31 @@
 
     function renderList(query) {
       var rawQuery = String(query || "").trim();
-      var q = rawQuery.toLowerCase();
+      var parsed = parseSearchQuery(rawQuery);
       var index = loadBlogIndex();
       var hits = index.filter(function (p) {
-        if (!q) return true;
+        var docType = p.docType || "normal";
+        if (activeType !== "all" && docType !== activeType) return false;
+        var postTags = Array.isArray(p.tags)
+          ? p.tags.map(function (t) { return String(t).toLowerCase(); })
+          : [];
+        for (var i = 0; i < parsed.tags.length; i++) {
+          var wantTag = parsed.tags[i];
+          var matchedTag = postTags.some(function (t) { return t.indexOf(wantTag) >= 0; });
+          if (!matchedTag) return false;
+        }
+        if (!parsed.text) return true;
         var title = String(p.title || "").toLowerCase();
         var metadataTitle = String(p.metadataTitle || "").toLowerCase();
         var excerpt = String(p.excerpt || "").toLowerCase();
         var slug = String(p.slug || "").toLowerCase();
-        var tags = Array.isArray(p.tags) ? p.tags.join(" ").toLowerCase() : "";
+        var tagsStr = postTags.join(" ");
         return (
-          title.indexOf(q) >= 0 ||
-          metadataTitle.indexOf(q) >= 0 ||
-          excerpt.indexOf(q) >= 0 ||
-          tags.indexOf(q) >= 0 ||
-          slug.indexOf(q) >= 0
+          title.indexOf(parsed.text) >= 0 ||
+          metadataTitle.indexOf(parsed.text) >= 0 ||
+          excerpt.indexOf(parsed.text) >= 0 ||
+          tagsStr.indexOf(parsed.text) >= 0 ||
+          slug.indexOf(parsed.text) >= 0
         );
       });
 
@@ -190,9 +265,9 @@
         empty.className = "search-empty";
         empty.setAttribute("role", "status");
         var emptyTitle = document.createElement("strong");
-        emptyTitle.textContent = rawQuery ? "未找到与“" + rawQuery + "”匹配的文章" : "暂无已发布文章";
+        emptyTitle.textContent = rawQuery ? "未找到与“" + rawQuery + "”匹配的内容" : "当前分类暂无已发布内容";
         var emptyHint = document.createElement("span");
-        emptyHint.textContent = rawQuery ? "请尝试标题、标签或摘要中的其他关键词。" : "文章正式发布后会出现在搜索结果中。";
+        emptyHint.textContent = rawQuery ? "试试切换分类胶囊，或调整关键词 / #标签 条件。" : "文章正式发布后会出现在搜索结果中。";
         empty.appendChild(emptyTitle);
         empty.appendChild(emptyHint);
         results.appendChild(empty);
@@ -210,42 +285,92 @@
         var head = document.createElement("div");
         head.className = "search-item-head";
 
+        var mainWrap = document.createElement("div");
+        mainWrap.className = "search-item-main";
+
+        var iconEl = document.createElement("span");
+        iconEl.className = "search-item-icon";
+        iconEl.innerHTML = post.encrypted
+          ? ICON_LOCK_SVG
+          : post.docType === "slides"
+            ? ICON_SLIDES_SVG
+            : post.docType === "paper"
+              ? ICON_PAPER_SVG
+              : ICON_DOC_SVG;
+        mainWrap.appendChild(iconEl);
+
         var titleEl = document.createElement("span");
         titleEl.className = "search-item-title";
-        titleEl.textContent = post.title || post.slug || "";
+        appendHighlightedText(titleEl, post.title || post.slug || "", parsed.text);
+        mainWrap.appendChild(titleEl);
+
+        var badgeText = "";
+        if (post.docType === "slides") {
+          badgeText = "Slides · " + String(post.slideCount || 0) + " 页";
+        } else if (post.docType === "paper") {
+          badgeText = "论文笔记";
+        } else if (post.slug && post.slug.indexOf("/") >= 0) {
+          badgeText = post.slug.split("/").slice(0, -1).join(" · ");
+        } else if (post.pinned) {
+          badgeText = "置顶";
+        }
+        if (badgeText) {
+          var badgeEl = document.createElement("span");
+          badgeEl.className = "search-item-badge";
+          badgeEl.textContent = badgeText;
+          mainWrap.appendChild(badgeEl);
+        }
 
         var dateEl = document.createElement("span");
         dateEl.className = "search-item-date";
-        dateEl.textContent = post.date || "";
-
-        head.appendChild(titleEl);
-        if (post.docType === "slides") {
-          var typeEl = document.createElement("span");
-          typeEl.className = "search-item-type";
-          typeEl.textContent = "Slides · " + String(post.slideCount || 0) + " 页";
-          head.appendChild(typeEl);
+        if (post.date) {
+          dateEl.innerHTML = ICON_CAL_SVG;
+          dateEl.appendChild(document.createTextNode(post.date));
         }
+
+        head.appendChild(mainWrap);
         head.appendChild(dateEl);
         link.appendChild(head);
 
         if (post.excerpt) {
           var exEl = document.createElement("div");
           exEl.className = "search-item-excerpt";
-          exEl.textContent = post.excerpt;
+          appendHighlightedText(exEl, post.excerpt, parsed.text);
           link.appendChild(exEl);
         }
 
+        var foot = document.createElement("div");
+        foot.className = "search-item-foot";
+
+        var tagsWrap = document.createElement("div");
+        tagsWrap.className = "search-item-tags";
         if (Array.isArray(post.tags) && post.tags.length > 0) {
-          var tagsWrap = document.createElement("div");
-          tagsWrap.className = "search-item-tags";
-          post.tags.forEach(function (t) {
-            var tagSpan = document.createElement("span");
-            tagSpan.className = "search-item-tag";
-            tagSpan.textContent = "#" + t;
-            tagsWrap.appendChild(tagSpan);
+          post.tags.slice(0, 4).forEach(function (t) {
+            var tagBtn = document.createElement("button");
+            tagBtn.type = "button";
+            tagBtn.className = "search-item-tag";
+            tagBtn.textContent = "#" + t;
+            tagBtn.addEventListener("click", function (ev) {
+              ev.preventDefault();
+              ev.stopPropagation();
+              var token = "#" + t;
+              var cur = String(input.value || "").trim();
+              if (cur.toLowerCase().indexOf(token.toLowerCase()) < 0) {
+                input.value = cur ? token + " " + cur : token + " ";
+                renderList(input.value);
+              }
+              input.focus();
+            });
+            tagsWrap.appendChild(tagBtn);
           });
-          link.appendChild(tagsWrap);
         }
+        foot.appendChild(tagsWrap);
+
+        var enterHint = document.createElement("span");
+        enterHint.className = "search-item-enter";
+        enterHint.textContent = "↵ Enter 打开";
+        foot.appendChild(enterHint);
+        link.appendChild(foot);
 
         link.addEventListener("mouseenter", function () {
           setSelected(idx, false);
@@ -277,39 +402,112 @@
       if (moveFocus) active.focus({ preventScroll: true });
     }
 
-    function openModal() {
-      if (!overlay.hidden) return;
-      returnFocus = document.activeElement;
-      previousOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
+    var activeTrigger = null;
+
+    function getTriggerRect(btn) {
+      var target = btn || triggers[0];
+      if (!target || typeof target.getBoundingClientRect !== "function") return null;
+      var r = target.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? r : null;
+    }
+
+    function computeFlipTransform(fromRect, toRect) {
+      var dx = fromRect.left - toRect.left;
+      var dy = fromRect.top - toRect.top;
+      var sx = fromRect.width / Math.max(1, toRect.width);
+      var sy = fromRect.height / Math.max(1, toRect.height);
+      return "translate3d(" + dx.toFixed(1) + "px, " + dy.toFixed(1) + "px, 0) scale(" + sx.toFixed(4) + ", " + sy.toFixed(4) + ")";
+    }
+
+    function openModal(triggerEl) {
+      if (!overlay.hidden && !isClosing) return;
+      if (!isClosing) {
+        returnFocus = document.activeElement;
+        previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+      }
+      if (closeTimer) {
+        window.clearTimeout(closeTimer);
+        closeTimer = 0;
+      }
+      isClosing = false;
+      activeTrigger = triggerEl && triggerEl.nodeType === 1 ? triggerEl : triggers[0] || null;
+      var fromRect = !prefersReducedMotion() ? getTriggerRect(activeTrigger) : null;
+
       overlay.hidden = false;
+      setActiveType("all");
       triggers.forEach(function (btn) { btn.setAttribute("aria-expanded", "true"); });
       input.setAttribute("aria-expanded", "true");
       input.value = "";
       renderList("");
       syncSearchViewport();
+
+      if (modal && fromRect) {
+        modal.style.transition = "none";
+        modal.style.transform = "none";
+        modal.style.opacity = "1";
+        var toRect = modal.getBoundingClientRect();
+        modal.style.transform = computeFlipTransform(fromRect, toRect);
+        modal.style.opacity = "0.75";
+        void modal.offsetWidth;
+        modal.style.transition = "";
+        modal.style.transform = "translate3d(0, 0, 0) scale(1, 1)";
+        modal.style.opacity = "1";
+      } else if (modal) {
+        modal.style.transform = "";
+        modal.style.opacity = "1";
+      }
+
+      void overlay.offsetWidth;
+      overlay.classList.add("is-open");
       window.setTimeout(function () {
-        if (!overlay.hidden) input.focus();
-      }, 10);
+        if (!overlay.hidden && !isClosing) input.focus();
+      }, 40);
     }
 
-    function closeModal() {
-      if (overlay.hidden) return;
+    function finishClose() {
+      closeTimer = 0;
+      isClosing = false;
       overlay.hidden = true;
+      if (modal) {
+        modal.style.transition = "";
+        modal.style.transform = "";
+        modal.style.opacity = "";
+      }
       document.body.style.overflow = previousOverflow;
-      triggers.forEach(function (btn) { btn.setAttribute("aria-expanded", "false"); });
-      input.setAttribute("aria-expanded", "false");
-      input.removeAttribute("aria-activedescendant");
       if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === "function") {
         returnFocus.focus({ preventScroll: true });
       } else if (triggers[0]) {
         triggers[0].focus({ preventScroll: true });
       }
       returnFocus = null;
+      activeTrigger = null;
+    }
+
+    function closeModal() {
+      if (overlay.hidden || isClosing) return;
+      isClosing = true;
+      triggers.forEach(function (btn) { btn.setAttribute("aria-expanded", "false"); });
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+
+      var fromRect = !prefersReducedMotion() ? getTriggerRect(activeTrigger) : null;
+      if (modal && fromRect) {
+        var toRect = modal.getBoundingClientRect();
+        modal.style.transform = computeFlipTransform(fromRect, toRect);
+        modal.style.opacity = "0.2";
+      }
+      overlay.classList.remove("is-open");
+
+      if (prefersReducedMotion()) {
+        finishClose();
+      } else {
+        closeTimer = window.setTimeout(finishClose, 310);
+      }
     }
 
     triggers.forEach(function (btn) {
-      btn.addEventListener("click", openModal);
+      btn.addEventListener("click", function () { openModal(btn); });
     });
     if (closeButton) closeButton.addEventListener("click", closeModal);
 

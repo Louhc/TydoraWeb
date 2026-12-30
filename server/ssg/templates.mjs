@@ -185,12 +185,30 @@ function renderShell({
   <div id="search-overlay" class="search-overlay" hidden role="dialog" aria-modal="true" aria-label="搜索文章">
     <div class="search-modal">
       <div class="search-input-row">
-        ${ICON_SEARCH}
-        <input id="search-input" class="search-input" type="search" placeholder="搜索标题、标签或摘要..." autocomplete="off" role="combobox" aria-label="搜索文章" aria-autocomplete="list" aria-controls="search-results" aria-expanded="false">
+        <div class="search-input-wrap">
+          ${ICON_SEARCH}
+          <input id="search-input" class="search-input" type="search" placeholder="搜索标题、#标签 或摘要..." autocomplete="off" role="combobox" aria-label="搜索文章" aria-autocomplete="list" aria-controls="search-results" aria-expanded="false">
+        </div>
+        <div class="search-type-filters" role="tablist" aria-label="按类型筛选">
+          <button type="button" class="search-type-pill is-active" data-search-type="all" role="tab" aria-selected="true">全部</button>
+          <button type="button" class="search-type-pill" data-search-type="normal" role="tab" aria-selected="false">文章</button>
+          <button type="button" class="search-type-pill" data-search-type="slides" role="tab" aria-selected="false">幻灯片</button>
+          <button type="button" class="search-type-pill" data-search-type="paper" role="tab" aria-selected="false">论文笔记</button>
+        </div>
         <button type="button" class="search-close" data-close-search aria-label="关闭搜索" title="关闭搜索"><kbd class="search-esc">ESC</kbd></button>
       </div>
       <div id="search-results" class="search-results" role="listbox" aria-label="搜索结果"></div>
-      <div class="search-help">匹配标题、摘要、标签与文件名 <span aria-hidden="true">·</span> ↑↓ 选择 <span aria-hidden="true">·</span> Enter 打开</div>
+      <div class="search-help">
+        <span class="search-help-info">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+          <span>匹配标题、摘要、文件名 · 支持 #标签 筛选</span>
+        </span>
+        <span class="search-help-keys">
+          <kbd>↑</kbd><kbd>↓</kbd><span>选择</span>
+          <span aria-hidden="true">·</span>
+          <kbd>↵ Enter</kbd><span>打开</span>
+        </span>
+      </div>
     </div>
   </div>
 
