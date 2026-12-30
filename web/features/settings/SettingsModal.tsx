@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   ExternalLink,
   FilePlus2,
+  Globe,
   Images,
   Info,
   Keyboard,
@@ -20,7 +21,9 @@ import {
   X,
 } from "lucide-react";
 import { BLOG_FRONTEND_URL, CLIENT_BUILD_ID, IS_DEMO, notesApi } from "../../api/notesApi";
-import { THEME_OPTIONS, type ThemeId } from "../../state/useTheme";
+import { type ThemeId } from "../../state/useTheme";
+import ThemeCustomizer, { type ThemeCustomizerProps } from "./ThemeCustomizer";
+import SiteSettingsPanel from "./SiteSettingsPanel";
 import {
   CODE_FONT_PRESETS,
   EDITOR_FONT_PRESETS,
@@ -41,6 +44,7 @@ export type SettingsTabId =
   | "templates"
   | "assets"
   | "theme"
+  | "site"
   | "actions"
   | "shortcuts"
   | "about";
@@ -50,6 +54,7 @@ interface SettingsModalProps {
   initialTab?: SettingsTabId;
   settings: AppSettings;
   theme: ThemeId;
+  themeManager: ThemeCustomizerProps;
   resolvedCodeTheme: CodeTheme;
   activeSlug: string;
   activeTitle: string;
@@ -104,6 +109,12 @@ const NAV_ITEMS: ReadonlyArray<NavDef> = [
     label: "主题与外观",
     icon: Palette,
     keywords: ["主题", "外观", "theme", "黑黄", "暗夜", "浅白", "代码高亮", "配色", "code"],
+  },
+  {
+    id: "site",
+    label: "站点",
+    icon: Globe,
+    keywords: ["站点", "博客", "名称", "标题", "副标题", "一言", "备案", "ICP", "页脚", "域名", "site"],
   },
   {
     id: "actions",
@@ -388,7 +399,8 @@ export default function SettingsModal({
   open,
   initialTab = "general",
   settings,
-  theme,
+  theme: _theme,
+  themeManager,
   resolvedCodeTheme,
   activeSlug,
   activeTitle,
@@ -398,7 +410,7 @@ export default function SettingsModal({
   customTemplates,
   onUpdateSettings,
   onResetSettings,
-  onThemeChange,
+  onThemeChange: _onThemeChange,
   onCreateTemplate,
   onUpdateTemplate,
   onDeleteTemplate,
@@ -408,6 +420,10 @@ export default function SettingsModal({
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab);
   const [navSearch, setNavSearch] = useState("");
   const [shortcutFilter, setShortcutFilter] = useState("");
+  const [themeDirty, setThemeDirty] = useState(false);
+  const [confirmUnsavedClose, setConfirmUnsavedClose] = useState(false);
+  const [savingBeforeClose, setSavingBeforeClose] = useState(false);
+  const themeSaveRef = useRef<(() => Promise<boolean>) | null>(null);
   const [adminStatus, setAdminStatus] = useState<{ authRequired: boolean; isAdmin: boolean }>({
     authRequired: showLogout,
     isAdmin: showLogout,
@@ -475,12 +491,26 @@ export default function SettingsModal({
   >(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setThemeDirty(false);
+      setConfirmUnsavedClose(false);
+      setSavingBeforeClose(false);
+      return;
+    }
     setActiveTab(initialTab);
     setNavSearch("");
     setShortcutFilter("");
     setTplDraft(null);
+    setConfirmUnsavedClose(false);
   }, [open, initialTab]);
+
+  const requestClose = useCallback(() => {
+    if (themeDirty) {
+      setConfirmUnsavedClose(true);
+      return;
+    }
+    onClose();
+  }, [themeDirty, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -488,12 +518,16 @@ export default function SettingsModal({
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        if (confirmUnsavedClose) {
+          setConfirmUnsavedClose(false);
+        } else {
+          requestClose();
+        }
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, onClose]);
+  }, [open, confirmUnsavedClose, requestClose]);
 
   const filteredNav = useMemo(() => {
     const q = navSearch.trim().toLowerCase();
@@ -538,7 +572,7 @@ export default function SettingsModal({
     <div
       className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-6"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) requestClose();
       }}
     >
       <div
@@ -559,7 +593,7 @@ export default function SettingsModal({
             </div>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               aria-label="关闭设置"
               className="sm:hidden p-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
             >
@@ -617,6 +651,12 @@ export default function SettingsModal({
                       }`}
                     />
                     <span className="whitespace-nowrap">{item.label}</span>
+                    {item.id === "theme" && themeDirty && (
+                      <span
+                        title="主题有未保存的更改"
+                        className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0 ml-auto"
+                      />
+                    )}
                   </button>
                 );
               })
@@ -632,7 +672,7 @@ export default function SettingsModal({
             </h2>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               title="关闭设置 (Esc)"
               aria-label="关闭设置"
               className="hidden sm:inline-flex p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
@@ -641,7 +681,11 @@ export default function SettingsModal({
             </button>
           </header>
 
-          <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5 min-h-0">
+          <div
+            className={`flex-1 overflow-y-auto px-5 space-y-5 min-h-0 ${
+              activeTab === "theme" || activeTab === "site" ? "pt-4 pb-0" : "py-4"
+            }`}
+          >
             {activeTab === "general" && (
               <>
                 <SettingsCard title="写作与保存">
@@ -1053,141 +1097,98 @@ export default function SettingsModal({
               />
             )}
 
-            {activeTab === "theme" && (
-              <>
-                <section className="space-y-2.5">
-                  <h3 className="text-[11px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wider px-0.5">
-                    界面主题
-                  </h3>
-                  <div
-                    className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
-                    role="radiogroup"
-                    aria-label="界面主题"
-                  >
-                    {THEME_OPTIONS.map((opt) => {
-                      const active = theme === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          data-settings-theme={opt.id}
-                          onClick={() => onThemeChange(opt.id)}
-                          className={`p-3 rounded-xl text-left flex items-center gap-3 border transition-colors cursor-pointer ${
-                            active
-                              ? "bg-[var(--bg-surface)] border-t-accent/70 text-[var(--text-primary)]"
-                              : "bg-t-bg/55 border-t-border/45 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                          }`}
-                        >
-                          <span
-                            className="w-7 h-7 rounded-full border border-[var(--border)] flex items-center justify-center shrink-0"
-                            style={{ backgroundColor: opt.bg }}
-                            aria-hidden
-                          >
-                            <span
-                              className="w-2.5 h-2.5 rounded-full"
-                              style={{ backgroundColor: opt.accent }}
-                            />
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-semibold leading-tight flex items-center gap-1">
-                              <span>{opt.label}</span>
-                              {active && (
-                                <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0 ml-auto" />
-                              )}
-                            </div>
-                            <div className="text-[10px] text-[var(--text-tertiary)] truncate mt-1">
-                              {opt.desc}
-                            </div>
+            <div className={activeTab === "theme" ? "" : "hidden"}>
+              <ThemeCustomizer
+                {...themeManager}
+                onDirtyChange={setThemeDirty}
+                saveActionRef={themeSaveRef}
+                extraSection={
+                  <section className="space-y-2.5 pt-2 border-t border-t-border/45">
+                    <div className="flex items-center justify-between px-0.5">
+                      <h3 className="text-[11px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wider">
+                        代码语法高亮主题
+                      </h3>
+                      <span className="text-[11px] text-[var(--text-tertiary)]">
+                        当前生效：{resolvedCodeTheme.name}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup" aria-label="代码高亮主题">
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={settings.codeTheme === "auto"}
+                        data-settings-code-theme="auto"
+                        onClick={() => onUpdateSettings({ codeTheme: "auto" })}
+                        className={`px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          settings.codeTheme === "auto"
+                            ? "bg-[var(--bg-surface)] border-t-accent/70 text-[var(--text-primary)]"
+                            : "bg-t-bg/55 border-t-border/45 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium">跟随界面主题</div>
+                          <div className="text-[10px] text-[var(--text-tertiary)] mt-0.5">
+                            深色配 GitHub Dark · 浅白配 GitHub Light
                           </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-
-                <section className="space-y-2.5">
-                  <div className="flex items-center justify-between px-0.5">
-                    <h3 className="text-[11px] font-semibold text-[var(--text-tertiary)] uppercase tracking-wider">
-                      代码语法高亮主题
-                    </h3>
-                    <span className="text-[11px] text-[var(--text-tertiary)]">
-                      当前生效：{resolvedCodeTheme.name}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup" aria-label="代码高亮主题">
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={settings.codeTheme === "auto"}
-                      data-settings-code-theme="auto"
-                      onClick={() => onUpdateSettings({ codeTheme: "auto" })}
-                      className={`px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                        settings.codeTheme === "auto"
-                          ? "bg-[var(--bg-surface)] border-t-accent/70 text-[var(--text-primary)]"
-                          : "bg-t-bg/55 border-t-border/45 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium">跟随界面主题</div>
-                        <div className="text-[10px] text-[var(--text-tertiary)] mt-0.5">
-                          深色配 GitHub Dark · 浅白配 GitHub Light
                         </div>
-                      </div>
-                      {settings.codeTheme === "auto" && (
-                        <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                      )}
-                    </button>
+                        {settings.codeTheme === "auto" && (
+                          <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                        )}
+                      </button>
 
-                    {CODE_THEMES.map((ct) => {
-                      const active = settings.codeTheme === ct.id;
-                      const swatches = [
-                        ct.variables["--hljs-keyword"],
-                        ct.variables["--hljs-string"],
-                        ct.variables["--hljs-number"],
-                        ct.variables["--hljs-built_in"],
-                        ct.variables["--hljs-comment"],
-                      ];
-                      return (
-                        <button
-                          key={ct.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          data-settings-code-theme={ct.id}
-                          onClick={() => onUpdateSettings({ codeTheme: ct.id })}
-                          className={`px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                            active
-                              ? "bg-[var(--bg-surface)] border-t-accent/70 text-[var(--text-primary)]"
-                              : "bg-t-bg/55 border-t-border/45 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs font-medium flex items-center gap-1.5">
-                              <span>{ct.name}</span>
-                              <span className="text-[10px] text-[var(--text-tertiary)]">
-                                {ct.isDark ? "深色" : "浅色"}
-                              </span>
+                      {CODE_THEMES.map((ct) => {
+                        const active = settings.codeTheme === ct.id;
+                        const swatches = [
+                          ct.variables["--hljs-keyword"],
+                          ct.variables["--hljs-string"],
+                          ct.variables["--hljs-number"],
+                          ct.variables["--hljs-built_in"],
+                          ct.variables["--hljs-comment"],
+                        ];
+                        return (
+                          <button
+                            key={ct.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            data-settings-code-theme={ct.id}
+                            onClick={() => onUpdateSettings({ codeTheme: ct.id })}
+                            className={`px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                              active
+                                ? "bg-[var(--bg-surface)] border-t-accent/70 text-[var(--text-primary)]"
+                                : "bg-t-bg/55 border-t-border/45 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium flex items-center gap-1.5">
+                                <span>{ct.name}</span>
+                                <span className="text-[10px] text-[var(--text-tertiary)]">
+                                  {ct.isDark ? "深色" : "浅色"}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 mt-1.5" aria-hidden>
+                                {swatches.map((hex, idx) => (
+                                  <span
+                                    key={idx}
+                                    className="w-3 h-3 rounded-full border border-black/15"
+                                    style={{ backgroundColor: hex }}
+                                  />
+                                ))}
+                              </div>
                             </div>
-                            <div className="flex items-center gap-1 mt-1.5" aria-hidden>
-                              {swatches.map((hex, idx) => (
-                                <span
-                                  key={idx}
-                                  className="w-3 h-3 rounded-full border border-black/15"
-                                  style={{ backgroundColor: hex }}
-                                />
-                              ))}
-                            </div>
-                          </div>
-                          {active && <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              </>
+                            {active && <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                }
+              />
+            </div>
+
+            {activeTab === "site" && (
+              <SiteSettingsPanel isAdmin={adminStatus.isAdmin} />
             )}
 
             {activeTab === "actions" && (
@@ -1340,7 +1341,7 @@ export default function SettingsModal({
                   </div>
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-[var(--text-primary)]">
-                      LOUHC&apos;s BLOG · Tydora Web
+                      Tydora Web
                     </div>
                     <div className="text-xs text-[var(--text-secondary)] mt-1 leading-relaxed">
                       极简即时渲染 Markdown 博客写作工作台，支持双向链接、标签索引、公式与注音排版。
@@ -1386,6 +1387,75 @@ export default function SettingsModal({
           </div>
         </div>
       </div>
+
+      {confirmUnsavedClose && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="未保存的主题更改"
+          data-theme-unsaved-dialog="1"
+          className="fixed inset-0 z-[60] bg-black/55 flex items-center justify-center p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setConfirmUnsavedClose(false);
+          }}
+        >
+          <div className="w-full max-w-[360px] rounded-2xl bg-[var(--bg-primary)] border border-t-border/70 shadow-2xl p-5 space-y-4">
+            <div className="space-y-1.5">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                主题更改尚未保存
+              </h3>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                你在「主题」页还有未保存的更改，关闭设置后这些更改将会丢失。
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmUnsavedClose(false);
+                  setActiveTab("theme");
+                }}
+                className="h-8 px-3 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                继续编辑
+              </button>
+              <button
+                type="button"
+                data-theme-unsaved-discard="1"
+                onClick={() => {
+                  setConfirmUnsavedClose(false);
+                  setThemeDirty(false);
+                  themeManager.onPreviewTheme(null);
+                  onClose();
+                }}
+                className="h-8 px-3 rounded-lg bg-[var(--bg-secondary)] border border-t-danger/45 text-xs text-[var(--danger)] hover:bg-t-danger/10 cursor-pointer"
+              >
+                放弃并关闭
+              </button>
+              <button
+                type="button"
+                data-theme-unsaved-save="1"
+                disabled={savingBeforeClose}
+                onClick={async () => {
+                  setSavingBeforeClose(true);
+                  const ok = (await themeSaveRef.current?.()) ?? false;
+                  setSavingBeforeClose(false);
+                  if (ok) {
+                    setConfirmUnsavedClose(false);
+                    onClose();
+                  } else {
+                    setConfirmUnsavedClose(false);
+                    setActiveTab("theme");
+                  }
+                }}
+                className="h-8 px-3.5 rounded-lg bg-[var(--accent)] text-[var(--bg-primary)] text-xs font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              >
+                {savingBeforeClose ? "保存中..." : "保存并关闭"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

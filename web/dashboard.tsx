@@ -1,4 +1,4 @@
-// LOUHC's BLOG Dashboard —— 极简三栏写作工作台（含全屏鉴权与画布内联新建）
+// Tydora Web Dashboard —— 极简三栏写作工作台（含全屏鉴权与画布内联新建）
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import { AlertTriangle, FilePlus2, Lock, PenLine, RefreshCw } from "lucide-react";
@@ -31,6 +31,7 @@ import { useSettings, type AppSettings } from "./state/useSettings";
 import { useSidebarLayout } from "./state/useSidebarLayout";
 import { useTemplates } from "./state/useTemplates";
 import { useTheme, type ThemeId } from "./state/useTheme";
+import type { ThemeCustomizerProps } from "./features/settings/ThemeCustomizer";
 import { useFindReplace } from "./state/useFindReplace";
 import { BLOG_FRONTEND_URL, IS_DEMO, getNoteDisplayTitle, notesApi } from "./api/notesApi";
 import type { CodeTheme } from "@/themes/codeThemes";
@@ -51,8 +52,13 @@ import { parseLatexPreamble } from "@shared/latex-preamble";
 import type { SlideSelectionSnapshot } from "@/Editor/extensions/slide-editor-model";
 
 export default function Dashboard() {
-  const { theme, setTheme } = useTheme();
-  const { settings, updateSettings, resetSettings, resolvedCodeTheme } = useSettings(theme);
+  const canSyncServerThemes = !IS_DEMO;
+  const themeState = useTheme({ canSyncServer: canSyncServerThemes });
+  const { theme, setTheme } = themeState;
+  const { settings, updateSettings, resetSettings, resolvedCodeTheme } = useSettings(
+    theme,
+    themeState.activeTheme,
+  );
   const auth = useAuth();
 
   if (auth.phase === "checking") {
@@ -78,9 +84,25 @@ export default function Dashboard() {
     );
   }
 
+  const themeManager: ThemeCustomizerProps = {
+    savedTheme: themeState.savedTheme,
+    workbench: themeState.workbench,
+    frontend: themeState.frontend,
+    customThemes: themeState.customThemes,
+    previewTheme: themeState.previewTheme,
+    canSyncServer: canSyncServerThemes,
+    savingSiteThemes: themeState.savingSiteThemes,
+    onPreviewTheme: themeState.setPreviewTheme,
+    onCommitThemeSettings: themeState.commitThemeSettings,
+  };
+
   return (
     <Workspace
       theme={theme}
+      themeManager={themeManager}
+      showDayNightToggle={true}
+      isLightScheme={themeState.workbenchScheme === "light"}
+      onToggleDayNight={themeState.toggleDayNight}
       onThemeChange={setTheme}
       settings={settings}
       resolvedCodeTheme={resolvedCodeTheme}
@@ -94,6 +116,10 @@ export default function Dashboard() {
 
 interface WorkspaceProps {
   theme: ThemeId;
+  themeManager: ThemeCustomizerProps;
+  showDayNightToggle: boolean;
+  isLightScheme: boolean;
+  onToggleDayNight: () => void;
   onThemeChange: (next: ThemeId) => void;
   settings: AppSettings;
   resolvedCodeTheme: CodeTheme;
@@ -105,6 +131,10 @@ interface WorkspaceProps {
 
 function Workspace({
   theme,
+  themeManager,
+  showDayNightToggle,
+  isLightScheme,
+  onToggleDayNight,
   onThemeChange,
   settings,
   resolvedCodeTheme,
@@ -1167,6 +1197,9 @@ function Workspace({
           onToggleLeft={layout.toggleLeft} onToggleRight={layout.toggleRight} onChangeMode={handleChangeMode}
           onSaveNow={() => void handleSaveNow()}
           onPublish={() => void handlePublish()}
+          showDayNightToggle={showDayNightToggle}
+          isLightScheme={isLightScheme}
+          onToggleDayNight={onToggleDayNight}
         />
 
         {!creating && !store.locked && (
@@ -1497,6 +1530,7 @@ function Workspace({
         initialTab={settingsTab}
         settings={settings}
         theme={theme}
+        themeManager={themeManager}
         resolvedCodeTheme={resolvedCodeTheme}
         activeSlug={store.activeSlug}
         activeTitle={store.displayTitle}

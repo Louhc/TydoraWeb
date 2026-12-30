@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { findThemeById, type ThemeDefinition } from "@shared/themes";
 import { CODE_THEMES, getDefaultCodeTheme, type CodeTheme } from "@/themes/codeThemes";
 import type { ThemeId } from "./useTheme";
 
@@ -197,10 +198,18 @@ export function resolveFontStack(
   return trimmed.includes(",") ? trimmed : `"${trimmed.replace(/"/g, "")}", ${fallbackStack}`;
 }
 
-export function resolveCodeTheme(codeThemeSetting: string, uiTheme: ThemeId): CodeTheme {
-  const isDarkUi = uiTheme !== "white";
+export function resolveCodeTheme(
+  codeThemeSetting: string,
+  uiTheme: ThemeId,
+  activeTheme?: ThemeDefinition,
+): CodeTheme {
+  const resolvedUi = activeTheme ?? findThemeById(uiTheme);
+  const isDarkUi = resolvedUi ? resolvedUi.mode === "dark" : uiTheme !== "white";
+  const themePreferred = resolvedUi?.codeTheme && resolvedUi.codeTheme !== "auto" ? resolvedUi.codeTheme : null;
   const targetId =
-    codeThemeSetting === "auto" ? getDefaultCodeTheme(isDarkUi) : codeThemeSetting;
+    codeThemeSetting === "auto"
+      ? themePreferred ?? getDefaultCodeTheme(isDarkUi)
+      : codeThemeSetting;
   return (
     CODE_THEMES.find((t) => t.id === targetId) ??
     CODE_THEMES.find((t) => t.id === getDefaultCodeTheme(isDarkUi)) ??
@@ -208,7 +217,11 @@ export function resolveCodeTheme(codeThemeSetting: string, uiTheme: ThemeId): Co
   );
 }
 
-export function applySettingsToDocument(settings: AppSettings, uiTheme: ThemeId): void {
+export function applySettingsToDocument(
+  settings: AppSettings,
+  uiTheme: ThemeId,
+  activeTheme?: ThemeDefinition,
+): void {
   const root = document.documentElement;
   const s = root.style;
 
@@ -237,7 +250,7 @@ export function applySettingsToDocument(settings: AppSettings, uiTheme: ThemeId)
   root.dataset.hideScrollbars = settings.hideScrollbars ? "1" : "0";
   root.dataset.codeBlockToolbar = settings.codeBlockToolbarStyle;
 
-  const resolvedCode = resolveCodeTheme(settings.codeTheme, uiTheme);
+  const resolvedCode = resolveCodeTheme(settings.codeTheme, uiTheme, activeTheme);
   root.dataset.codeTheme = resolvedCode.id;
   for (const [k, v] of Object.entries(resolvedCode.variables)) {
     s.setProperty(k, v);
@@ -245,17 +258,17 @@ export function applySettingsToDocument(settings: AppSettings, uiTheme: ThemeId)
   window.dispatchEvent(new CustomEvent("code-theme-changed"));
 }
 
-export function useSettings(uiTheme: ThemeId) {
+export function useSettings(uiTheme: ThemeId, activeTheme?: ThemeDefinition) {
   const [settings, setSettingsState] = useState<AppSettings>(loadStoredSettings);
 
   useEffect(() => {
-    applySettingsToDocument(settings, uiTheme);
+    applySettingsToDocument(settings, uiTheme, activeTheme);
     try {
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
     } catch {
       /* ignore */
     }
-  }, [settings, uiTheme]);
+  }, [settings, uiTheme, activeTheme]);
 
   // 响应代码块工具栏内直接切换代码主题的事件（由 CodeBlockToolbar 发出）
   useEffect(() => {
@@ -294,8 +307,8 @@ export function useSettings(uiTheme: ThemeId) {
   }, []);
 
   const resolvedCodeTheme = useMemo(
-    () => resolveCodeTheme(settings.codeTheme, uiTheme),
-    [settings.codeTheme, uiTheme],
+    () => resolveCodeTheme(settings.codeTheme, uiTheme, activeTheme),
+    [settings.codeTheme, uiTheme, activeTheme],
   );
 
   return { settings, updateSettings, resetSettings, resolvedCodeTheme };

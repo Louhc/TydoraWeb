@@ -2,6 +2,8 @@
  * 强类型笔记 API 客户端（支持 AbortSignal、keepalive、前端构建版本校验与乐观锁冲突解析）。
  */
 
+import type { SiteThemeConfig } from "@shared/themes";
+import type { SiteConfig } from "@shared/site-config";
 const LEGACY_TOKEN_KEY = "tydora-blog-token";
 const LEGACY_GUEST_KEY = "tydora-demo-guest";
 
@@ -807,6 +809,64 @@ export const notesApi = {
       throw await parseApiError(res);
     }
     return (await res.json()) as UploadPaperResponse;
+  },
+
+  async getThemes(signal?: AbortSignal): Promise<SiteThemeConfig> {
+    const res = await fetch(resolveApiUrl("/api/themes"), {
+      method: "GET",
+      headers: buildAuthHeaders(),
+      credentials: "same-origin",
+      signal,
+    });
+    if (!res.ok) {
+      if (res.status === 401) notifyAuthExpired();
+      throw await parseApiError(res);
+    }
+    return (await res.json()) as SiteThemeConfig;
+  },
+
+  async saveThemes(config: SiteThemeConfig, signal?: AbortSignal): Promise<SiteThemeConfig> {
+    const res = await fetch(resolveApiUrl("/api/themes"), {
+      method: "PUT",
+      headers: buildAuthHeaders({ "content-type": "application/json" }),
+      credentials: "same-origin",
+      body: JSON.stringify(config),
+      signal,
+    });
+    if (!res.ok) {
+      if (res.status === 401) notifyAuthExpired();
+      throw await parseApiError(res);
+    }
+    return (await res.json()) as SiteThemeConfig;
+  },
+
+  async getSiteConfig(signal?: AbortSignal): Promise<SiteConfig> {
+    const res = await fetch(resolveApiUrl("/api/site-config"), {
+      method: "GET",
+      headers: buildAuthHeaders(),
+      credentials: "same-origin",
+      signal,
+    });
+    if (!res.ok) {
+      if (res.status === 401) notifyAuthExpired();
+      throw await parseApiError(res);
+    }
+    return (await res.json()) as SiteConfig;
+  },
+
+  async saveSiteConfig(config: SiteConfig, signal?: AbortSignal): Promise<SiteConfig> {
+    const res = await fetch(resolveApiUrl("/api/site-config"), {
+      method: "PUT",
+      headers: buildAuthHeaders({ "content-type": "application/json" }),
+      credentials: "same-origin",
+      body: JSON.stringify(config),
+      signal,
+    });
+    if (!res.ok) {
+      if (res.status === 401) notifyAuthExpired();
+      throw await parseApiError(res);
+    }
+    return (await res.json()) as SiteConfig;
   },
 };
 

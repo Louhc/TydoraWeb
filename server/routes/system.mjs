@@ -644,6 +644,64 @@ export async function handleSystemRoutes(ctx) {
     return true;
   }
 
+  // 全站主题配置（自定义主题 + 默认主题）：GET 允许只读读取；PUT 仅管理员可写并同步静态资源
+  if (req.method === "GET" && seg[0] === "themes" && seg.length === 1) {
+    reply(200, vault.getThemes(), { "cache-control": "no-store" });
+    return true;
+  }
+
+  if (req.method === "PUT" && seg[0] === "themes" && seg.length === 1) {
+    if (!ensureFreshClient() || !enforceDemoRate(3)) return true;
+    if (auth.noAuth && !isAdmin) {
+      reply(403, { error: "forbidden", message: "Demo 访客不可修改全站主题配置，仅可本地预览与自定义。" });
+      return true;
+    }
+    let body;
+    try {
+      body = JSON.parse(await readUtf8Body(req, 256 * 1024));
+    } catch {
+      reply(400, { error: "bad_json", message: "主题配置 JSON 格式无效" });
+      return true;
+    }
+    const saved = await vault.saveThemes(body);
+    try {
+      await ctx.ssg?.rebuildAll?.();
+    } catch (err) {
+      console.warn("[themes] rebuild after theme save failed:", err?.message || err);
+    }
+    reply(200, { ok: true, ...saved });
+    return true;
+  }
+
+  // 站点通用配置（博客名、副标题/一言、页脚、备案等）：GET 只读；PUT 仅管理员可写并重建静态页
+  if (req.method === "GET" && seg[0] === "site-config" && seg.length === 1) {
+    reply(200, vault.getSiteConfig(), { "cache-control": "no-store" });
+    return true;
+  }
+
+  if (req.method === "PUT" && seg[0] === "site-config" && seg.length === 1) {
+    if (!ensureFreshClient() || !enforceDemoRate(3)) return true;
+    if (auth.noAuth && !isAdmin) {
+      reply(403, { error: "forbidden", message: "Demo 访客不可修改公网站点配置。" });
+      return true;
+    }
+    let body;
+    try {
+      body = JSON.parse(await readUtf8Body(req, 64 * 1024));
+    } catch {
+      reply(400, { error: "bad_json", message: "站点配置 JSON 格式无效" });
+      return true;
+    }
+    const saved = await vault.saveSiteConfig(body);
+    try {
+      await ctx.ssg?.rebuildAll?.();
+    } catch (err) {
+      console.warn("[site-config] rebuild after save failed:", err?.message || err);
+    }
+    reply(200, { ok: true, ...saved });
+    return true;
+  }
+
   // 全库全文搜索 GET /api/search?q=...（加密文章不暴露正文明文片段）
   if (req.method === "GET" && seg[0] === "search" && seg.length === 1) {
     const q = url.searchParams.get("q") || "";

@@ -133,7 +133,7 @@ test("ordinary article template uses displayTitle for its title and description 
     assetVersion: "test",
     siteOrigin: "https://blog.example.test",
   });
-  assert.match(html, /<title>展示 &lt;标题&gt; · LOUHC&#39;s BLOG<\/title>/);
+  assert.match(html, /<title>展示 &lt;标题&gt; · Tydora Blog<\/title>/);
   assert.match(html, /<meta name="description" content="展示 &lt;标题&gt;">/);
   assert.match(html, /<meta property="og:title" content="展示 &lt;标题&gt;">/);
   assert.match(html, /<meta property="article:tag" content="yaml-tag">/);
@@ -206,7 +206,7 @@ test("SSG unifies home, archive, article, navigation, search, SEO and paper titl
       }
       assert.doesNotMatch(home, /data-tag="body-only"/);
 
-      assert.match(beta, /<title>Beta H1 · LOUHC&#39;s BLOG<\/title>/);
+      assert.match(beta, /<title>Beta H1 · Tydora Blog<\/title>/);
       assert.match(beta, /<meta property="og:title" content="Beta H1">/);
       assert.match(beta, /<meta property="article:tag" content="beta-yaml">/);
       assert.doesNotMatch(beta, /<meta property="article:tag" content="body-only">/);
@@ -233,7 +233,7 @@ test("SSG unifies home, archive, article, navigation, search, SEO and paper titl
       assert.ok(!searchIndex.some((post) => post.title === "Beta Metadata"));
 
       assert.match(paper, /<h1 class="article-title">Paper Note H1<\/h1>/);
-      assert.match(paper, /<title>Paper Note H1 · 论文笔记 · LOUHC&#39;s BLOG<\/title>/);
+      assert.match(paper, /<title>Paper Note H1 · 论文笔记 · Tydora Blog<\/title>/);
       assert.match(paper, /<meta property="og:title" content="Paper Note H1">/);
       assert.match(paper, /<meta property="article:tag" content="paper-yaml">/);
       assert.match(paper, /<dt>原论文<\/dt><dd>Original Paper Title<\/dd>/);

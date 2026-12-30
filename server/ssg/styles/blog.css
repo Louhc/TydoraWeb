@@ -12,35 +12,7 @@
   box-shadow: none !important;
 }
 
-/* 在 tokens.css 基础上微调博客前台阅读对比度与统一全屏底色 */
-html[data-theme="black-yellow"] {
-  --bg-primary: #1a1b1e;
-  --bg-secondary: #222327;
-  --bg-surface: #2b2d32;
-  --bg-code: #1f2024;
-  --bg-hover: rgba(255, 255, 255, 0.06);
-  --text-primary: #e4e5e9;
-  --text-secondary: #989ca6;
-  --text-tertiary: #a3a8b3;
-  --text-strong: #f6d679;
-  --accent: #f6d679;
-  --border: #2e3037;
-}
-
-html[data-theme="white"] {
-  --bg-primary: #fcfcfd;
-  --bg-secondary: #f4f5f7;
-  --bg-surface: #ebedf2;
-  --bg-code: #f6f7f9;
-  --bg-hover: rgba(15, 23, 42, 0.045);
-  --text-primary: #181a1f;
-  --text-secondary: #565d6d;
-  --text-tertiary: #687386;
-  --text-strong: #181a1f;
-  --accent: #b45309;
-  --accent-hover: #92400e;
-  --border: #e3e6ec;
-}
+/* 主题变量完全由 tokens.css（源自 shared/themes.ts）统一提供，前后台严格一致 */
 
 html {
   font-size: 16px;
@@ -1696,4 +1668,117 @@ button {
 .encrypted-relock-btn svg {
   width: 11px;
   height: 11px;
+}
+
+/* ── 前台主题切换浮层 ── */
+.theme-popover {
+  position: fixed;
+  z-index: 90;
+  width: 280px;
+  max-width: calc(100vw - 24px);
+  max-height: min(420px, calc(100vh - 80px));
+  overflow-y: auto;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  color: var(--text-primary);
+}
+
+.theme-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.theme-sys-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.theme-sys-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+
+.theme-sys-btn.is-active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.theme-popover-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.theme-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--bg-secondary);
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.theme-popover-item:hover {
+  border-color: var(--border);
+  background: var(--bg-hover);
+}
+
+.theme-popover-item.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-secondary));
+}
+
+.theme-swatch {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 24px;
+  height: 16px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.theme-swatch > span {
+  flex: 1;
+}
+
+.theme-item-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.theme-item-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.theme-item-mode {
+  font-size: 10px;
+  color: var(--text-tertiary);
 }

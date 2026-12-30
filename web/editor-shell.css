@@ -1,38 +1,8 @@
-/* Align the workspace chrome and editor canvas with the visual redesign demo. */
-:root[data-theme="black-yellow"] :is(
-  .dash-shell > main, .side-left, .side-right, .workspace-header, .format-toolbar-frame,
-  .slide-separator-node, .export-dialog, [role="menu"], [role="tooltip"],
-  [role="dialog"]:not(.tiptap-editor *), .fixed.inset-0.z-50, .fixed.bottom-4
-) {
-  --bg-primary: #1c1b1a;
-  --bg-secondary: #161514;
-  --bg-surface: #21201e;
-  --bg-tertiary: #21201e;
-  --bg-input: #1c1b1a;
-  --bg-code: #21201e;
-  --bg-code-inline: #21201e;
-  --bg-hover: #2a2826;
-  --border: #2b2927;
-  --text-primary: #eae6df;
-  --text-secondary: #9c968e;
-  --text-tertiary: #9c968e;
-  --text-strong: #eae6df;
-  --text-code: #f4cb69;
-  --accent: #f4cb69;
-  --accent-rgb: 244, 203, 105;
-  --accent-hover: #f8d784;
-  --status-published: #4cc38a;
-  --danger: #e56b6f;
-  --tag-text: #f4cb69;
-}
-:root[data-theme="black-yellow"] :is(.format-toolbar-frame, .workspace-header) {
+/* Align the workspace chrome and editor canvas with unified theme tokens. */
+:is(.format-toolbar-frame, .workspace-header) {
   background-color: var(--bg-primary);
 }
-:root[data-theme="black-yellow"] .workspace-mode-active { color: var(--accent); }
-:root[data-theme="black-yellow"] .sidebar-tree-body {
-  --tree-folder-color: #d8d3cb;
-  --tree-muted: #6b6660;
-}
+.workspace-mode-active { color: var(--accent); }
 .side-right [role="tab"][aria-selected="true"] {
   color: var(--accent);
   background: rgba(var(--accent-rgb), .1);

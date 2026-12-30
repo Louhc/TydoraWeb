@@ -114,7 +114,7 @@ test("slides template has independent accessible structure, metadata and Demo ed
     siteOrigin: "https://blog.example.test",
   });
 
-  assert.match(html, /<title>演示 &lt;标题&gt; · Slides · LOUHC&#39;s BLOG<\/title>/);
+  assert.match(html, /<title>演示 &lt;标题&gt; · Slides · Tydora Blog<\/title>/);
   assert.match(html, /<meta property="og:title" content="演示 &lt;标题&gt;">/);
   assert.match(html, /<meta property="article:tag" content="demo">/);
   assert.match(html, /<link rel="canonical" href="https:\/\/blog.example.test\/demo\/nested\/deck.html">/);
@@ -255,7 +255,7 @@ test("SSG renders ordered slides, shared Markdown features, unique anchors and l
       assert.match(deck, /class="slide slide-layout-section slide-has-image"/);
       assert.match(deck, /<h1 id="slides-title" title="Deck YAML">Deck YAML<\/h1>/);
       assert.match(deck, /<h1>Deck Cover<\/h1>/);
-      assert.match(deck, /<title>Deck YAML · Slides · LOUHC&#39;s BLOG<\/title>/);
+      assert.match(deck, /<title>Deck YAML · Slides · Tydora Blog<\/title>/);
       assert.match(deck, /<meta property="og:title" content="Deck YAML">/);
       assert.match(deck, new RegExp(`<link rel="canonical" href="https://blog.example.test${prefix}/nested/deck.html">`));
       assert.match(deck, /<meta property="article:tag" content="deck">/);

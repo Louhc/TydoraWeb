@@ -5,10 +5,12 @@ import {
   Eye,
   FileText,
   Loader2,
+  Moon,
   PanelLeft,
   PanelRight,
   RefreshCw,
   Send,
+  Sun,
 } from "lucide-react";
 import { BLOG_FRONTEND_URL, buildPostFrontendUrl } from "../../api/notesApi";
 import type { EditorMode } from "../../editor/commands";
@@ -31,6 +33,9 @@ interface HeaderBarProps {
   onChangeMode: (next: EditorMode) => void;
   onSaveNow?: () => void;
   onPublish: () => void;
+  showDayNightToggle?: boolean;
+  isLightScheme?: boolean;
+  onToggleDayNight?: () => void;
 }
 
 function DocumentTitle({
@@ -129,6 +134,9 @@ export default function HeaderBar({
   onChangeMode,
   onSaveNow,
   onPublish,
+  showDayNightToggle = false,
+  isLightScheme = false,
+  onToggleDayNight,
 }: HeaderBarProps) {
   const frontendUrl = hasActiveNote && published && activeSlug ? buildPostFrontendUrl(activeSlug) : BLOG_FRONTEND_URL;
   const frontendLabel = hasActiveNote && published ? "前台查看已发布文章" : "打开博客前台主页";
@@ -187,6 +195,20 @@ export default function HeaderBar({
       </button>
 
       <div className="header-actions flex items-center justify-end gap-1 sm:gap-1.5">
+        {showDayNightToggle && onToggleDayNight && (
+          <button
+            type="button"
+            onClick={onToggleDayNight}
+            data-day-night-toggle="1"
+            data-scheme={isLightScheme ? "light" : "dark"}
+            title={isLightScheme ? "切换到黑夜模式" : "切换到白天模式"}
+            aria-label={isLightScheme ? "切换到黑夜模式" : "切换到白天模式"}
+            className="workspace-icon-button text-[var(--text-secondary)] hover:text-[var(--accent)]"
+          >
+            {isLightScheme ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+          </button>
+        )}
+
         <a
           href={frontendUrl}
           data-frontend-url={frontendUrl}

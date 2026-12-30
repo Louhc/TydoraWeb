@@ -7,37 +7,124 @@
  * - 代码块一键复制
  */
 (function () {
-  var THEME_KEY = "blog-theme";
+  var THEME_STORAGE_KEY = "tydora-theme-v2";
+  var THEME_SNAPSHOT_KEY = "tydora-theme-snapshot-blog";
   var SUN_SVG =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
   var MOON_SVG =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
 
-  function applyTheme(theme) {
-    var next = theme === "white" ? "white" : "black-yellow";
-    document.documentElement.dataset.theme = next;
-    document.documentElement.style.colorScheme = next === "white" ? "light" : "dark";
+  function getSiteThemes() {
+    var list = window.__TYDORA_THEMES__;
+    if (Array.isArray(list) && list.length > 0) return list;
+    return [
+      { id: "black-yellow", label: "黑黄", desc: "暖炭灰底 · 琥珀金", mode: "dark", colors: { bgPrimary: "#232325", bgSurface: "#2e2e31", accent: "#f6d679" } },
+      { id: "white", label: "浅白", desc: "纯白纸面 · 钴蓝", mode: "light", colors: { bgPrimary: "#ffffff", bgSurface: "#eef2f7", accent: "#1d4ed8" } },
+    ];
+  }
+
+  function readStoredPref() {
     try {
-      localStorage.setItem(THEME_KEY, next);
+      var raw = localStorage.getItem(THEME_STORAGE_KEY);
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") return parsed;
+      }
     } catch (_e) {}
+    return {};
+  }
+
+  function getFrontendConfig() {
+    var siteDef = window.__TYDORA_THEME_DEFAULTS__;
+    if (siteDef && siteDef.frontend) {
+      return {
+        lightThemeId: siteDef.frontend.lightThemeId || "white",
+        darkThemeId: siteDef.frontend.darkThemeId || "black-yellow",
+      };
+    }
+    var stored = readStoredPref();
+    if (stored.frontend && typeof stored.frontend === "object") {
+      return {
+        lightThemeId: stored.frontend.lightThemeId || "white",
+        darkThemeId: stored.frontend.darkThemeId || "black-yellow",
+      };
+    }
+    return { lightThemeId: "white", darkThemeId: "black-yellow" };
+  }
+
+  function readManualScheme() {
+    var stored = readStoredPref();
+    if (stored.frontendManualScheme === "light" || stored.frontendManualScheme === "dark") {
+      return stored.frontendManualScheme;
+    }
+    try {
+      var legacy = localStorage.getItem("blog-theme") || localStorage.getItem("tydora-web-theme");
+      if (legacy === "white" || legacy === "paper-warm" || legacy === "latte" || legacy === "sage-light") {
+        return "light";
+      }
+    } catch (_e) {}
+    return "dark";
+  }
+
+  function saveManualScheme(scheme, activeTheme) {
+    try {
+      var stored = readStoredPref();
+      stored.frontendManualScheme = scheme;
+      localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(stored));
+      localStorage.setItem(
+        THEME_SNAPSHOT_KEY,
+        JSON.stringify({ id: activeTheme.id, mode: activeTheme.mode, vars: activeTheme.vars || {} }),
+      );
+    } catch (_e) {}
+  }
+
+  function resolveThemeById(id) {
+    var themes = getSiteThemes();
+    for (var i = 0; i < themes.length; i++) {
+      if (themes[i].id === id) return themes[i];
+    }
+    return themes[0];
+  }
+
+  function applyFrontendTheme(cfg, scheme, persist) {
+    var targetId = scheme === "light" ? cfg.lightThemeId : cfg.darkThemeId;
+    var active = resolveThemeById(targetId);
+    var root = document.documentElement;
+    root.dataset.theme = active.id;
+    root.style.colorScheme = active.mode === "light" ? "light" : "dark";
+    if (active.vars && typeof active.vars === "object") {
+      var keys = Object.keys(active.vars);
+      for (var i = 0; i < keys.length; i++) {
+        root.style.setProperty(keys[i], String(active.vars[keys[i]]));
+      }
+    }
+    if (persist) {
+      saveManualScheme(scheme, active);
+    }
     var btn = document.getElementById("theme-toggle");
     if (btn) {
-      btn.innerHTML = next === "white" ? MOON_SVG : SUN_SVG;
-      btn.setAttribute("aria-label", next === "white" ? "切换深色主题" : "切换浅色主题");
-      btn.setAttribute("title", next === "white" ? "切换深色主题" : "切换浅色主题");
+      btn.hidden = false;
+      btn.style.display = "";
+      btn.dataset.scheme = scheme;
+      btn.innerHTML = scheme === "light" ? MOON_SVG : SUN_SVG;
+      var label = scheme === "light" ? "切换到黑夜模式" : "切换到白天模式";
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("title", label);
     }
+    return active;
   }
 
   function initTheme() {
-    var current = document.documentElement.dataset.theme || "black-yellow";
-    applyTheme(current);
+    var cfg = getFrontendConfig();
+    var manualScheme = readManualScheme();
+    applyFrontendTheme(cfg, manualScheme, false);
+
     var btn = document.getElementById("theme-toggle");
-    if (btn) {
-      btn.addEventListener("click", function () {
-        var cur = document.documentElement.dataset.theme || "black-yellow";
-        applyTheme(cur === "white" ? "black-yellow" : "white");
-      });
-    }
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      manualScheme = manualScheme === "light" ? "dark" : "light";
+      applyFrontendTheme(cfg, manualScheme, true);
+    });
   }
 
   // ── ⌘K / Ctrl+K 搜索弹窗 ──────────────────────────────────────────────

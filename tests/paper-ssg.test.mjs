@@ -158,7 +158,7 @@ test("paper template emits safe Manifest, metadata and shared SEO while ordinary
   assert.equal(structured["@type"], "ScholarlyArticle");
   assert.equal(structured.headline, "阅读笔记");
   assert.match(html, /<h1 class="article-title">阅读笔记<\/h1>/);
-  assert.match(html, /<title>阅读笔记 · 论文笔记 · LOUHC&#39;s BLOG<\/title>/);
+  assert.match(html, /<title>阅读笔记 · 论文笔记 · Tydora Blog<\/title>/);
   assert.ok(html.includes('<dt>原论文</dt><dd>Paper &lt;/script&gt;&lt;script&gt;alert(&quot;title&quot;)&lt;/script&gt;</dd>'));
   assert.equal(manifest.post.title, "阅读笔记");
   assert.deepEqual(structured.author.map((author) => author.name), ["Alice", "张三"]);
@@ -173,10 +173,11 @@ test("paper template emits safe Manifest, metadata and shared SEO while ordinary
     searchIndex: [],
     basePath: "",
     assetVersion: "test-version",
+    siteOrigin: "https://example.test",
   });
   assert.doesNotMatch(ordinary, /paper-manifest|paper\.css|paper-workspace|paper-reader/);
   assert.match(ordinary, /class="article-shell"/);
-  assert.match(ordinary, /<link rel="canonical" href="https:\/\/louhc.cn\/papers\/demo.html">/);
+  assert.match(ordinary, /<link rel="canonical" href="https:\/\/example.test\/papers\/demo.html">/);
   assert.match(ordinary, /<meta property="og:title" content="阅读笔记">/);
   assert.match(ordinary, /<meta property="article:tag" content="paper">/);
 

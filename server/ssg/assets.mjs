@@ -14,6 +14,15 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  BUILTIN_THEMES,
+  DEFAULT_SITE_CONFIG,
+  DEFAULT_SITE_THEME_CONFIG,
+  generateThemesCss,
+  normalizeSiteConfig,
+  normalizeSiteThemeConfig,
+  resolveThemeCssVars,
+} from "../dist/shared.mjs";
 
 const SSG_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SSG_DIR, "..", "..");
@@ -72,7 +81,7 @@ async function syncPaperReaderAssets(outRoot) {
   };
 }
 
-export async function syncBlogStaticAssets(staticDir) {
+export async function syncBlogStaticAssets(staticDir, rawSiteThemes = null, rawSiteConfig = null) {
   const outRoot = path.join(staticDir, "static");
   const katexOutDir = path.join(outRoot, "katex");
   const katexFontsOutDir = path.join(katexOutDir, "fonts");
@@ -80,8 +89,27 @@ export async function syncBlogStaticAssets(staticDir) {
   await mkdir(katexFontsOutDir, { recursive: true });
   const reader = await syncPaperReaderAssets(outRoot);
 
-  const [tokensCss, proseCss, paperCss, blogCss, blogJs, slidesCss, slidesJs, decryptJs, themeInitJs] = await Promise.all([
-    readFile(path.join(REPO_ROOT, "src", "themes.css"), "utf8"),
+  const siteThemes = rawSiteThemes ? normalizeSiteThemeConfig(rawSiteThemes) : DEFAULT_SITE_THEME_CONFIG;
+  const siteConfig = rawSiteConfig ? normalizeSiteConfig(rawSiteConfig) : DEFAULT_SITE_CONFIG;
+  const allThemes = [...BUILTIN_THEMES, ...siteThemes.customThemes];
+  const tokensCss = generateThemesCss(allThemes);
+  const themeManifestPayload = {
+    defaults: {
+      workbench: siteThemes.workbench,
+      frontend: siteThemes.frontend,
+    },
+    themes: allThemes.map((t) => ({
+      id: t.id,
+      label: t.label,
+      desc: t.desc,
+      mode: t.mode,
+      builtin: Boolean(t.builtin),
+      colors: t.colors,
+      vars: resolveThemeCssVars(t),
+    })),
+  };
+
+  const [proseCss, paperCss, blogCss, blogJs, slidesCss, slidesJs, decryptJs, rawThemeInitJs] = await Promise.all([
     readFile(path.join(SSG_DIR, "styles", "prose.css"), "utf8"),
     readFile(path.join(SSG_DIR, "styles", "paper.css"), "utf8"),
     readFile(path.join(SSG_DIR, "styles", "blog.css"), "utf8"),
@@ -91,6 +119,12 @@ export async function syncBlogStaticAssets(staticDir) {
     readFile(path.join(SSG_DIR, "scripts", "decrypt.js"), "utf8"),
     readFile(path.join(SSG_DIR, "scripts", "theme-init.js"), "utf8"),
   ]);
+
+  const safeJson = (val) => JSON.stringify(val).replace(/</g, "\\u003c");
+  const themeInitJs =
+    `window.__TYDORA_THEME_DEFAULTS__=${safeJson(themeManifestPayload.defaults)};\n` +
+    `window.__TYDORA_THEMES__=${safeJson(themeManifestPayload.themes)};\n` +
+    rawThemeInitJs;
 
   await Promise.all([
     writeFile(path.join(outRoot, "tokens.css"), tokensCss, "utf8"),
@@ -124,17 +158,28 @@ export async function syncBlogStaticAssets(staticDir) {
   }
 
   // 站点图标集（透明底 favicon.ico/png 各尺寸/apple-touch/android-chrome/manifest）同步到 static/，
-  // 另拷 favicon.ico 到站点根，兼容浏览器默认 /favicon.ico 请求。
+  // 另拷 favicon.ico 到站点根，兼容浏览器默认 /favicon.ico 请求；site.webmanifest 动态填入站点名称。
   const faviconSrcDir = path.join(SSG_DIR, "favicon");
   const faviconFiles = await readdir(faviconSrcDir);
+  let manifestJsonStr = "";
   await Promise.all(
-    faviconFiles.map((name) => copyFile(path.join(faviconSrcDir, name), path.join(outRoot, name))),
+    faviconFiles.map(async (name) => {
+      if (name === "site.webmanifest") {
+        const rawManifest = JSON.parse(await readFile(path.join(faviconSrcDir, name), "utf8"));
+        rawManifest.name = siteConfig.siteTitle;
+        rawManifest.short_name = siteConfig.siteTitle;
+        manifestJsonStr = JSON.stringify(rawManifest, null, 2) + "\n";
+        await writeFile(path.join(outRoot, name), manifestJsonStr, "utf8");
+        return;
+      }
+      await copyFile(path.join(faviconSrcDir, name), path.join(outRoot, name));
+    }),
   );
   const faviconIco = await readFile(path.join(faviconSrcDir, "favicon.ico"));
   await copyFile(path.join(faviconSrcDir, "favicon.ico"), path.join(staticDir, "favicon.ico"));
 
   return {
-    version: shortHash([tokensCss, proseCss, paperCss, blogCss, blogJs, slidesCss, slidesJs, decryptJs, themeInitJs, katexCss, faviconIco, JSON.stringify(reader)]),
+    version: shortHash([tokensCss, proseCss, paperCss, blogCss, blogJs, slidesCss, slidesJs, decryptJs, themeInitJs, katexCss, faviconIco, manifestJsonStr, JSON.stringify(reader)]),
     reader,
   };
 }

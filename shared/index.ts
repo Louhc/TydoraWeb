@@ -11,3 +11,5 @@ export * from "./frontmatter-format";
 export { extractFrontmatterTags as extractTagsFromMarkdown } from "./frontmatter-format";
 export * from "./slides-format";
 export * from "./slides-export";
+export * from "./themes";
+export * from "./site-config";

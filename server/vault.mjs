@@ -6,12 +6,16 @@ import path from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import {
+  DEFAULT_SITE_CONFIG,
+  DEFAULT_SITE_THEME_CONFIG,
   FILENAME_TOO_LONG_MESSAGE,
   FS_PATH_MAX_BYTES,
   TYDORA_EXT,
   createTydoraDocument,
   isValidFolderPath,
   isValidSlug,
+  normalizeSiteConfig,
+  normalizeSiteThemeConfig,
   parseTydoraDocument,
   resolveArticleTitle,
   serializeTydoraDocument,
@@ -363,6 +367,8 @@ export async function createVaultStore({
   const metaFile = path.join(rootDir, "meta.json");
   const markersFile = path.join(rootDir, "tree-markers.json");
   const templatesFile = path.join(rootDir, "templates.json");
+  const themesFile = path.join(rootDir, "themes.json");
+  const siteConfigFile = path.join(rootDir, "site.json");
 
   await fsOps.mkdir(vaultDir, { recursive: true });
   await fsOps.mkdir(historyDir, { recursive: true });
@@ -718,6 +724,51 @@ export async function createVaultStore({
       ) + "\n",
     );
     return getTemplates();
+  }
+
+  let themesStore = { ...DEFAULT_SITE_THEME_CONFIG, customThemes: [] };
+  try {
+    const rawThemes = JSON.parse(await fsOps.readFile(themesFile, "utf8"));
+    themesStore = normalizeSiteThemeConfig(rawThemes);
+  } catch {
+    themesStore = { ...DEFAULT_SITE_THEME_CONFIG, customThemes: [] };
+  }
+
+  function getThemes() {
+    return {
+      ...themesStore,
+      customThemes: themesStore.customThemes.map((t) => ({
+        ...t,
+        colors: { ...t.colors },
+        ...(t.overrides ? { overrides: { ...t.overrides } } : {}),
+      })),
+    };
+  }
+
+  async function saveThemes(next) {
+    if (globalQuarantine) assertNotQuarantined();
+    themesStore = normalizeSiteThemeConfig(next);
+    await writeAtomic(themesFile, JSON.stringify(themesStore, null, 2) + "\n");
+    return getThemes();
+  }
+
+  let siteConfigStore = { ...DEFAULT_SITE_CONFIG };
+  try {
+    const rawSite = JSON.parse(await fsOps.readFile(siteConfigFile, "utf8"));
+    siteConfigStore = normalizeSiteConfig(rawSite);
+  } catch {
+    siteConfigStore = { ...DEFAULT_SITE_CONFIG };
+  }
+
+  function getSiteConfig() {
+    return { ...siteConfigStore };
+  }
+
+  async function saveSiteConfig(next) {
+    if (globalQuarantine) assertNotQuarantined();
+    siteConfigStore = normalizeSiteConfig(next);
+    await writeAtomic(siteConfigFile, JSON.stringify(siteConfigStore, null, 2) + "\n");
+    return getSiteConfig();
   }
 
   async function saveMeta() {
@@ -3056,6 +3107,10 @@ export async function createVaultStore({
     saveTreeMarkers,
     getTemplates,
     saveTemplates,
+    getThemes,
+    saveThemes,
+    getSiteConfig,
+    saveSiteConfig,
     readDoc,
     docExists,
     createDoc,

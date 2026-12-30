@@ -31,12 +31,20 @@ function formatDate(ts) {
   return Number.isNaN(d.getTime()) ? new Date().toISOString().slice(0, 10) : d.toISOString().slice(0, 10);
 }
 
-export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = false, siteOrigin = "https://louhc.cn" }) {
+export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = false, siteOrigin = "" }) {
   let cachedAssets = null;
+
+  function getSiteConfig() {
+    return vault.getSiteConfig?.() || null;
+  }
+
+  function resolveEffectiveOrigin(siteConfig) {
+    return siteConfig?.siteOrigin || siteOrigin || "";
+  }
 
   async function ensureAssets(force = false) {
     if (!cachedAssets || force) {
-      cachedAssets = await syncBlogStaticAssets(staticDir);
+      cachedAssets = await syncBlogStaticAssets(staticDir, vault.getThemes?.(), vault.getSiteConfig?.());
     }
     return cachedAssets;
   }
@@ -184,22 +192,46 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
 
   async function writeIndexPages(entries, assetVersion) {
     const searchIndex = buildSearchIndex(entries);
+    const siteConfig = getSiteConfig();
+    let aboutBodyHtml = "";
+    let aboutHasMath = false;
+    if (siteConfig?.aboutMarkdown) {
+      const resolveWikiLink = createPublishedWikiLinkResolver(
+        entries.map((entry) => ({ slug: entry.slug, displayTitle: entry.displayTitle })),
+        basePath,
+      );
+      const renderedAbout = renderTydoraMarkdown(siteConfig.aboutMarkdown, {
+        title: `关于 ${siteConfig.siteTitle}`,
+        titleSource: "metadata",
+        resolveWikiLink,
+      });
+      aboutBodyHtml = renderedAbout.html;
+      aboutHasMath = renderedAbout.hasMath;
+    }
     await Promise.all([
       vault.writeAtomic(
         path.join(staticDir, "index.html"),
-        renderHomePage({ posts: entries, searchIndex, basePath, assetVersion }),
+        renderHomePage({ posts: entries, searchIndex, basePath, assetVersion, siteConfig }),
       ),
       vault.writeAtomic(
         path.join(staticDir, "archive.html"),
-        renderArchivePage({ posts: entries, searchIndex, basePath, assetVersion }),
+        renderArchivePage({ posts: entries, searchIndex, basePath, assetVersion, siteConfig }),
       ),
       vault.writeAtomic(
         path.join(staticDir, "about.html"),
-        renderAboutPage({ searchIndex, basePath, assetVersion, noAuth }),
+        renderAboutPage({
+          searchIndex,
+          basePath,
+          assetVersion,
+          noAuth,
+          siteConfig,
+          aboutBodyHtml,
+          hasMath: aboutHasMath,
+        }),
       ),
       vault.writeAtomic(
         path.join(staticDir, "404.html"),
-        renderNotFoundPage({ searchIndex, basePath, assetVersion }),
+        renderNotFoundPage({ searchIndex, basePath, assetVersion, siteConfig }),
       ),
     ]);
   }
@@ -208,6 +240,8 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
     const post = entries[index];
     const prev = index > 0 ? entries[index - 1] : null;
     const next = index < entries.length - 1 ? entries[index + 1] : null;
+    const siteConfig = getSiteConfig();
+    const effectiveOrigin = resolveEffectiveOrigin(siteConfig);
     const html = post.encrypted && post.encryptedPayload
       ? renderEncryptedArticlePage({
           post,
@@ -217,7 +251,8 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
           searchIndex,
           basePath,
           assetVersion,
-          siteOrigin,
+          siteOrigin: effectiveOrigin,
+          siteConfig,
         })
       : (post.docType === "slides"
         ? renderSlidesArticlePage
@@ -234,7 +269,8 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
           basePath,
           assetVersion,
           readerAssets,
-          siteOrigin,
+          siteOrigin: effectiveOrigin,
+          siteConfig,
         });
     const target = path.join(staticDir, `${post.slug}.html`);
     await vault.writeAtomic(target, html);

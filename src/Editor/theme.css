@@ -613,19 +613,22 @@ html.platform-macos .tiptap-editor .tiptap {
   color: var(--hljs-built_in, #e36209);
 }
 
-/* 加粗文本 */
+/* 加粗文本（由主题变量 --strong-color / --strong-bg-image / --strong-filter 统一驱动纯色与渐变强调） */
 .tiptap-editor strong {
-  font-weight: 700;
-  color: var(--text-strong, #e06c75);
-}
-
-[data-theme="black-yellow"] .tiptap-editor strong {
-  font-weight: 600;
-  background-image: linear-gradient(to top, var(--accent) 0%, var(--accent-hover) 35%, var(--text-primary) 60%);
+  font-weight: 650;
+  color: var(--strong-color, var(--text-strong, #e06c75));
+  background-image: var(--strong-bg-image, none);
   -webkit-background-clip: text;
   background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 2px 6px rgba(var(--accent-rgb), 0.15));
+  filter: var(--strong-filter, none);
+}
+
+@media print {
+  .tiptap-editor strong {
+    color: var(--text-strong, var(--text-primary));
+    background-image: none;
+    filter: none;
+  }
 }
 
 /* 行内代码 */

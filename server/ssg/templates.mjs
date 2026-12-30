@@ -1,7 +1,11 @@
 /**
  * 公网博客 HTML 模板（极简学术/技术风，外链 CSS/JS，安全转义，零 inline XSS）。
  */
-import { iacrEprintHref } from "../dist/shared.mjs";
+import { DEFAULT_SITE_CONFIG, iacrEprintHref, normalizeSiteConfig } from "../dist/shared.mjs";
+
+function resolveSite(raw) {
+  return raw ? normalizeSiteConfig(raw) : DEFAULT_SITE_CONFIG;
+}
 
 export function escHtml(s) {
   return String(s ?? "").replace(
@@ -90,7 +94,9 @@ function renderShell({
   bodyHtml,
   topSlotHtml = "",
   headHtml = "",
+  siteConfig = null,
 }) {
+  const site = resolveSite(siteConfig);
   const v = encodeURIComponent(assetVersion || "1");
   const staticBase = siteHref(basePath, "/static");
   const homeUrl = siteHref(basePath, "/");
@@ -148,7 +154,7 @@ function renderShell({
     <div class="site-header-inner">
       <a href="${escHtml(homeUrl)}" class="site-brand">
         <span class="site-brand-dot" aria-hidden="true"></span>
-        <span>LOUHC's BLOG</span>
+        <span>${escHtml(site.siteTitle)}</span>
       </a>
       <nav class="site-nav" aria-label="主导航">${navItems}</nav>
       <div class="site-header-actions">
@@ -171,8 +177,8 @@ function renderShell({
 
   <footer class="site-footer">
     <div class="site-footer-inner">
-      <span>© ${new Date().getFullYear()} LOUHC's BLOG · Written &amp; Rendered with <span class="hero-accent">.tydora</span></span>
-      <a class="site-footer-beian" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">浙ICP备2026112363号</a>
+      <span>${escHtml(site.footerText || `© ${new Date().getFullYear()} ${site.siteTitle}`)}${site.showPoweredBy ? ' · Written &amp; Rendered with <span class="hero-accent">.tydora</span>' : ""}</span>
+      ${site.icpText ? `<a class="site-footer-beian" href="${escHtml(site.icpUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(site.icpText)}</a>` : ""}
     </div>
   </footer>
 
@@ -201,13 +207,14 @@ function getPostDisplayTitle(post) {
   return post.displayTitle || post.title;
 }
 
-function renderDocumentSeo({ post, title, description, basePath, siteOrigin }) {
-  const canonicalUrl = absoluteSiteUrl(siteOrigin, postHref(basePath, post.slug));
+function renderDocumentSeo({ post, title, description, basePath, siteOrigin, siteConfig = null }) {
+  const site = resolveSite(siteConfig);
+  const canonicalUrl = absoluteSiteUrl(siteOrigin || site.siteOrigin, postHref(basePath, post.slug));
   const tags = Array.isArray(post.tags) ? post.tags : [];
   return [
     `<link rel="canonical" href="${escHtml(canonicalUrl)}">`,
     `<meta property="og:type" content="article">`,
-    `<meta property="og:site_name" content="LOUHC's BLOG">`,
+    `<meta property="og:site_name" content="${escHtml(site.siteTitle)}">`,
     `<meta property="og:locale" content="zh_CN">`,
     `<meta property="og:title" content="${escHtml(title)}">`,
     `<meta property="og:description" content="${escHtml(description)}">`,
@@ -243,7 +250,8 @@ function collectTagStats(posts) {
   return Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
-export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
+export function renderHomePage({ posts, searchIndex, basePath, assetVersion, siteConfig = null }) {
+  const site = resolveSite(siteConfig);
   const tagStats = collectTagStats(posts);
   const pinnedPosts = posts.filter((p) => p.pinned);
   const normalPosts = posts.filter((p) => !p.pinned);
@@ -312,10 +320,17 @@ export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
 
   const groupsHtml = [pinnedSectionHtml, yearSectionsHtml].filter(Boolean).join("\n");
 
+  const heroSubtitleHtml =
+    site.heroSubtitleMode === "hitokoto"
+      ? `<p id="hero-hitokoto" class="hero-desc hero-hitokoto" data-hitokoto-api="${escHtml(basePath)}/api/hitokoto" title="点击换一句" role="button" tabindex="0" aria-live="polite"><span class="hitokoto-text"></span><span class="hitokoto-from" hidden></span></p>`
+      : site.heroSubtitleMode === "static" && (site.heroSubtitle || site.siteDescription)
+        ? `<p class="hero-desc">${escHtml(site.heroSubtitle || site.siteDescription)}</p>`
+        : "";
+
   const bodyHtml = `<main class="page-wrap">
     <section class="hero">
-      <h1 class="hero-title">LOUHC's BLOG</h1>
-      <p id="hero-hitokoto" class="hero-desc hero-hitokoto" data-hitokoto-api="${escHtml(basePath)}/api/hitokoto" title="点击换一句" role="button" tabindex="0" aria-live="polite"><span class="hitokoto-text"></span><span class="hitokoto-from" hidden></span></p>
+      <h1 class="hero-title">${escHtml(site.siteTitle)}</h1>
+      ${heroSubtitleHtml}
       <div id="tag-filter" class="tag-filter-bar" role="toolbar" aria-label="按标签筛选文章">
         ${tagPillsHtml}
       </div>
@@ -332,17 +347,19 @@ export function renderHomePage({ posts, searchIndex, basePath, assetVersion }) {
   </main>`;
 
   return renderShell({
-    title: "LOUHC's BLOG",
-    description: "笔记、密码学、语言与随笔 — Written & Rendered with .tydora",
+    title: site.siteTitle,
+    description: site.siteDescription,
     activeNav: "home",
     basePath,
     assetVersion,
     searchIndex,
     bodyHtml,
+    siteConfig: site,
   });
 }
 
-export function renderArchivePage({ posts, searchIndex, basePath, assetVersion }) {
+export function renderArchivePage({ posts, searchIndex, basePath, assetVersion, siteConfig = null }) {
+  const site = resolveSite(siteConfig);
   const yearGroups = groupPostsByYear(posts);
 
   const sections = yearGroups
@@ -384,49 +401,67 @@ export function renderArchivePage({ posts, searchIndex, basePath, assetVersion }
   </main>`;
 
   return renderShell({
-    title: "归档 · LOUHC's BLOG",
-    description: "LOUHC's BLOG 文章归档",
+    title: `归档 · ${site.siteTitle}`,
+    description: `${site.siteTitle} 文章归档`,
     activeNav: "archive",
     basePath,
     assetVersion,
     searchIndex,
     bodyHtml,
+    siteConfig: site,
   });
 }
 
-export function renderAboutPage({ searchIndex, basePath, assetVersion, noAuth = false }) {
+export function renderAboutPage({
+  searchIndex,
+  basePath,
+  assetVersion,
+  noAuth = false,
+  siteConfig = null,
+  aboutBodyHtml = "",
+  hasMath = false,
+}) {
+  const site = resolveSite(siteConfig);
   const editUrl = siteHref(basePath, "/edit/");
   const feat = (icon, name, desc) =>
     `<section class="about-feat"><span class="about-feat-ic">${icon}</span><h2 class="about-feat-title">${name}</h2><div class="about-feat-desc">${desc}</div></section>`;
 
-  const bodyHtml = `<main class="page-wrap">
-    <section class="hero">
-      <h1 class="hero-title">关于 LOUHC's BLOG</h1>
-      <p class="hero-desc">围绕密码学、系统工程与日常语言学习构建的极简静态数字花园。</p>
-    </section>
-    <div class="about-card">
-      <p>所有文章均在自研的 <span class="hero-accent">Tydora</span> 网页端工作台撰写，以纯文本 JSON 信封 <code class="hero-accent">.tydora</code> 持久化存储，并由服务端共享解析器直接编译为轻量级静态页面与外链可缓存资源。</p>
+  const cardHtml = aboutBodyHtml
+    ? `<div class="about-card prose">${aboutBodyHtml}</div>`
+    : `<div class="about-card">
+      <p>所有文章均在 <span class="hero-accent">Tydora</span> 网页端工作台撰写，以纯文本 JSON 信封 <code class="hero-accent">.tydora</code> 持久化存储，并由服务端共享解析器直接编译为轻量级静态页面与外链可缓存资源。</p>
       <div class="about-grid">
         ${feat(ICON_LAYERS, "服务端直出 SSG", "直接从 .tydora 源码生成干净静态 HTML，外链可缓存 CSS 与独立 KaTeX woff2 字体")}
         ${feat(ICON_BOOK, "学术排版扩展", "原生支持 LaTeX 数学公式、日文注音、语义高亮、下划线与 15 种 Callout 提示框")}
         ${feat(ICON_TERM, "纯文本单一真相源", "前后台共用字数、大纲、标签与模板解析契约，序列化逐字节一致")}
       </div>
       <p>写作后台：<a class="hero-accent" href="${escHtml(editUrl)}">${escHtml(editUrl)}</a>${noAuth ? "（演示实例，免 Token）" : "（单用户 Token 鉴权）"}。</p>
-    </div>
+    </div>`;
+
+  const bodyHtml = `<main class="page-wrap">
+    <section class="hero">
+      <h1 class="hero-title">关于 ${escHtml(site.siteTitle)}</h1>
+      <p class="hero-desc">${escHtml(site.siteDescription)}</p>
+    </section>
+    ${cardHtml}
   </main>`;
 
   return renderShell({
-    title: "关于 · LOUHC's BLOG",
-    description: "关于 LOUHC's BLOG",
+    title: `关于 · ${site.siteTitle}`,
+    description: `关于 ${site.siteTitle}`,
     activeNav: "about",
     basePath,
     assetVersion,
+    includeProse: Boolean(aboutBodyHtml),
+    includeKatex: Boolean(aboutBodyHtml && hasMath),
     searchIndex,
     bodyHtml,
+    siteConfig: site,
   });
 }
 
-export function renderNotFoundPage({ searchIndex, basePath, assetVersion }) {
+export function renderNotFoundPage({ searchIndex, basePath, assetVersion, siteConfig = null }) {
+  const site = resolveSite(siteConfig);
   const bodyHtml = `<main class="page-wrap error-page">
     <div class="error-code" aria-hidden="true">404</div>
     <h1 class="hero-title">页面不存在</h1>
@@ -438,13 +473,14 @@ export function renderNotFoundPage({ searchIndex, basePath, assetVersion }) {
   </main>`;
 
   return renderShell({
-    title: "页面不存在 · LOUHC's BLOG",
+    title: `页面不存在 · ${site.siteTitle}`,
     description: "请求的页面不存在",
     activeNav: "",
     basePath,
     assetVersion,
     searchIndex,
     bodyHtml,
+    siteConfig: site,
   });
 }
 
@@ -458,8 +494,10 @@ export function renderArticlePage({
   searchIndex,
   basePath,
   assetVersion,
-  siteOrigin = "https://louhc.cn",
+  siteOrigin = "",
+  siteConfig = null,
 }) {
+  const site = resolveSite(siteConfig);
   const homeUrl = siteHref(basePath, "/");
   const editUrl = `${siteHref(basePath, "/edit/")}?file=${encodeURIComponent(post.slug)}`;
   const title = getPostDisplayTitle(post);
@@ -559,7 +597,7 @@ export function renderArticlePage({
   </main>`;
 
   return renderShell({
-    title: `${title} · LOUHC's BLOG`,
+    title: `${title} · ${site.siteTitle}`,
     description,
     activeNav: "home",
     basePath,
@@ -567,10 +605,11 @@ export function renderArticlePage({
     includeProse: true,
     includeKatex: hasMath,
     searchIndex,
-    headHtml: renderDocumentSeo({ post, title, description, basePath, siteOrigin }),
+    headHtml: renderDocumentSeo({ post, title, description, basePath, siteOrigin, siteConfig: site }),
     topSlotHtml:
       '<div class="reading-progress" aria-hidden="true"><div id="reading-progress-bar" class="reading-progress-bar"></div></div>',
     bodyHtml: mainHtml,
+    siteConfig: site,
   });
 }
 
@@ -583,8 +622,10 @@ export function renderEncryptedArticlePage({
   searchIndex,
   basePath,
   assetVersion,
-  siteOrigin,
+  siteOrigin = "",
+  siteConfig = null,
 }) {
+  const site = resolveSite(siteConfig);
   const homeUrl = siteHref(basePath, "/");
   const editUrl = `${siteHref(basePath, "/edit/")}?file=${encodeURIComponent(post.slug)}`;
   const title = getPostDisplayTitle(post);
@@ -652,7 +693,7 @@ export function renderEncryptedArticlePage({
   </main>`;
 
   return renderShell({
-    title: `${title} · LOUHC's BLOG`,
+    title: `${title} · ${site.siteTitle}`,
     description,
     activeNav: "home",
     basePath,
@@ -661,8 +702,9 @@ export function renderEncryptedArticlePage({
     includeKatex: false,
     includeDecrypt: true,
     searchIndex,
-    headHtml: renderDocumentSeo({ post, title, description, basePath, siteOrigin }),
+    headHtml: renderDocumentSeo({ post, title, description, basePath, siteOrigin, siteConfig: site }),
     bodyHtml: mainHtml,
+    siteConfig: site,
   });
 }
 
@@ -694,8 +736,10 @@ export function renderSlidesArticlePage({
   searchIndex,
   basePath,
   assetVersion,
-  siteOrigin = "https://louhc.cn",
+  siteOrigin = "",
+  siteConfig = null,
 }) {
+  const site = resolveSite(siteConfig);
   const homeUrl = siteHref(basePath, "/");
   const editUrl = `${siteHref(basePath, "/edit/")}?file=${encodeURIComponent(post.slug)}`;
   const title = getPostDisplayTitle(post);
@@ -799,7 +843,7 @@ export function renderSlidesArticlePage({
   </main>`;
 
   return renderShell({
-    title: `${title} · Slides · LOUHC's BLOG`,
+    title: `${title} · Slides · ${site.siteTitle}`,
     description,
     activeNav: "home",
     basePath,
@@ -808,8 +852,9 @@ export function renderSlidesArticlePage({
     includeKatex: hasMath,
     includeSlides: true,
     searchIndex,
-    headHtml: renderDocumentSeo({ post, title, description, basePath, siteOrigin }),
+    headHtml: renderDocumentSeo({ post, title, description, basePath, siteOrigin, siteConfig: site }),
     bodyHtml: mainHtml,
+    siteConfig: site,
   });
 }
 
@@ -837,8 +882,10 @@ function paperArxivHref(value) {
 }
 
 function absoluteSiteUrl(siteOrigin, href) {
+  const origin = String(siteOrigin || "").trim().replace(/\/+$/, "");
+  if (!origin) return href;
   try {
-    const url = new URL(href, `${String(siteOrigin || "https://louhc.cn").replace(/\/+$/, "")}/`);
+    const url = new URL(href, `${origin}/`);
     return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : href;
   } catch {
     return href;
@@ -854,13 +901,16 @@ export function renderPaperArticlePage({
   basePath,
   assetVersion,
   readerAssets = null,
-  siteOrigin = "https://louhc.cn",
+  siteOrigin = "",
+  siteConfig = null,
 }) {
+  const site = resolveSite(siteConfig);
+  const effectiveOrigin = siteOrigin || site.siteOrigin;
   const paper = post.paperMeta;
   const homeUrl = siteHref(basePath, "/");
   const editUrl = `${siteHref(basePath, "/edit/")}?file=${encodeURIComponent(post.slug)}`;
   const pageUrl = postHref(basePath, post.slug);
-  const canonicalUrl = absoluteSiteUrl(siteOrigin, pageUrl);
+  const canonicalUrl = absoluteSiteUrl(effectiveOrigin, pageUrl);
   const pdf = resolvePaperPdf(basePath, paper.pdfUrl);
   const title = getPostDisplayTitle(post);
   const description = post.excerpt || title;
@@ -1012,7 +1062,7 @@ export function renderPaperArticlePage({
   </main>`;
 
   return renderShell({
-    title: `${title} · 论文笔记 · LOUHC's BLOG`,
+    title: `${title} · 论文笔记 · ${site.siteTitle}`,
     description,
     activeNav: "home",
     basePath,
@@ -1023,5 +1073,6 @@ export function renderPaperArticlePage({
     searchIndex,
     headHtml,
     bodyHtml: mainHtml,
+    siteConfig: site,
   });
 }

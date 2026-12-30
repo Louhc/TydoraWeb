@@ -34,10 +34,27 @@ test("P02 home template exposes navigation state, independent tag filters and on
   assert.match(html, /<h2 class="post-item-title"><a class="post-item-link" href="\/demo\/nested\/long-title.html">/);
   assert.match(html, /<button type="button" class="post-tag-chip" data-filter-tag="UX">#UX<\/button>/);
   assert.match(html, /id="post-count-badge" class="post-count-badge" role="status" aria-live="polite"/);
-  assert.match(html, /<a class="site-footer-beian" href="https:\/\/beian\.miit\.gov\.cn\/" target="_blank" rel="noopener noreferrer">浙ICP备2026112363号<\/a>/);
+  assert.doesNotMatch(html, /class="site-footer-beian"/);
   assert.doesNotMatch(html, /static · zero runtime framework/);
   assert.match(html, /data-clear-filter>查看全部文章<\/button>/);
-  assert.match(html, /id="hero-hitokoto"[^>]*data-hitokoto-api="\/demo\/api\/hitokoto"/);
+  assert.doesNotMatch(html, /id="hero-hitokoto"/);
+
+  // 开启一言与备案配置时，前台正确渲染对应元素
+  const configuredHtml = renderHomePage({
+    posts: [],
+    searchIndex: [],
+    basePath: "/demo",
+    assetVersion: "test",
+    siteConfig: {
+      siteTitle: "My Custom Blog",
+      heroSubtitleMode: "hitokoto",
+      icpText: "ICP-TEST-001",
+      icpUrl: "https://beian.miit.gov.cn/",
+    },
+  });
+  assert.match(configuredHtml, /<title>My Custom Blog<\/title>/);
+  assert.match(configuredHtml, /<a class="site-footer-beian" href="https:\/\/beian\.miit\.gov\.cn\/" target="_blank" rel="noopener noreferrer">ICP-TEST-001<\/a>/);
+  assert.match(configuredHtml, /id="hero-hitokoto"[^>]*data-hitokoto-api="\/demo\/api\/hitokoto"/);
 });
 
 test("P02 excerpt separates section headings and table containers remain keyboard scrollable without mutating Markdown", () => {
@@ -95,7 +112,7 @@ test("raw HTML tables (including Tiptap tables) are wrapped once in .table-scrol
 
 test("P02 not-found template keeps site navigation and return actions", () => {
   const html = renderNotFoundPage({ searchIndex: [], basePath: "/demo", assetVersion: "test" });
-  assert.match(html, /<title>页面不存在 · LOUHC&#39;s BLOG<\/title>/);
+  assert.match(html, /<title>页面不存在 · Tydora Blog<\/title>/);
   assert.match(html, /<div class="error-code" aria-hidden="true">404<\/div>/);
   assert.match(html, /href="\/demo\/"[\s\S]*返回文章列表/);
   assert.match(html, /href="\/demo\/archive.html">浏览文章归档<\/a>/);

@@ -23,16 +23,19 @@
 
 .prose strong {
   font-weight: 650;
-  color: var(--text-strong, var(--text-primary));
-}
-
-[data-theme="black-yellow"] .prose strong {
-  font-weight: 600;
-  background-image: linear-gradient(to top, #e5c07b 0%, #f3e5c8 35%, #f5f5f5 60%);
+  color: var(--strong-color, var(--text-strong, var(--text-primary)));
+  background-image: var(--strong-bg-image, none);
   -webkit-background-clip: text;
   background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 2px 6px rgba(229, 192, 123, 0.15));
+  filter: var(--strong-filter, none);
+}
+
+@media print {
+  .prose strong {
+    color: var(--text-strong, var(--text-primary));
+    background-image: none;
+    filter: none;
+  }
 }
 
 .prose em {
@@ -448,15 +451,6 @@
   --hljs-number: #79c0ff;
   --hljs-built_in: #ffa657;
   --hljs-title: #d2a8ff;
-}
-
-html[data-theme="white"] {
-  --hljs-keyword: #cf222e;
-  --hljs-string: #0a3069;
-  --hljs-comment: #6e7781;
-  --hljs-number: #0550ae;
-  --hljs-built_in: #953800;
-  --hljs-title: #8250df;
 }
 
 .prose .hljs-keyword,
