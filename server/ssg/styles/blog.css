@@ -31,7 +31,7 @@ body {
   flex-direction: column;
   background: var(--bg-primary);
   color: var(--text-primary);
-  font-family: var(--font-ui);
+  font-family: var(--editor-font, var(--font-ui));
   line-height: 1.65;
 }
 

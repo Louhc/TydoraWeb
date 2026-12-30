@@ -82,7 +82,7 @@ const THEME_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 
 const FONT_STACKS: Record<ThemeFontPreset, string> = {
   sans: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-  serif: '"Noto Serif SC", "Songti SC", "Source Han Serif SC", Georgia, "Times New Roman", serif',
+  serif: '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", "NSimSun", Georgia, "Times New Roman", serif',
   mono: '"Cascadia Code", "JetBrains Mono", "Fira Code", "Consolas", monospace',
 };
 

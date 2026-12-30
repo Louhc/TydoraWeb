@@ -1,6 +1,7 @@
 /* ========== Tydora 静态博客正文排版样式（独立外链，零 !important 污染） ========== */
 
 .prose {
+  font-family: var(--editor-font, var(--font-ui));
   font-size: 16.5px;
   line-height: 1.9;
   color: var(--text-primary);

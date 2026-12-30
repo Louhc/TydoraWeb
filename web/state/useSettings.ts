@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { findThemeById, type ThemeDefinition } from "@shared/themes";
+import { findThemeById, resolveThemeCssVars, type ThemeDefinition } from "@shared/themes";
 import { CODE_THEMES, getDefaultCodeTheme, type CodeTheme } from "@/themes/codeThemes";
 import type { ThemeId } from "./useTheme";
 
@@ -225,11 +225,14 @@ export function applySettingsToDocument(
   const root = document.documentElement;
   const s = root.style;
 
-  const editorFontStack = resolveFontStack(
-    settings.editorFont,
-    EDITOR_FONT_PRESETS,
-    EDITOR_FONT_PRESETS[0].stack,
-  );
+  const editorFontStack =
+    settings.editorFont === "system" && activeTheme
+      ? resolveThemeCssVars(activeTheme)["--editor-font"] || EDITOR_FONT_PRESETS[0].stack
+      : resolveFontStack(
+          settings.editorFont,
+          EDITOR_FONT_PRESETS,
+          EDITOR_FONT_PRESETS[0].stack,
+        );
   const codeFontStack = resolveFontStack(
     settings.codeFont,
     CODE_FONT_PRESETS,
