@@ -101,18 +101,36 @@ try {
   await page.click('[data-site-save="1"]');
   await sleep(800);
 
-  // 3. 访问前台首页与 site.webmanifest 验证生效
+  // 2b. 切换到「编辑器」页调整共享排版样式（分隔线=极简细实线、间距=宽松）并保存
+  await page.click('[data-settings-tab="editor"]');
+  await page.waitForSelector('[data-typo-hr-style="1"]', { timeout: 5000 });
+  await page.select('[data-typo-hr-style="1"]', "solid");
+  await page.select('[data-typo-hr-spacing="1"]', "relaxed");
+  await page.click('[data-typo-save="1"]');
+  await sleep(800);
+
+  assert.equal(
+    await page.evaluate(() => document.documentElement.dataset.hrStyle),
+    "solid",
+    "后台应立即应用 solid 分隔线样式",
+  );
+
+  // 3. 访问前台首页与 site.webmanifest 验证站点配置与共享排版变量同步生效
   await page.goto(`${BASE_URL}/?cb=${Date.now()}`, { waitUntil: "networkidle0" });
   const front = await page.evaluate(() => ({
     title: document.title,
     brand: document.querySelector(".site-brand")?.textContent?.trim(),
     hasHitokoto: Boolean(document.getElementById("hero-hitokoto")),
     beian: document.querySelector(".site-footer-beian")?.textContent?.trim(),
+    hrStyle: document.documentElement.dataset.hrStyle,
+    hrGapTop: getComputedStyle(document.documentElement).getPropertyValue("--hr-gap-top").trim(),
   }));
   assert.equal(front.title, "My Digital Garden");
   assert.equal(front.brand, "My Digital Garden");
   assert.equal(front.hasHitokoto, true);
   assert.equal(front.beian, "京ICP备00000001号");
+  assert.equal(front.hrStyle, "solid");
+  assert.equal(front.hrGapTop, "32px");
 
   const mfRes = await fetch(`${BASE_URL}/static/site.webmanifest`);
   assert.equal(mfRes.status, 200);

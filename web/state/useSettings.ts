@@ -242,10 +242,7 @@ export function applySettingsToDocument(
   s.setProperty("--editor-max-width", `${settings.editorMaxWidth}px`);
   s.setProperty("--editor-font", editorFontStack);
   s.setProperty("--font-mono", codeFontStack);
-  s.setProperty("--editor-font-size", `${settings.fontSize}px`);
   s.setProperty("--font-mono-size", `${settings.codeFontSize}px`);
-  s.setProperty("--editor-line-height", String(settings.lineHeight));
-  s.setProperty("--editor-paragraph-spacing", `${settings.paragraphSpacing}em`);
   s.setProperty("--code-line-height", String(settings.codeLineHeight));
   s.setProperty("--editor-end-scroll-space", settings.typewriterMode ? "45vh" : "0px");
 

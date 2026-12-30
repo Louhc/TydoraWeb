@@ -31,6 +31,8 @@ import { useSettings, type AppSettings } from "./state/useSettings";
 import { useSidebarLayout } from "./state/useSidebarLayout";
 import { useTemplates } from "./state/useTemplates";
 import { useTheme, type ThemeId } from "./state/useTheme";
+import { useTypography } from "./state/useTypography";
+import type { TypographyPanelProps } from "./features/settings/TypographyPanel";
 import type { ThemeCustomizerProps } from "./features/settings/ThemeCustomizer";
 import { useFindReplace } from "./state/useFindReplace";
 import { BLOG_FRONTEND_URL, IS_DEMO, getNoteDisplayTitle, notesApi } from "./api/notesApi";
@@ -54,6 +56,7 @@ import type { SlideSelectionSnapshot } from "@/Editor/extensions/slide-editor-mo
 export default function Dashboard() {
   const canSyncServerThemes = !IS_DEMO;
   const themeState = useTheme({ canSyncServer: canSyncServerThemes });
+  const typographyState = useTypography({ canSyncServer: canSyncServerThemes });
   const { theme, setTheme } = themeState;
   const { settings, updateSettings, resetSettings, resolvedCodeTheme } = useSettings(
     theme,
@@ -96,10 +99,18 @@ export default function Dashboard() {
     onCommitThemeSettings: themeState.commitThemeSettings,
   };
 
+  const typographyManager: Omit<TypographyPanelProps, "isAdmin"> = {
+    typography: typographyState.typography,
+    saving: typographyState.savingTypography,
+    onPreview: typographyState.setPreviewTypography,
+    onSave: typographyState.saveTypography,
+  };
+
   return (
     <Workspace
       theme={theme}
       themeManager={themeManager}
+      typographyManager={typographyManager}
       showDayNightToggle={true}
       isLightScheme={themeState.workbenchScheme === "light"}
       onToggleDayNight={themeState.toggleDayNight}
@@ -117,6 +128,7 @@ export default function Dashboard() {
 interface WorkspaceProps {
   theme: ThemeId;
   themeManager: ThemeCustomizerProps;
+  typographyManager: Omit<TypographyPanelProps, "isAdmin">;
   showDayNightToggle: boolean;
   isLightScheme: boolean;
   onToggleDayNight: () => void;
@@ -132,6 +144,7 @@ interface WorkspaceProps {
 function Workspace({
   theme,
   themeManager,
+  typographyManager,
   showDayNightToggle,
   isLightScheme,
   onToggleDayNight,
@@ -1531,6 +1544,7 @@ function Workspace({
         settings={settings}
         theme={theme}
         themeManager={themeManager}
+        typographyManager={typographyManager}
         resolvedCodeTheme={resolvedCodeTheme}
         activeSlug={store.activeSlug}
         activeTitle={store.displayTitle}

@@ -24,6 +24,7 @@ import { BLOG_FRONTEND_URL, CLIENT_BUILD_ID, IS_DEMO, notesApi } from "../../api
 import { type ThemeId } from "../../state/useTheme";
 import ThemeCustomizer, { type ThemeCustomizerProps } from "./ThemeCustomizer";
 import SiteSettingsPanel from "./SiteSettingsPanel";
+import TypographyPanel, { type TypographyPanelProps } from "./TypographyPanel";
 import {
   CODE_FONT_PRESETS,
   EDITOR_FONT_PRESETS,
@@ -55,6 +56,7 @@ interface SettingsModalProps {
   settings: AppSettings;
   theme: ThemeId;
   themeManager: ThemeCustomizerProps;
+  typographyManager: Omit<TypographyPanelProps, "isAdmin">;
   resolvedCodeTheme: CodeTheme;
   activeSlug: string;
   activeTitle: string;
@@ -401,6 +403,7 @@ export default function SettingsModal({
   settings,
   theme: _theme,
   themeManager,
+  typographyManager,
   resolvedCodeTheme,
   activeSlug,
   activeTitle,
@@ -779,7 +782,9 @@ export default function SettingsModal({
 
             {activeTab === "editor" && (
               <>
-                <SettingsCard title="画布与字体">
+                <TypographyPanel {...typographyManager} isAdmin={adminStatus.isAdmin} />
+
+                <SettingsCard title="工作台布局与字体">
                   <SettingsRow
                     title="写作画布最大宽度"
                     desc="控制即时渲染与源码编辑区的最大排版列宽"
@@ -822,21 +827,6 @@ export default function SettingsModal({
                     }
                   />
                   <SettingsRow
-                    title="正文字号"
-                    desc="即时渲染模式的基础字号"
-                    control={
-                      <SliderControl
-                        value={settings.fontSize}
-                        min={12}
-                        max={28}
-                        step={1}
-                        display={`${settings.fontSize}px`}
-                        label="正文字号"
-                        onChange={(fontSize) => onUpdateSettings({ fontSize })}
-                      />
-                    }
-                  />
-                  <SettingsRow
                     title="代码字号"
                     desc="代码块与源码模式的字号"
                     control={
@@ -848,39 +838,6 @@ export default function SettingsModal({
                         display={`${settings.codeFontSize}px`}
                         label="代码字号"
                         onChange={(codeFontSize) => onUpdateSettings({ codeFontSize })}
-                      />
-                    }
-                  />
-                </SettingsCard>
-
-                <SettingsCard title="行距与段落">
-                  <SettingsRow
-                    title="正文行高"
-                    desc="正文段落的行间距倍数"
-                    control={
-                      <SliderControl
-                        value={Math.round(settings.lineHeight * 10)}
-                        min={14}
-                        max={24}
-                        step={1}
-                        display={settings.lineHeight.toFixed(1)}
-                        label="正文行高"
-                        onChange={(v) => onUpdateSettings({ lineHeight: v / 10 })}
-                      />
-                    }
-                  />
-                  <SettingsRow
-                    title="段落间距"
-                    desc="块级段落之间的垂直间距（em）"
-                    control={
-                      <SliderControl
-                        value={Math.round(settings.paragraphSpacing * 20)}
-                        min={0}
-                        max={40}
-                        step={1}
-                        display={`${settings.paragraphSpacing.toFixed(2)}em`}
-                        label="段落间距"
-                        onChange={(v) => onUpdateSettings({ paragraphSpacing: v / 20 })}
                       />
                     }
                   />

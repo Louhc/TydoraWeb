@@ -137,7 +137,7 @@ function renderShell({
   const safeIndex = safeJsonForScript(searchIndex);
 
   return `<!doctype html>
-<html lang="zh-CN" data-theme="black-yellow">
+<html lang="zh-CN" data-theme="black-yellow" data-hr-style="${escHtml(site.typography.hrStyle)}" data-heading-underline="${site.typography.headingUnderline ? "1" : "0"}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">

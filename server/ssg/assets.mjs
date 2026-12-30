@@ -19,6 +19,7 @@ import {
   DEFAULT_SITE_CONFIG,
   DEFAULT_SITE_THEME_CONFIG,
   generateThemesCss,
+  generateTypographyCss,
   normalizeSiteConfig,
   normalizeSiteThemeConfig,
   resolveThemeCssVars,
@@ -92,7 +93,7 @@ export async function syncBlogStaticAssets(staticDir, rawSiteThemes = null, rawS
   const siteThemes = rawSiteThemes ? normalizeSiteThemeConfig(rawSiteThemes) : DEFAULT_SITE_THEME_CONFIG;
   const siteConfig = rawSiteConfig ? normalizeSiteConfig(rawSiteConfig) : DEFAULT_SITE_CONFIG;
   const allThemes = [...BUILTIN_THEMES, ...siteThemes.customThemes];
-  const tokensCss = generateThemesCss(allThemes);
+  const tokensCss = generateThemesCss(allThemes) + "\n" + generateTypographyCss(siteConfig.typography);
   const themeManifestPayload = {
     defaults: {
       workbench: siteThemes.workbench,
