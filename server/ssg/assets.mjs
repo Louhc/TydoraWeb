@@ -84,9 +84,11 @@ async function syncPaperReaderAssets(outRoot) {
 
 export async function syncBlogStaticAssets(staticDir, rawSiteThemes = null, rawSiteConfig = null) {
   const outRoot = path.join(staticDir, "static");
+  const fontsOutDir = path.join(outRoot, "fonts");
   const katexOutDir = path.join(outRoot, "katex");
   const katexFontsOutDir = path.join(katexOutDir, "fonts");
 
+  await mkdir(fontsOutDir, { recursive: true });
   await mkdir(katexFontsOutDir, { recursive: true });
   const reader = await syncPaperReaderAssets(outRoot);
 
@@ -179,8 +181,18 @@ export async function syncBlogStaticAssets(staticDir, rawSiteThemes = null, rawS
   const faviconIco = await readFile(path.join(faviconSrcDir, "favicon.ico"));
   await copyFile(path.join(faviconSrcDir, "favicon.ico"), path.join(staticDir, "favicon.ico"));
 
+  // 站点品牌标题展示字体（Outfit OFL Latin variable woff2，零外链、满足 font-src 'self' CSP）
+  const outfitSrc = path.join(SSG_DIR, "fonts", "outfit-latin.woff2");
+  let outfitFontBuf = Buffer.alloc(0);
+  try {
+    outfitFontBuf = await readFile(outfitSrc);
+    await writeFile(path.join(fontsOutDir, "outfit-latin.woff2"), outfitFontBuf);
+  } catch (err) {
+    console.warn("[ssg/assets] failed to sync outfit-latin.woff2:", err?.message || err);
+  }
+
   return {
-    version: shortHash([tokensCss, proseCss, paperCss, blogCss, blogJs, slidesCss, slidesJs, decryptJs, themeInitJs, katexCss, faviconIco, manifestJsonStr, JSON.stringify(reader)]),
+    version: shortHash([tokensCss, proseCss, paperCss, blogCss, blogJs, slidesCss, slidesJs, decryptJs, themeInitJs, katexCss, faviconIco, outfitFontBuf, manifestJsonStr, JSON.stringify(reader)]),
     reader,
   };
 }

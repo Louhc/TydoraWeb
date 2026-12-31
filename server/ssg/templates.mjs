@@ -347,7 +347,7 @@ export function renderHomePage({ posts, searchIndex, basePath, assetVersion, sit
 
   const bodyHtml = `<main class="page-wrap">
     <section class="hero">
-      <h1 class="hero-title">${escHtml(site.siteTitle)}</h1>
+      <h1 class="hero-title hero-title-brand">${escHtml(site.siteTitle)}</h1>
       ${heroSubtitleHtml}
       <div id="tag-filter" class="tag-filter-bar" role="toolbar" aria-label="按标签筛选文章">
         ${tagPillsHtml}
