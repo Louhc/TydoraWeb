@@ -1977,6 +1977,21 @@ html.platform-macos .tiptap-editor .frontmatter-node {
   pointer-events: auto;
 }
 
+/* 渐变加粗（--strong-color: transparent + background-clip: text）下，
+   绝对定位的 ::after 注音超出 strong 文本裁剪盒，继承 transparent 会隐身，
+   需回落为实色 --text-strong；若内层另包了 {{Color|…}} 则仍继承其文字色。 */
+.tiptap-editor strong .md-ruby::after,
+.tiptap-export-content strong .md-ruby::after {
+  color: var(--text-strong, var(--text-primary));
+  -webkit-text-fill-color: currentColor;
+}
+
+.tiptap-editor strong :not(.md-underline):is(.md-color, [style*="color"]) .md-ruby::after,
+.tiptap-export-content strong :not(.md-underline):is(.md-color, [style*="color"]) .md-ruby::after {
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
+}
+
 /* 注音就地编辑浮层：挂在 document.body 上，所以这里不能嵌套在选择器里。
    固定定位 + 贴在节点上方（超出视口时由脚本翻到下方）。 */
 .ruby-edit-popover {

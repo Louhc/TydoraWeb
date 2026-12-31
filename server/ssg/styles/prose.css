@@ -233,6 +233,21 @@ html:not([data-heading-underline="0"]) .prose h2 {
   user-select: none;
 }
 
+/* 渐变加粗（--strong-color: transparent + background-clip: text）下，
+   <rt> 位于基线上方，无法被父级 strong 的 background-clip: text 着色且会继承 transparent，
+   需回落为实色 --text-strong；若内层另包了 {{Color|…}} 则仍继承其文字色。 */
+.prose strong ruby rt,
+.prose strong .md-ruby rt {
+  color: var(--text-strong, var(--text-primary));
+  -webkit-text-fill-color: currentColor;
+}
+
+.prose strong :not(.md-underline):is(.md-color, [style*="color"]) ruby rt,
+.prose strong :not(.md-underline):is(.md-color, [style*="color"]) .md-ruby rt {
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
+}
+
 .prose [data-template-error] {
   font-family: var(--font-mono);
   font-size: 0.88em;

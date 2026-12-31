@@ -10,7 +10,6 @@ import {
   Code,
   Eraser,
   FileCode,
-  FileText,
   Heading,
   Highlighter,
   Image as ImageIcon,
@@ -181,6 +180,31 @@ function isSameActiveFormats(a: ActiveFormats, b: ActiveFormats): boolean {
     a.underline === b.underline &&
     a.textColor === b.textColor &&
     a.highlight === b.highlight
+  );
+}
+
+/** 自定义注音（Ruby）线性图标（Lucide 24×24 规格）：上方注音短横 + 下方「文」 */
+function RubyIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M5 4h3.5" />
+      <path d="M10.75 4h2.5" />
+      <path d="M15.5 4h3.5" />
+      <path d="M12 7.5v2.5" />
+      <path d="M5.5 10h13" />
+      <path d="M16 10c-1 4.5-4 8-10 10.5" />
+      <path d="M8.5 12.5c2 3.5 5 6.2 9.5 8" />
+    </svg>
   );
 }
 
@@ -663,7 +687,7 @@ export default function FormatToolbar({
         expanded={popover?.kind === "hl"}
         onClick={(e) => togglePopover("hl", 176, e)}
       />
-      <ToolBtn {...toolProps} icon={FileText} tip="插入注音（Ruby）" shortcut="⌘G" onClick={() => runInsertRuby(cmdCtx)} />
+      <ToolBtn {...toolProps} icon={RubyIcon} tip="插入注音（Ruby）" shortcut="⌘G" onClick={() => runInsertRuby(cmdCtx)} />
 
       {/* 零延迟自定义悬浮提示（含快捷键角标） */}
       {tooltip &&
