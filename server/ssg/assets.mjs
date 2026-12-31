@@ -181,18 +181,27 @@ export async function syncBlogStaticAssets(staticDir, rawSiteThemes = null, rawS
   const faviconIco = await readFile(path.join(faviconSrcDir, "favicon.ico"));
   await copyFile(path.join(faviconSrcDir, "favicon.ico"), path.join(staticDir, "favicon.ico"));
 
-  // 站点品牌标题展示字体（Outfit OFL Latin variable woff2，零外链、满足 font-src 'self' CSP）
-  const outfitSrc = path.join(SSG_DIR, "fonts", "outfit-latin.woff2");
-  let outfitFontBuf = Buffer.alloc(0);
-  try {
-    outfitFontBuf = await readFile(outfitSrc);
-    await writeFile(path.join(fontsOutDir, "outfit-latin.woff2"), outfitFontBuf);
-  } catch (err) {
-    console.warn("[ssg/assets] failed to sync outfit-latin.woff2:", err?.message || err);
-  }
+  // 站点品牌标题展示字体（按主题 fontPreset 联动：serif=Cormorant Garamond / sans=Outfit / mono=JetBrains Mono，零外链）
+  const brandFontFiles = [
+    "cormorant-garamond-600-latin.woff2",
+    "outfit-latin.woff2",
+    "jetbrains-mono-latin.woff2",
+  ];
+  const brandFontBufs = await Promise.all(
+    brandFontFiles.map(async (fileName) => {
+      try {
+        const buf = await readFile(path.join(SSG_DIR, "fonts", fileName));
+        await writeFile(path.join(fontsOutDir, fileName), buf);
+        return buf;
+      } catch (err) {
+        console.warn(`[ssg/assets] failed to sync ${fileName}:`, err?.message || err);
+        return Buffer.alloc(0);
+      }
+    }),
+  );
 
   return {
-    version: shortHash([tokensCss, proseCss, paperCss, blogCss, blogJs, slidesCss, slidesJs, decryptJs, themeInitJs, katexCss, faviconIco, outfitFontBuf, manifestJsonStr, JSON.stringify(reader)]),
+    version: shortHash([tokensCss, proseCss, paperCss, blogCss, blogJs, slidesCss, slidesJs, decryptJs, themeInitJs, katexCss, faviconIco, ...brandFontBufs, manifestJsonStr, JSON.stringify(reader)]),
     reader,
   };
 }

@@ -86,6 +86,55 @@ const FONT_STACKS: Record<ThemeFontPreset, string> = {
   mono: '"Cascadia Code", "JetBrains Mono", "Fira Code", "Consolas", monospace',
 };
 
+const BRAND_TYPOGRAPHY: Record<
+  ThemeFontPreset,
+  {
+    font: string;
+    weight: string;
+    letterSpacing: string;
+    heroSize: string;
+    heroSizeMd: string;
+    heroSizeSm: string;
+    heroLineHeight: string;
+    navSize: string;
+    navSizeSm: string;
+  }
+> = {
+  sans: {
+    font: `"Outfit", ${FONT_STACKS.sans}`,
+    weight: "700",
+    letterSpacing: "0.03em",
+    heroSize: "46px",
+    heroSizeMd: "36px",
+    heroSizeSm: "32px",
+    heroLineHeight: "1.14",
+    navSize: "16px",
+    navSizeSm: "14.5px",
+  },
+  serif: {
+    font: `"Cormorant Garamond", ${FONT_STACKS.serif}`,
+    weight: "600",
+    letterSpacing: "-0.02em",
+    heroSize: "64px",
+    heroSizeMd: "48px",
+    heroSizeSm: "40px",
+    heroLineHeight: "1.08",
+    navSize: "19px",
+    navSizeSm: "17px",
+  },
+  mono: {
+    font: `"JetBrains Mono", ${FONT_STACKS.mono}`,
+    weight: "700",
+    letterSpacing: "-0.01em",
+    heroSize: "42px",
+    heroSizeMd: "32px",
+    heroSizeSm: "28px",
+    heroLineHeight: "1.16",
+    navSize: "15px",
+    navSizeSm: "14px",
+  },
+};
+
 const RADIUS_VALUES: Record<ThemeRadiusPreset, { block: string; inline: string; tag: string }> = {
   sharp: { block: "4px", inline: "2px", tag: "4px" },
   standard: { block: "8px", inline: "4px", tag: "10px" },
@@ -160,7 +209,7 @@ export const BUILTIN_THEMES: ReadonlyArray<ThemeDefinition> = [
       statusPublished: "#4cc38a",
     },
     codeTheme: "auto",
-    fontPreset: "sans",
+    fontPreset: "serif",
     radiusPreset: "standard",
     widthPreset: "standard",
     strongStyle: "gradient",
@@ -524,6 +573,7 @@ export function resolveThemeCssVars(theme: ThemeDefinition): Record<string, stri
   const [ar, ag, ab] = hexToRgbTuple(accent);
   const radius = RADIUS_VALUES[theme.radiusPreset] ?? RADIUS_VALUES.standard;
   const editorFont = FONT_STACKS[theme.fontPreset] ?? FONT_STACKS.sans;
+  const brandTypo = BRAND_TYPOGRAPHY[theme.fontPreset] ?? BRAND_TYPOGRAPHY.sans;
   const contentWidth = WIDTH_VALUES[theme.widthPreset] ?? WIDTH_VALUES.standard;
   const codeVars = isLight ? LIGHT_DEFAULT_CODE_VARS : DARK_DEFAULT_CODE_VARS;
 
@@ -586,6 +636,15 @@ export function resolveThemeCssVars(theme: ThemeDefinition): Record<string, stri
     "--font-mono": FONT_STACKS.mono,
     "--font-ui": FONT_STACKS.sans,
     "--editor-font": editorFont,
+    "--brand-font": brandTypo.font,
+    "--brand-weight": brandTypo.weight,
+    "--brand-letter-spacing": brandTypo.letterSpacing,
+    "--brand-hero-size": brandTypo.heroSize,
+    "--brand-hero-size-md": brandTypo.heroSizeMd,
+    "--brand-hero-size-sm": brandTypo.heroSizeSm,
+    "--brand-hero-line-height": brandTypo.heroLineHeight,
+    "--brand-nav-size": brandTypo.navSize,
+    "--brand-nav-size-sm": brandTypo.navSizeSm,
     "--editor-font-size": "16px",
     "--font-mono-size": "14px",
     "--sidebar-chrome-opacity": "1",

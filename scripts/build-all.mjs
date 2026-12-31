@@ -44,5 +44,5 @@ function runNodeScript(scriptPath, extraArgs = []) {
   }
 }
 
-runNodeScript(path.join(root, "node_modules", "vite", "bin", "vite.js"), ["build"]);
 runNodeScript(path.join(here, "build-server-shared.mjs"));
+runNodeScript(path.join(root, "node_modules", "vite", "bin", "vite.js"), ["build"]);

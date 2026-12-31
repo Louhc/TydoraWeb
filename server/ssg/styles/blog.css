@@ -1,12 +1,30 @@
 /* ========== Tydora 公网博客极简学术/技术风样式表 ========== */
 
 @font-face {
+  font-family: "Cormorant Garamond";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/cormorant-garamond-600-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
   font-family: "Outfit";
   font-style: normal;
   font-weight: 400 800;
   font-display: swap;
   src: url("./fonts/outfit-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("./fonts/jetbrains-mono-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
 *,
@@ -111,10 +129,10 @@ button {
   min-height: 40px;
   white-space: nowrap;
   text-decoration: none;
-  font-family: "Outfit", var(--font-ui);
-  font-weight: 650;
-  font-size: 15.5px;
-  letter-spacing: 0.03em;
+  font-family: var(--brand-font, "Outfit", var(--font-ui));
+  font-weight: var(--brand-weight, 700);
+  font-size: var(--brand-nav-size, 16px);
+  letter-spacing: var(--brand-letter-spacing, 0.03em);
   color: var(--text-primary);
 }
 
@@ -272,8 +290,11 @@ button {
 }
 
 .hero-title-brand {
-  font-family: "Outfit", var(--font-ui);
-  letter-spacing: 0.035em;
+  font-family: var(--brand-font, "Outfit", var(--font-ui));
+  font-weight: var(--brand-weight, 700);
+  font-size: var(--brand-hero-size, 46px);
+  letter-spacing: var(--brand-letter-spacing, 0.03em);
+  line-height: var(--brand-hero-line-height, 1.14);
 }
 
 .hero-desc {
@@ -1599,6 +1620,10 @@ button {
     font-size: 28px;
   }
 
+  .hero-title-brand {
+    font-size: var(--brand-hero-size-md, 36px);
+  }
+
   .about-grid {
     grid-template-columns: 1fr;
   }
@@ -1649,7 +1674,7 @@ button {
   .site-brand {
     grid-area: brand;
     min-height: 54px;
-    font-size: 14px;
+    font-size: var(--brand-nav-size-sm, 14.5px);
   }
 
   .site-header-actions {
@@ -1708,6 +1733,10 @@ button {
   .hero-title,
   .article-title {
     font-size: 27px;
+  }
+
+  .hero-title-brand {
+    font-size: var(--brand-hero-size-sm, 32px);
   }
 
   .tag-pill {

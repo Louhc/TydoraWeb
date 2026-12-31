@@ -3,7 +3,7 @@
  * 并写入 `server/dist/build-id.json` 供后端校验前端版本（防旧标签页写入）。
  */
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { mkdir, writeFile } from "node:fs/promises";
 import { build } from "esbuild";
 
@@ -34,4 +34,9 @@ await writeFile(
   "utf8",
 );
 
-console.log(`[build-server-shared] built ${path.relative(root, outFile)} (buildId=${buildId})`);
+// 同步生成 src/themes.css，确保工作台内置主题表与 shared/themes.ts 始终单一真相源一致
+const sharedMod = await import(`${pathToFileURL(outFile).href}?t=${Date.now()}`);
+const themesCssOut = path.join(root, "src", "themes.css");
+await writeFile(themesCssOut, sharedMod.generateThemesCss(sharedMod.BUILTIN_THEMES), "utf8");
+
+console.log(`[build-server-shared] built ${path.relative(root, outFile)} + synced ${path.relative(root, themesCssOut)} (buildId=${buildId})`);
