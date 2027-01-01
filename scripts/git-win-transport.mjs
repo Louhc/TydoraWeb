@@ -67,13 +67,18 @@ export function parseAdvertisementPackets(payloads) {
 }
 
 export function parseInnerStatusLines(buf) {
+  if (buf.length === 0) return [];
+  const preview = buf.subarray(0, Math.min(16, buf.length)).toString("utf8");
+  if (/^(unpack |ok |ng )/.test(preview)) {
+    return buf.toString("utf8").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  }
   const lines = [];
   let off = 0;
   while (off < buf.length) {
     const item = readOnePkt(buf, off);
     if (!item) {
       if (buf.subarray(off).every((b) => b === 0x30)) break;
-      throw new Error(`report-status 内层包含截断数据（剩余 ${buf.length - off} 字节）`);
+      throw new Error(`report-status 内层包含截断数据（剩余 ${buf.length - off} 字节）：${buf.subarray(0, 80).toString("utf8")}`);
     }
     off = item.next;
     if (item.flush || item.payload.length === 0) continue;
@@ -715,8 +720,13 @@ async function pushViaNativeSsh({ repoRoot, remoteName, refName, realGit, sshExe
       off = it.next;
       if (!it.flush && it.payload.length > 0) innerPayloads.push(it.payload);
     }
-    const lines = assertPushReport({ innerPayloads, refName });
-    if (writeErr && lines.length === 0) throw writeErr;
+    let lines;
+    try {
+      lines = assertPushReport({ innerPayloads, refName });
+    } catch (e) {
+      if (e instanceof NonRetryableError) throw e;
+      throw new Error(`${e.message}（statusBuf 预览 hex=${statusBuf.subarray(0, 32).toString("hex")}）`);
+    }
     return { alreadyUpToDate: false, sha: localSha, lines, size: packBytes.length, extraErr: Buffer.concat(extraErr).toString("utf8") };
   } finally {
     try { proc.stdin.destroy(); } catch { /* ignore */ }
@@ -823,7 +833,8 @@ export async function pushSmart({
       try {
         console.log(`[push] 尝试节点 ${c.name}（${c.delay}ms）`);
         const res = await runOnceAndVerify();
-        console.log(`[push] 推送成功（节点 ${c.name}，pack=${res.size ?? 0} 字节），ls-remote 已核验远端 = ${res.sha}`);
+        const viaText = res.alreadyUpToDate ? `远端已是最新（${res.verifiedBy}）` : `pack=${res.size} 字节，ls-remote 已核验`;
+        console.log(`[push] 推送成功（节点 ${c.name}，${viaText}），远端 = ${res.sha}`);
         return { mode: "native-proxy", node: c.name, ...res };
       } catch (e) {
         const msg = String(e.message || e);

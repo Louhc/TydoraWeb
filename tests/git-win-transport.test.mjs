@@ -83,6 +83,12 @@ test("advertisement and report-status parsers accept valid and reject broken rep
   assert.deepEqual(parseInnerStatusLines(okInner), ["unpack ok", "ok refs/heads/main"]);
   assert.ok(assertPushReport({ innerPayloads: [okInner], refName: "refs/heads/main" }).length === 2);
 
+  const rawInner = Buffer.from("unpack ok\nok refs/heads/main\n", "utf8");
+  assert.deepEqual(parseInnerStatusLines(rawInner), ["unpack ok", "ok refs/heads/main"]);
+  assert.ok(assertPushReport({ innerPayloads: [rawInner], refName: "refs/heads/main" }).length === 2);
+  const rawNg = Buffer.from("unpack ok\nng refs/heads/main rejected\n", "utf8");
+  assert.throws(() => assertPushReport({ innerPayloads: [rawNg], refName: "refs/heads/main" }), NonRetryableError);
+
   const ngInner = Buffer.concat([pktLine("unpack ok\n"), pktLine("ng refs/heads/main non-fast-forward\n"), FLUSH_PKT]);
   assert.throws(
     () => assertPushReport({ innerPayloads: [ngInner], refName: "refs/heads/main" }),
