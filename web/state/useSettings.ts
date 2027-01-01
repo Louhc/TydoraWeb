@@ -26,6 +26,7 @@ export interface AppSettings {
   typewriterMode: boolean;
   irLineNumbers: boolean;
   sourceLineNumbers: boolean;
+  mathLineNumbers: boolean;
   codeBlockToolbarStyle: CodeBlockToolbarStyle;
   // 外观代码高亮主题（"auto" 表示跟随界面明暗主题）
   codeTheme: string;
@@ -110,6 +111,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   typewriterMode: false,
   irLineNumbers: false,
   sourceLineNumbers: true,
+  mathLineNumbers: true,
   codeBlockToolbarStyle: "minimal",
   codeTheme: "auto",
 };
@@ -170,6 +172,10 @@ export function normalizeSettings(raw: unknown): AppSettings {
       typeof src.sourceLineNumbers === "boolean"
         ? src.sourceLineNumbers
         : DEFAULT_SETTINGS.sourceLineNumbers,
+    mathLineNumbers:
+      typeof src.mathLineNumbers === "boolean"
+        ? src.mathLineNumbers
+        : DEFAULT_SETTINGS.mathLineNumbers,
     codeBlockToolbarStyle,
     codeTheme,
   };

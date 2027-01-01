@@ -170,3 +170,15 @@ dialog.export-dialog[open] {
   .xhs-options { grid-column: 1; grid-row: 2; }
   .export-preview, .export-options { padding: 12px; gap: 10px; }
 }
+
+/* 弹窗有未保存改动时被点遮罩/单次 Esc 拦截的轻抖反馈 */
+@keyframes tydora-modal-nudge {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  55% { transform: translateX(4px); }
+  80% { transform: translateX(-2px); }
+}
+
+.modal-nudge {
+  animation: tydora-modal-nudge 0.28s ease-out;
+}

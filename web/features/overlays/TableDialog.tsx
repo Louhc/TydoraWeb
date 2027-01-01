@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Table2, X } from "lucide-react";
+import { useModalDismiss } from "./useModalDismiss";
 
 export interface TableDialogState {
   rows: number;
@@ -41,16 +42,14 @@ export default function TableDialog({
   const [hoverCell, setHoverCell] = useState<{ r: number; c: number } | null>(null);
   const rowsInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onCancel]);
+  const isDirty =
+    rows !== clamp(initialRows, MIN_ROWS, MAX_ROWS) ||
+    cols !== clamp(initialCols, MIN_COLS, MAX_COLS) ||
+    withHeaderRow !== initialHeader;
+  const { backdropProps, nudging, dismissHint } = useModalDismiss({
+    dirty: isDirty,
+    onClose: onCancel,
+  });
 
   useEffect(() => {
     const el = rowsInputRef.current;
@@ -71,15 +70,20 @@ export default function TableDialog({
   return createPortal(
     <div
       className="table-dialog-overlay fixed inset-0 z-[10000] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4"
-      onClick={onCancel}
+      {...backdropProps}
       role="dialog"
       aria-modal="true"
       aria-label="插入表格"
     >
       <div
-        className="table-dialog w-full max-w-[420px] flex flex-col rounded-2xl bg-[var(--bg-surface)] border border-t-border/75 shadow-2xl overflow-hidden"
+        className={`table-dialog w-full max-w-[420px] flex flex-col rounded-2xl bg-[var(--bg-surface)] border border-t-border/75 shadow-2xl overflow-hidden ${nudging ? "modal-nudge" : ""}`}
         onClick={(e) => e.stopPropagation()}
       >
+        {dismissHint && (
+          <div className="px-4 py-1.5 bg-amber-500/12 border-b border-amber-500/30 text-[11px] text-amber-500 font-medium text-center">
+            {dismissHint}
+          </div>
+        )}
         {/* 顶栏 */}
         <div className="px-4 sm:px-5 py-3.5 border-b border-t-border/50 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">

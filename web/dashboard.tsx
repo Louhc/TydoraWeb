@@ -51,6 +51,7 @@ import { WikiLinkAutocomplete } from "@/wikilink/WikiLinkAutocomplete";
 import { parsePaperMeta, updatePaperMeta } from "@shared/paper-format";
 import { extractLatexPreamble, parseFrontmatter } from "@shared/frontmatter-format";
 import { parseLatexPreamble } from "@shared/latex-preamble";
+import { findMathRangeAtOffset } from "@shared/latex-format";
 import type { SlideSelectionSnapshot } from "@/Editor/extensions/slide-editor-model";
 
 export default function Dashboard() {
@@ -431,6 +432,31 @@ function Workspace({
         handleChangeMode(mode === "wysiwym" ? "source" : "wysiwym");
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "m") {
+        if (mode === "source" && !creating && store.activeSlug && !store.readOnly && !settingsOpen &&
+            !document.querySelector('[role="dialog"], dialog[open]')) {
+          const active = document.activeElement;
+          const inPlainInput =
+            active instanceof HTMLElement &&
+            (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+          if (!inPlainInput) {
+            e.preventDefault();
+            const cursor = sourceRef.current?.cursor() ?? 0;
+            const hit = findMathRangeAtOffset(store.md, cursor);
+            if (hit) {
+              setMathDialog({
+                latex: hit.latex,
+                block: hit.block,
+                pos: null,
+                sourceReplace: { from: hit.from, to: hit.to },
+              });
+            } else {
+              setMathDialog({ latex: "", block: true, pos: null });
+            }
+            return;
+          }
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
         setRightTab("search");
@@ -457,7 +483,7 @@ function Workspace({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [layout.setRightOpen, setRightTab, mode, handleChangeMode, handleSaveNow, creating, store.activeSlug, store.readOnly, toast, isSlides, exportFormat, docExportFormat, xhsOpen]);
+  }, [layout.setRightOpen, setRightTab, mode, handleChangeMode, handleSaveNow, creating, store.activeSlug, store.md, store.readOnly, toast, isSlides, exportFormat, docExportFormat, xhsOpen, settingsOpen]);
 
   // Ruby 快捷键（Ctrl+G）：在捕获阶段拦截，优先级高于浏览器默认「查找下一个」快捷键
   useEffect(() => {
@@ -622,7 +648,16 @@ function Workspace({
       const dialog = mathDialogRef.current;
       if (!dialog) return;
       if (mode === "source") {
-        sourceRef.current?.insert(block ? `$$\n${latex}\n$$` : `$${latex}$`);
+        if (dialog.sourceReplace) {
+          const out = block
+            ? latex.includes("\n")
+              ? `$$\n${latex}\n$$`
+              : `$$${latex}$$`
+            : `$${latex}$`;
+          sourceRef.current?.replaceRange(dialog.sourceReplace.from, dialog.sourceReplace.to, out);
+        } else {
+          sourceRef.current?.insert(block ? `$$\n${latex}\n$$` : `$${latex}$`);
+        }
         setMathDialog(null);
         sourceRef.current?.focus();
         return;
@@ -671,6 +706,12 @@ function Workspace({
 
   const handleMathDelete = useCallback(() => {
     const dialog = mathDialogRef.current;
+    if (mode === "source" && dialog?.sourceReplace) {
+      sourceRef.current?.replaceRange(dialog.sourceReplace.from, dialog.sourceReplace.to, "");
+      setMathDialog(null);
+      sourceRef.current?.focus();
+      return;
+    }
     const ed = editorRef.current?.getEditor();
     if (dialog?.pos != null && ed && !ed.isDestroyed) {
       const node = ed.state.doc.nodeAt(dialog.pos);
@@ -683,7 +724,7 @@ function Workspace({
     }
     setMathDialog(null);
     ed?.commands.focus();
-  }, []);
+  }, [mode]);
 
   const handleMathCancel = useCallback(() => {
     setMathDialog(null);
@@ -1436,8 +1477,9 @@ function Workspace({
                 latex={mathDialog.latex}
                 block={mathDialog.block}
                 lockBlock={mathDialog.pos != null || mathDialog.replace != null}
-                canDelete={mathDialog.pos != null}
+                canDelete={mathDialog.pos != null || mathDialog.sourceReplace != null}
                 readOnly={store.readOnly}
+                showLineNumbers={settings.mathLineNumbers}
                 macros={mathMacros}
                 onConfirm={handleMathConfirm}
                 onDelete={handleMathDelete}

@@ -37,6 +37,7 @@ import {
 import { type ArticleTemplate } from "../../state/useTemplates";
 import { CODE_THEMES, type CodeTheme } from "@/themes/codeThemes";
 import TemplateEditorForm from "./TemplateEditorForm";
+import { useModalDismiss } from "../overlays/useModalDismiss";
 import AssetsManagerPanel from "./AssetsManagerPanel";
 
 export type SettingsTabId =
@@ -138,7 +139,7 @@ const NAV_ITEMS: ReadonlyArray<NavDef> = [
     id: "shortcuts",
     label: "快捷键",
     icon: Keyboard,
-    keywords: ["快捷键", "shortcuts", "键盘", "热键", "搜索", "保存", "多选", "重命名"],
+    keywords: ["快捷键", "shortcuts", "键盘", "热键", "搜索", "保存", "多选", "重命名", "公式", "latex", "格式化"],
   },
   {
     id: "about",
@@ -171,6 +172,10 @@ const SHORTCUT_LIST: ReadonlyArray<ShortcutEntry> = [
   { group: "文件树", label: "取消当前多选", keys: ["Esc"] },
   { group: "编辑器", label: "加粗 / 斜体 / 行内代码", keys: ["Ctrl", "B / I / E"] },
   { group: "编辑器", label: "撤销 / 重做", keys: ["Ctrl", "Z / Y"] },
+  { group: "公式编辑", label: "源码模式下在弹窗中编辑当前公式", keys: ["Ctrl", "Shift", "M"] },
+  { group: "公式编辑", label: "公式弹窗内一键格式化 LaTeX", keys: ["Shift", "Alt", "F"] },
+  { group: "公式编辑", label: "公式弹窗内确认插入 / 保存", keys: ["Ctrl", "Enter"] },
+  { group: "公式编辑", label: "公式弹窗内触发命令与导言区宏补全", keys: ["\\"] },
 ];
 
 // ── 轻量原子控件 ──
@@ -515,22 +520,20 @@ export default function SettingsModal({
     onClose();
   }, [themeDirty, onClose]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        if (confirmUnsavedClose) {
-          setConfirmUnsavedClose(false);
-        } else {
-          requestClose();
-        }
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, confirmUnsavedClose, requestClose]);
+  const handleDismissRequest = useCallback(() => {
+    if (confirmUnsavedClose) {
+      setConfirmUnsavedClose(false);
+      return;
+    }
+    requestClose();
+  }, [confirmUnsavedClose, requestClose]);
+
+  const { backdropProps, nudging, dismissHint } = useModalDismiss({
+    open,
+    dirty: !confirmUnsavedClose && tplDraft !== null,
+    onClose: handleDismissRequest,
+    captureEscape: true,
+  });
 
   const filteredNav = useMemo(() => {
     const q = navSearch.trim().toLowerCase();
@@ -574,16 +577,20 @@ export default function SettingsModal({
   return (
     <div
       className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-6"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) requestClose();
-      }}
+      {...backdropProps}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="工作台设置"
-        className="settings-modal w-[820px] max-w-[96vw] h-[600px] max-h-[88vh] rounded-2xl bg-[var(--bg-secondary)] border border-t-border/75 shadow-2xl flex flex-col sm:flex-row overflow-hidden text-[var(--text-primary)]"
+        className={`settings-modal relative w-[820px] max-w-[96vw] h-[600px] max-h-[88vh] rounded-2xl bg-[var(--bg-secondary)] border border-t-border/75 shadow-2xl flex flex-col sm:flex-row overflow-hidden text-[var(--text-primary)] ${nudging ? "modal-nudge" : ""}`}
+        onClick={(e) => e.stopPropagation()}
       >
+        {dismissHint && (
+          <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-[11px] text-amber-500 font-medium shadow-md pointer-events-none">
+            {dismissHint}
+          </div>
+        )}
         {/* 左侧导航栏（移动端转为顶部横向标签条） */}
         <nav
           aria-label="设置分类"
@@ -889,6 +896,17 @@ export default function SettingsModal({
                         checked={settings.sourceLineNumbers}
                         label="源码模式显示行号"
                         onChange={(sourceLineNumbers) => onUpdateSettings({ sourceLineNumbers })}
+                      />
+                    }
+                  />
+                  <SettingsRow
+                    title="公式弹窗显示行号"
+                    desc="在 LaTeX 公式编辑弹窗左侧显示行号边栏"
+                    control={
+                      <ToggleSwitch
+                        checked={settings.mathLineNumbers}
+                        label="公式弹窗显示行号"
+                        onChange={(mathLineNumbers) => onUpdateSettings({ mathLineNumbers })}
                       />
                     }
                   />

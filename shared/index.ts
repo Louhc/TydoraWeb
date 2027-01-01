@@ -3,6 +3,7 @@ export * from "./markdown-templates";
 export * from "./tydora-format";
 export * from "./article-title";
 export * from "./latex-preamble";
+export * from "./latex-format";
 export * from "./render-html";
 export * from "./vault-search";
 export * from "./paper-format";

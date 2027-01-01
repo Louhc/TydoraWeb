@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { useModalDismiss } from "./useModalDismiss";
 
 export interface ToastItem {
   id: number;
@@ -135,11 +136,12 @@ export function DeleteModal({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const { backdropProps } = useModalDismiss({ open, onClose: onCancel });
   if (!open) return null;
   return (
     <div
       className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
-      onClick={onCancel}
+      {...backdropProps}
     >
       <div
         className="w-full max-w-80 rounded-xl bg-[var(--bg-surface)] border border-t-border/60 shadow-2xl p-4"

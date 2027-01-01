@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Folder, FolderPlus, Home, X } from "lucide-react";
 import { validateSlug } from "@shared/tydora-format";
+import { useModalDismiss } from "../overlays/useModalDismiss";
 
 export interface MoveTargetEntry {
   path: string;
@@ -72,17 +73,12 @@ export default function FolderPickerModal({
     if (creatingCustom) inputRef.current?.focus();
   }, [creatingCustom]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onCancel]);
+  const isDirty = creatingCustom && customInput.trim().length > 0;
+  const { backdropProps, nudging, dismissHint } = useModalDismiss({
+    open: open && items.length > 0,
+    dirty: isDirty,
+    onClose: onCancel,
+  });
 
   const movingDirs = useMemo(
     () => items.filter((it) => it.isDirectory).map((it) => it.path),
@@ -135,15 +131,20 @@ export default function FolderPickerModal({
   return (
     <div
       className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
-      onClick={onCancel}
+      {...backdropProps}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="移动到文件夹"
-        className="w-96 max-w-full rounded-xl bg-[var(--bg-surface)] border border-t-border/70 shadow-2xl overflow-hidden flex flex-col"
+        className={`w-96 max-w-full rounded-xl bg-[var(--bg-surface)] border border-t-border/70 shadow-2xl overflow-hidden flex flex-col ${nudging ? "modal-nudge" : ""}`}
         onClick={(e) => e.stopPropagation()}
       >
+        {dismissHint && (
+          <div className="px-4 py-1.5 bg-amber-500/12 border-b border-amber-500/30 text-[11px] text-amber-500 font-medium text-center">
+            {dismissHint}
+          </div>
+        )}
         <div className="px-4 py-3 border-b border-t-border/45 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-sm font-semibold text-[var(--text-primary)]">
