@@ -9,9 +9,11 @@
  */
 import { Language, foldNodeProp } from "@codemirror/language";
 import { commonmarkLanguage } from "@codemirror/lang-markdown";
+import { parseMixed } from "@lezer/common";
 import { parser as markdownParser, GFM, Subscript, Superscript } from "@lezer/markdown";
 import { Tag, tags } from "@lezer/highlight";
 import { isValidTemplateSource } from "@shared/markdown-templates";
+import { latexStreamLanguage } from "./latex-language";
 
 /** 所有合法模板共用的源码高亮 tag。 */
 export const templateShorthandTag = Tag.define();
@@ -193,21 +195,217 @@ const yamlFrontmatter = {
   ],
 };
 
-/** 表格与 Frontmatter 折叠：`markdownLanguage` 里也带了表格这条，自己配置时要一并补上。 */
+/** 预检多行 `$$` 块是否存在闭合 `$$`，避免未闭合时把后续正文全部吞入公式块。 */
+function hasClosingMathFence(cx: any, startPos: number): boolean {
+  const input = cx?.input;
+  if (!input || typeof input.read !== "function" || typeof input.length !== "number") return false;
+  const maxSpan = 65536;
+  const sample = String(input.read(startPos, Math.min(input.length, startPos + maxSpan)));
+  const lines = sample.split(/\r?\n/);
+  for (let i = 1; i < lines.length; i++) {
+    const stripped = lines[i].replace(/^\s*(?:>\s*)*/, "").trimEnd();
+    if (stripped.endsWith("$$")) return true;
+  }
+  return false;
+}
+
+/** 校验行内 `$` 分隔符边界（与 `src/Editor/extensions/math.ts` 的 `isValidDelim` 保持同口径）。 */
+function isValidInlineMathDelim(cx: any, pos: number): { canOpen: boolean; canClose: boolean } {
+  const prevChar = pos > cx.offset ? cx.char(pos - 1) : -1;
+  const nextChar = pos + 1 < cx.end ? cx.char(pos + 1) : -1;
+  let canOpen = true;
+  let canClose = true;
+  if (prevChar === 32 || prevChar === 9 || (nextChar >= 48 && nextChar <= 57)) {
+    canClose = false;
+  }
+  if (nextChar === 32 || nextChar === 9 || nextChar === 10 || nextChar === 13 || nextChar === -1) {
+    canOpen = false;
+  }
+  return { canOpen, canClose };
+}
+
+/** 将多行公式的内容区间合并为尽量少的 `MathContent` 节点，跨引用前缀时保留行尾换行以正确终止 `%` 注释。 */
+function appendMathContentElements(
+  cx: any,
+  ranges: Array<{ from: number; to: number }>,
+  out: any[],
+) {
+  if (ranges.length === 0) return;
+  let curFrom = ranges[0].from;
+  let curTo = ranges[0].to;
+  for (let i = 1; i < ranges.length; i++) {
+    const next = ranges[i];
+    if (next.from === curTo + 1) {
+      curTo = next.to;
+    } else {
+      if (curTo > curFrom) out.push(cx.elt("MathContent", curFrom, curTo + 1));
+      curFrom = next.from;
+      curTo = next.to;
+    }
+  }
+  if (curTo > curFrom) out.push(cx.elt("MathContent", curFrom, curTo));
+}
+
+/** LaTeX 数学公式（块级 `$$...$$` 与行内 `$...$`）解析，并嵌套复用 `latexStreamLanguage` 词法高亮。 */
+const latexMath = {
+  defineNodes: [
+    { name: "BlockMath", block: true },
+    { name: "InlineMath" },
+    { name: "MathMark", style: tags.meta },
+    { name: "MathContent" },
+  ],
+  parseBlock: [
+    {
+      name: "BlockMath",
+      before: "FencedCode",
+      parse(cx: any, line: any) {
+        if (line.indent >= 4) return false;
+        const rest: string = line.text.slice(line.pos);
+        const openMatch = /^(\s*)\$\$/.exec(rest);
+        if (!openMatch) return false;
+
+        const openOffset = line.pos + openMatch[1].length;
+        const openStart: number = cx.lineStart + openOffset;
+        const openEnd = openStart + 2;
+        const afterOpen = line.text.slice(openOffset + 2);
+
+        // 单行块级公式：$$...$$
+        if (afterOpen.trimEnd().endsWith("$$")) {
+          const closeRel = afterOpen.lastIndexOf("$$");
+          const closeStart = openEnd + closeRel;
+          const closeEnd = closeStart + 2;
+          const children: any[] = [cx.elt("MathMark", openStart, openEnd)];
+          if (closeStart > openEnd) {
+            children.push(cx.elt("MathContent", openEnd, closeStart));
+          }
+          children.push(cx.elt("MathMark", closeStart, closeEnd));
+          cx.addElement(cx.elt("BlockMath", openStart, closeEnd, children));
+          cx.nextLine();
+          return true;
+        }
+
+        // 多行块级公式：预检后续是否存在闭合 $$
+        if (!hasClosingMathFence(cx, cx.lineStart)) return false;
+
+        const children: any[] = [cx.elt("MathMark", openStart, openEnd)];
+        const contentRanges: Array<{ from: number; to: number }> = [];
+        const firstLineEnd: number = cx.lineStart + line.text.length;
+        if (firstLineEnd > openEnd) {
+          contentRanges.push({ from: openEnd, to: firstLineEnd });
+        }
+
+        let lastEnd = firstLineEnd;
+        while (cx.nextLine()) {
+          const contentStart: number = cx.lineStart + line.pos;
+          const lineRest: string = line.text.slice(line.pos);
+          const lineEnd: number = cx.lineStart + line.text.length;
+          lastEnd = lineEnd;
+
+          if (lineRest.trimEnd().endsWith("$$")) {
+            const closeRel = lineRest.lastIndexOf("$$");
+            const closeStart = contentStart + closeRel;
+            const closeEnd = closeStart + 2;
+            if (closeStart > contentStart) {
+              contentRanges.push({ from: contentStart, to: closeStart });
+            }
+            appendMathContentElements(cx, contentRanges, children);
+            children.push(cx.elt("MathMark", closeStart, closeEnd));
+            cx.addElement(cx.elt("BlockMath", openStart, closeEnd, children));
+            cx.nextLine();
+            return true;
+          }
+
+          contentRanges.push({ from: contentStart, to: lineEnd });
+        }
+
+        // 若因外层容器（如引用块）提前终止，兜底收尾已消费行
+        appendMathContentElements(cx, contentRanges, children);
+        cx.addElement(cx.elt("BlockMath", openStart, lastEnd, children));
+        return true;
+      },
+    },
+  ],
+  parseInline: [
+    {
+      name: "InlineMath",
+      before: "Emphasis",
+      parse(cx: any, next: number, pos: number) {
+        if (next !== 36 /* '$' */) return -1;
+        // $$ 归块级规则，行内不得接手
+        if (cx.char(pos + 1) === 36 || (pos > cx.offset && cx.char(pos - 1) === 36)) return -1;
+        if (!isValidInlineMathDelim(cx, pos).canOpen) return -1;
+
+        let scan = pos + 1;
+        let closePos = -1;
+        while (scan < cx.end) {
+          const ch = cx.char(scan);
+          if (ch === 36 /* '$' */) {
+            let bs = 0;
+            for (let p = scan - 1; p >= pos + 1 && cx.char(p) === 92 /* '\\' */; p--) bs++;
+            if (bs % 2 === 0) {
+              closePos = scan;
+              break;
+            }
+          }
+          scan++;
+        }
+
+        if (closePos === -1 || closePos === pos + 1) return -1;
+        if (cx.char(closePos + 1) === 36) return -1;
+        if (!isValidInlineMathDelim(cx, closePos).canClose) return -1;
+
+        const children = [
+          cx.elt("MathMark", pos, pos + 1),
+          cx.elt("MathContent", pos + 1, closePos),
+          cx.elt("MathMark", closePos, closePos + 1),
+        ];
+        return cx.addElement(cx.elt("InlineMath", pos, closePos + 1, children));
+      },
+    },
+  ],
+  wrap: parseMixed((node) => {
+    if (node.name === "InlineMath") {
+      const content = node.node.getChild("MathContent");
+      if (!content || content.from >= content.to) return null;
+      return {
+        parser: latexStreamLanguage.parser,
+        overlay: [{ from: content.from, to: content.to }],
+      };
+    }
+    if (node.name === "BlockMath") {
+      const overlay: Array<{ from: number; to: number }> = [];
+      for (let child = node.node.firstChild; child; child = child.nextSibling) {
+        if (child.name === "MathContent" && child.from < child.to) {
+          overlay.push({ from: child.from, to: child.to });
+        }
+      }
+      if (overlay.length === 0) return null;
+      return {
+        parser: latexStreamLanguage.parser,
+        overlay,
+      };
+    }
+    return null;
+  }),
+};
+
+/** 表格、Frontmatter 与块级公式折叠：`markdownLanguage` 里也带了表格这条，自己配置时要一并补上。 */
 const tableFold = {
   props: [
     foldNodeProp.add({
       Table: (tree: any, state: any) => ({ from: state.doc.lineAt(tree.from).to, to: tree.to }),
       Frontmatter: (tree: any, state: any) => ({ from: state.doc.lineAt(tree.from).to, to: tree.to }),
+      BlockMath: (tree: any, state: any) => ({ from: state.doc.lineAt(tree.from).to, to: tree.to }),
     }),
   ],
 };
 
-/** Tydora 的 Markdown 语言：YAML Frontmatter + GFM + 上下标 + 全量 `{{...}}` 模板高亮，不含 Emoji 短代码。 */
+/** Tydora 的 Markdown 语言：YAML Frontmatter + LaTeX 公式 + GFM + 上下标 + 全量 `{{...}}` 模板高亮，不含 Emoji 短代码。 */
 export const tydoraMarkdownLanguage = new Language(
   commonmarkLanguage.data,
   markdownParser.configure([
     yamlFrontmatter,
+    latexMath,
     GFM,
     Subscript,
     Superscript,
