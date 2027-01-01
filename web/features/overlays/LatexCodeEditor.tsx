@@ -193,7 +193,7 @@ const latexEditorTheme = EditorView.theme({
   },
   ".cm-cursor, .cm-dropCursor": {
     borderLeftColor: "var(--accent)",
-    borderLeftWidth: "1.5px",
+    borderLeftWidth: "2px",
   },
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
     backgroundColor: "rgba(var(--accent-rgb, 74, 158, 255), 0.25) !important",
@@ -202,13 +202,13 @@ const latexEditorTheme = EditorView.theme({
     color: "var(--text-tertiary)",
   },
   "&.cm-focused .cm-matchingBracket": {
-    backgroundColor: "rgba(var(--accent-rgb, 74, 158, 255), 0.22)",
-    outline: "1px solid rgba(var(--accent-rgb, 74, 158, 255), 0.5)",
+    backgroundColor: "rgba(var(--accent-rgb, 74, 158, 255), 0.16)",
+    boxShadow: "inset 0 -1.5px 0 rgba(var(--accent-rgb, 74, 158, 255), 0.75)",
     borderRadius: "2px",
   },
   "&.cm-focused .cm-nonmatchingBracket": {
-    backgroundColor: "rgba(229, 72, 77, 0.22)",
-    outline: "1px solid rgba(229, 72, 77, 0.55)",
+    backgroundColor: "rgba(229, 72, 77, 0.18)",
+    boxShadow: "inset 0 -1.5px 0 rgba(229, 72, 77, 0.8)",
     borderRadius: "2px",
   },
   ".cm-latex-error": {
