@@ -74,10 +74,11 @@ await probePage("article", "http://127.0.0.1:3090/rename-demo.html", 2000, `(() 
 
 await probePage("editor", "http://127.0.0.1:3090/edit/", 8000, `(() => ({
   title: document.title,
+  activeLeaf: document.querySelector('[data-is-dir="0"][data-active="1"] button[aria-label^="打开文章："]')?.getAttribute("aria-label")?.slice("打开文章：".length).trim() || null,
   loginH1: document.querySelector("h1")?.textContent?.trim() || null,
   bodyHead: document.body.innerText.slice(0, 120),
 }))()`, [
-  { name: "编辑器title=Tydora Web", test: (g) => g.title === "Tydora Web", detail: (g) => g.title },
+  { name: "编辑器title=当前文件名 · Tydora Web", test: (g) => Boolean(g.activeLeaf) && g.title === `${g.activeLeaf} · Tydora Web`, detail: (g) => `${g.title} (activeLeaf=${g.activeLeaf})` },
 ]);
 
 await probePage("login", "http://127.0.0.1:3091/edit/", 8000, `(() => ({

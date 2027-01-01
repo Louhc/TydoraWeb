@@ -49,6 +49,7 @@ import {
   subscribeFolded,
   subscribeStarred,
 } from "../../utils/treeMarkers";
+import { leafNameOf } from "../../utils/notePath";
 import TreeContextMenu, { type TreeContextMenuItem } from "./TreeContextMenu";
 import FolderPickerModal, { type MoveTargetEntry } from "./FolderPickerModal";
 import { useTreeMarquee } from "./useTreeMarquee";
@@ -225,10 +226,6 @@ function collectAllDirPaths(nodes: TreeNode[]): string[] {
   };
   walk(nodes);
   return out;
-}
-
-function leafNameOf(path: string): string {
-  return path.slice(path.lastIndexOf("/") + 1);
 }
 
 function parentDirOf(path: string): string {

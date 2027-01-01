@@ -27,6 +27,7 @@ import RubyDialog, { type RubyDialogState } from "./features/overlays/RubyDialog
 import LinkDialog, { type LinkDialogState } from "./features/overlays/LinkDialog";
 import { useAuth } from "./state/useAuth";
 import { useNoteStore } from "./state/useNoteStore";
+import { useWorkbenchTitle } from "./state/useWorkbenchTitle";
 import { useSettings, type AppSettings } from "./state/useSettings";
 import { useSidebarLayout } from "./state/useSidebarLayout";
 import { useTemplates } from "./state/useTemplates";
@@ -306,6 +307,7 @@ function Workspace({
   }, [store.activeSlug, store.readOnly, store.flushSave, toast]);
 
   const creating = composeDir !== null;
+  useWorkbenchTitle(store.activeSlug, creating);
   const paperMeta = useMemo(() => parsePaperMeta(store.md), [store.md]);
   const latestMdRef = useRef(store.md);
   latestMdRef.current = store.md;
