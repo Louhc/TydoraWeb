@@ -4,6 +4,7 @@ import {
   Decoration,
   type DecorationSet,
   EditorView,
+  drawSelection,
   highlightActiveLineGutter,
   keymap,
   lineNumbers,
@@ -194,6 +195,7 @@ const latexEditorTheme = EditorView.theme({
   ".cm-cursor, .cm-dropCursor": {
     borderLeftColor: "var(--accent)",
     borderLeftWidth: "2px",
+    marginLeft: "-0.5px",
   },
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
     backgroundColor: "rgba(var(--accent-rgb, 74, 158, 255), 0.25) !important",
@@ -448,6 +450,7 @@ const LatexCodeEditor = forwardRef<LatexCodeEditorHandle, LatexCodeEditorProps>(
             lnComp.of(
               showLineNumbersRef.current ? [lineNumbers(), highlightActiveLineGutter()] : [],
             ),
+            drawSelection(),
             history(),
             bracketMatching(),
             latexStreamLanguage,
