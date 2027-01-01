@@ -135,7 +135,7 @@ test("HTTP/1.1 Content-Length, 204 and chunked parser only complete on full body
 
 test("selectAliveLeafNodes filters dead nodes, groups and special targets, sorts by latency", () => {
   const out = selectAliveLeafNodes({
-    delays: { B: 300, A: 100, C: 100, DEAD: 0, Group: 50, DIR: 10, OUTSIDE: 5 },
+    delays: { B: 300, A: 100, C: 100, DEAD: 0, Group: 50, DIR: 10, OUTSIDE: 5, "Traffic: 0 GB / 100 GB": 20 },
     proxies: {
       A: { type: "Shadowsocks" },
       B: { type: "Trojan" },
@@ -144,8 +144,9 @@ test("selectAliveLeafNodes filters dead nodes, groups and special targets, sorts
       Group: { type: "Selector" },
       DIR: { type: "Direct" },
       OUTSIDE: { type: "Shadowsocks" },
+      "Traffic: 0 GB / 100 GB": { type: "Http" },
     },
-    groupAll: ["A", "B", "C", "DEAD", "Group", "DIR"],
+    groupAll: ["A", "B", "C", "DEAD", "Group", "DIR", "Traffic: 0 GB / 100 GB"],
   });
   assert.deepEqual(out.map((x) => x.name), ["A", "C", "B"]);
 });

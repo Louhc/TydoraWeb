@@ -171,6 +171,7 @@ export function selectAliveLeafNodes({ delays, proxies, groupAll }) {
     if (allowed.size > 0 && !allowed.has(name)) continue;
     const info = proxies?.[name];
     if (!info || EXCLUDED_NODE_TYPES.has(info.type) || EXCLUDED_NODE_NAMES.has(name)) continue;
+    if (/^(traffic\b|expire\b|套餐|到期|剩余流量)/i.test(name)) continue;
     out.push({ name, delay });
   }
   out.sort((a, b) => (a.delay - b.delay) || a.name.localeCompare(b.name));
