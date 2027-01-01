@@ -81,18 +81,15 @@ prod 与 demo 共用服务器唯一代码克隆 `/opt/TydoraWeb` 与同一份 `w
 ### 推送与部署步骤（代理与直连严格分离）
 
 1. 核对提交范围：`git status`。提交与推送前不强制运行验证；部署仍须完成构建与实测。
-2. **仅推送走代理**（独立命令）：
-   ```powershell
-   $env:HTTPS_PROXY='http://127.0.0.1:7890'; git push origin main
-   ```
-3. **仅部署直连服务器**（另起命令，零代理，禁止带入 push 代理环境）：
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\deploy.ps1
-   ```
-   （非 Windows 环境使用 `deploy/deploy.sh`；远端由 `deploy/deploy-remote.sh` 拉取 `origin/main`、构建、重启双服务并触发双实例静态重建。）
-4. **验收门禁**：重启前两个服务账号均须通过固定版 Chrome 沙箱打印预检。重启后核实四条路由 HTTP 200、两次静态重建成功、prod 鉴权生效、demo 免登录、两个实例 PDF 实测通过及 `DEPLOY DONE`。任一项失败不得宣告部署成功。
+2. **仅推送走代理，仅部署零代理直连**（两条命令各自独立，严禁把 push 代理环境带入部署）：
+   - **Windows 本机封装入口（推荐）**：
+     - 推送：`node scripts/git-win-transport.mjs push`（先走标准代理 `git push` 短超时；失败自动回退原生 `ssh.exe` 协议推送 + 动态测速选可用代理节点；内置非快进拒绝、`ls-remote` 核验远端 SHA 与代理组 `finally` 恢复）。
+     - 部署：`node scripts/git-win-transport.mjs deploy`（零代理原样运行 `deploy/deploy.ps1`，临时 `PATH` shim 仅接管 `git bundle create` 并强制 `git bundle verify`，带输出看门狗与自动清理；要求退出码 0 且含 `DEPLOY DONE`）。
+   - **非 Windows 或手动执行原生命令**：推送在独立 PowerShell 命令执行 `$env:HTTPS_PROXY='http://127.0.0.1:7890'; git push origin main`；部署另起零代理命令执行 `powershell -NoProfile -ExecutionPolicy Bypass -File deploy\deploy.ps1`（非 Windows 用 `deploy/deploy.sh`）。
+3. **验收门禁**：重启前两个服务账号均须通过固定版 Chrome 沙箱打印预检。重启后核实四条路由 HTTP 200、两次静态重建成功、prod 鉴权生效、demo 免登录、两个实例 PDF 实测通过及 `DEPLOY DONE`。任一项失败不得宣告部署成功。
 
 ### 已知环境坑
 
-* **Windows / MSYS2 SSH**：MSYS2 ssh 不读取 Windows `~/.ssh/config`，现已通过 `core.sshCommand` 指向 Windows OpenSSH 并在 MSYS2 家目录补齐映射，**切勿改动**。可用 `git ls-remote origin main` 检查连通；推送中断时先核对远端提交再决定是否补推。
-* **Bundle 锁残留**：若 `%TEMP%\tydora-main.bundle.lock` 残留且确认无运行中的 `git` 进程，直接删除即可。
+* **Windows / MSYS2 SSH**：`core.sshCommand` 已指向 `C:/Windows/System32/OpenSSH/ssh.exe` 并配套 Windows `~/.ssh/config`（MSYS2 自身无 `ssh.exe`），**切勿改动**。`git ls-remote origin main` 可检查连通；推送中断后先用 `ls-remote` 核对远端真实 SHA 再决定是否补推，不要盲推。
+* **Windows MSYS2 `pack-objects` 管道死锁**：MSYS2 `git` 在父进程内部拉起 `pack-objects` / `index-pack` 做管道穿梭时（`git push`、`git bundle create`、本地从 bundle `git fetch`）可能永久无输出卡死，而单跑 `pack-objects` 落盘秒完、`push --dry-run` 正常。遇到此现象不要加长超时反复重试，直接用 `scripts/git-win-transport.mjs` 的 `push` / `deploy`（改用文件 IO 出包 + 原生 Windows `ssh`/`scp`）。若脚本被外部强杀导致 `%TEMP%\tydora-main.bundle*` 残留，须先确认无任何 `git` / 部署进程运行再删除。
+* **代理 fake-ip 与节点可用性**：mihomo TUN/代理会让本地 TCP 或 HTTP CONNECT 先秒回成功（`198.18.x.x` 假 IP 或 CONNECT 先回 200），随后上游失效才暴露；当前代理组（如 `JP`）可能整组到 GitHub 不通。连通与否以 `ls-remote` / 实际 GitHub 请求结果为准。临时切代理组只允许切到动态测速可用的**叶节点**（禁止切到子选择器组或硬编码节点名），且必须恢复原选择，不得改代理配置文件。
