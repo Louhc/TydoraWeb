@@ -7,7 +7,7 @@ import { build } from "esbuild";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import MarkdownIt from "markdown-it";
-import { decodePaperRef, encodePaperRef, serializePaperRef } from "../server/dist/shared.mjs";
+import { BUILTIN_THEMES, DEFAULT_SITE_CONFIG, decodePaperRef, encodePaperRef, serializePaperRef } from "../server/dist/shared.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 await mkdir(path.join(ROOT, "node_modules", ".cache"), { recursive: true });
@@ -318,12 +318,30 @@ test("settings templates tab contains only custom template management", async ()
   const { tmp, mod } = await bundle("web/features/settings/SettingsModal.tsx");
   try {
     const SettingsModal = mod.default;
+    const pair = { lightThemeId: "white", darkThemeId: "black-yellow" };
     const html = renderToStaticMarkup(React.createElement(SettingsModal, {
       open: true,
       initialTab: "templates",
       settings: {},
       theme: "dark-yellow",
-      resolvedCodeTheme: "dark",
+      themeManager: {
+        savedTheme: BUILTIN_THEMES[0],
+        workbench: { ...pair },
+        frontend: { ...pair },
+        customThemes: [],
+        previewTheme: null,
+        canSyncServer: true,
+        savingSiteThemes: false,
+        onPreviewTheme: () => {},
+        onCommitThemeSettings: async () => ({ ok: true, syncedServer: false }),
+      },
+      typographyManager: {
+        typography: DEFAULT_SITE_CONFIG.typography,
+        saving: false,
+        onPreview: () => {},
+        onSave: async () => ({ ok: true, syncedServer: false }),
+      },
+      resolvedCodeTheme: { name: "GitHub Dark" },
       activeSlug: "note",
       activeTitle: "笔记",
       activeMd: "# 正文",

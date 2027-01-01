@@ -88,14 +88,14 @@ test("P04: FormatToolbar exposes all commands in one scrollable row", async () =
       disabled: false,
       activeSlug: "example",
     }));
-    for (const label of ["加粗 (⌘B)", "斜体 (⌘I)", "标题级别", "无序列表", "有序列表", "任务列表", "引用块", "代码块", "超链接 (⌘K)"]) {
+    for (const label of ["加粗 (⌘B)", "斜体 (⌘I)", "标题级别", "无序列表", "有序列表", "任务列表", "引用块", "代码块", "超链接 (⌘K)", "插入注音（Ruby） (⌘G)"]) {
       assert.ok(html.includes(`aria-label="${label}"`), label);
     }
     assert.doesNotMatch(html, /更多格式/);
     assert.match(html, /flex-nowrap overflow-x-auto overflow-y-hidden no-scrollbar/);
 
     const source = await readFile(path.join(REPO_ROOT, "web/features/toolbar/FormatToolbar.tsx"), "utf8");
-    for (const label of ["上传图片", "插入表格", "插入行内公式", "插入块级公式", "下划线样式", "文字颜色", "高亮底色", "插入注音（Ruby）"]) {
+    for (const label of ["上传图片", "插入表格", "插入行内公式", "插入块级公式", "下划线样式", "文字颜色", "高亮底色"]) {
       assert.ok(html.includes(`aria-label="${label}"`), label);
     }
     assert.match(source, /window\.innerWidth - rect\.width - gap/);

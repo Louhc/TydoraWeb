@@ -20,7 +20,7 @@ node server/blog-server.mjs
 npm run dev
 ```
 
-Windows 本机若缓存 Chrome 无法启动，在终端 1 启动 API 前执行 `export TYDORA_SLIDES_BROWSER='C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'`，PDF 打印将使用系统 Edge。Slides 导出依赖 `web/dist/` 中的样式与字体，首次开发或资源缺失时先运行 `npm run build`。
+Windows 本机缓存的 Chrome for Testing 159 官方 zip 本身不含 `chrome_crashpad_handler.exe`（不是杀毒删除或下载损坏，重装也缺），直接启动会报 crashpad 失败。`server/slides/browser.mjs` 的 `chromePath()` 在 Windows 未设 `TYDORA_SLIDES_BROWSER` 且缓存缺该文件时会自动回退到系统 Chrome（走标准 `puppeteer.launch`；Linux/macOS 与线上固定版预检不变）。临时指定浏览器可在终端 1 启动 API 前设 `export TYDORA_SLIDES_BROWSER` 为系统 Chrome 路径，避免指向 Edge 触发特殊启动分支导致测试关闭阶段卡住。Slides 导出依赖 `web/dist/` 中的样式与字体，首次开发或资源缺失时先运行 `npm run build`。
 
 ```bash
 # 类型检查（strict + noUnusedLocals + noUnusedParameters，必过）
