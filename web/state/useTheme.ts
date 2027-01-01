@@ -9,6 +9,9 @@ import {
   LIGHT_DEFAULT_CODE_VARS,
   MAX_CUSTOM_THEMES,
   THEME_BLOG_SNAPSHOT_KEY,
+  THEME_DEMO_BLOG_SNAPSHOT_KEY,
+  THEME_DEMO_EDIT_SNAPSHOT_KEY,
+  THEME_DEMO_STORAGE_KEY,
   THEME_EDIT_SNAPSHOT_KEY,
   THEME_STORAGE_KEY,
   findThemeById,
@@ -21,7 +24,7 @@ import {
   type ThemePairConfig,
   type UserThemePreference,
 } from "@shared/themes";
-import { notesApi } from "../api/notesApi";
+import { IS_DEMO, notesApi } from "../api/notesApi";
 
 export { DARK_DEFAULT_CODE_VARS as DARK_CODE_VARS, LIGHT_DEFAULT_CODE_VARS as LIGHT_CODE_VARS };
 export type ThemeId = string;
@@ -49,6 +52,9 @@ export const THEME_OPTIONS: ReadonlyArray<{
 }));
 
 const APPLIED_VAR_KEYS = Object.keys(resolveThemeCssVars(BUILTIN_THEMES[0]));
+const PREF_STORAGE_KEY = IS_DEMO ? THEME_DEMO_STORAGE_KEY : THEME_STORAGE_KEY;
+const EDIT_SNAPSHOT_KEY = IS_DEMO ? THEME_DEMO_EDIT_SNAPSHOT_KEY : THEME_EDIT_SNAPSHOT_KEY;
+const BLOG_SNAPSHOT_KEY = IS_DEMO ? THEME_DEMO_BLOG_SNAPSHOT_KEY : THEME_BLOG_SNAPSHOT_KEY;
 
 function normalizePair(raw: unknown, fallback: ThemePairConfig): ThemePairConfig {
   const obj = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
@@ -62,7 +68,7 @@ function normalizePair(raw: unknown, fallback: ThemePairConfig): ThemePairConfig
 
 function hasStoredPreference(): boolean {
   try {
-    return Boolean(localStorage.getItem(THEME_STORAGE_KEY));
+    return Boolean(localStorage.getItem(PREF_STORAGE_KEY));
   } catch {
     return false;
   }
@@ -70,7 +76,7 @@ function hasStoredPreference(): boolean {
 
 export function loadStoredThemePreference(): UserThemePreference {
   try {
-    const raw = localStorage.getItem(THEME_STORAGE_KEY);
+    const raw = localStorage.getItem(PREF_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Record<string, unknown>;
       const localCustomThemes = Array.isArray(parsed.localCustomThemes)
@@ -114,7 +120,7 @@ export function loadStoredThemePreference(): UserThemePreference {
       };
     }
 
-    const legacy = localStorage.getItem(LEGACY_WEB_THEME_KEY) || localStorage.getItem(LEGACY_BLOG_THEME_KEY);
+    const legacy = IS_DEMO ? "" : (localStorage.getItem(LEGACY_WEB_THEME_KEY) || localStorage.getItem(LEGACY_BLOG_THEME_KEY));
     if (legacy) {
       const found = findThemeById(legacy);
       const isLight = found?.mode === "light" || legacy === "white";
@@ -151,7 +157,7 @@ export function loadStoredTheme(): ThemeId {
 
 export function applyThemeDefinitionToDocument(
   theme: ThemeDefinition,
-  snapshotKey: string | null = THEME_EDIT_SNAPSHOT_KEY,
+  snapshotKey: string | null = EDIT_SNAPSHOT_KEY,
 ): void {
   const root = document.documentElement;
   root.dataset.theme = theme.id;
@@ -197,8 +203,11 @@ export function useTheme(options?: { canSyncServer?: boolean; onError?: (msg: st
       .then((cfg) => {
         const clean = normalizeSiteThemeConfig(cfg);
         setSiteConfig(clean);
-        // 管理员环境或本地尚无配置时，同步服务端保存的前后台主题配对
-        if (canSyncServer || !hasStoredPreference()) {
+        if (IS_DEMO) {
+          // Demo 前台主题始终以服务端为准；工作台配对保留本地偏好
+          setPref((cur) => ({ ...cur, frontend: clean.frontend }));
+        } else if (canSyncServer || !hasStoredPreference()) {
+          // 管理员环境或本地尚无配置时，同步服务端保存的前后台主题配对
           setPref((cur) => ({
             ...cur,
             workbench: clean.workbench,
@@ -239,9 +248,9 @@ export function useTheme(options?: { canSyncServer?: boolean; onError?: (msg: st
       applyThemeDefinitionToDocument(previewTheme, null);
       return;
     }
-    applyThemeDefinitionToDocument(activeTheme, THEME_EDIT_SNAPSHOT_KEY);
+    applyThemeDefinitionToDocument(activeTheme, EDIT_SNAPSHOT_KEY);
     try {
-      localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(pref));
+      localStorage.setItem(PREF_STORAGE_KEY, JSON.stringify(pref));
     } catch {
       /* ignore */
     }
@@ -288,7 +297,7 @@ export function useTheme(options?: { canSyncServer?: boolean; onError?: (msg: st
       setPreviewTheme(null);
 
       try {
-        localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(nextPref));
+        localStorage.setItem(PREF_STORAGE_KEY, JSON.stringify(nextPref));
         // 同步更新前台快照，减少切到前台时的首帧闪烁
         const feScheme: ThemeMode = nextPref.frontendManualScheme;
         const feTheme =
@@ -297,7 +306,7 @@ export function useTheme(options?: { canSyncServer?: boolean; onError?: (msg: st
             cleanConfig.customThemes,
           ) || BUILTIN_THEMES[0];
         localStorage.setItem(
-          THEME_BLOG_SNAPSHOT_KEY,
+          BLOG_SNAPSHOT_KEY,
           JSON.stringify({ id: feTheme.id, mode: feTheme.mode, vars: resolveThemeCssVars(feTheme) }),
         );
       } catch {
@@ -312,13 +321,20 @@ export function useTheme(options?: { canSyncServer?: boolean; onError?: (msg: st
       try {
         const saved = await notesApi.saveThemes(cleanConfig);
         const normalized = normalizeSiteThemeConfig(saved);
+        const frontendOnlySync = Boolean(
+          (saved as SiteThemeConfig & { frontendOnlySync?: boolean }).frontendOnlySync,
+        );
         setSiteConfig(normalized);
-        setPref((cur) => ({
-          ...cur,
-          workbench: normalized.workbench,
-          frontend: normalized.frontend,
-          localCustomThemes: normalized.customThemes,
-        }));
+        if (frontendOnlySync) {
+          setPref((cur) => ({ ...cur, frontend: normalized.frontend }));
+        } else {
+          setPref((cur) => ({
+            ...cur,
+            workbench: normalized.workbench,
+            frontend: normalized.frontend,
+            localCustomThemes: normalized.customThemes,
+          }));
+        }
         return { ok: true, syncedServer: true };
       } catch (err) {
         const message = (err as Error).message || "保存全站主题失败";

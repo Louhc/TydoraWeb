@@ -492,7 +492,7 @@ export default function ThemeCustomizer({
       setStatusNotice(
         res.syncedServer
           ? "已保存并同步到前台静态博客。"
-          : "已保存到本地（Demo 访客模式不修改公网站点配置）。",
+          : "已保存到本地（未同步到公网站点配置）。",
       );
       return true;
     } else if (res.error) {

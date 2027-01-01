@@ -44,7 +44,7 @@ export function createSsgBuilder({ vault, staticDir, basePath = "", noAuth = fal
 
   async function ensureAssets(force = false) {
     if (!cachedAssets || force) {
-      cachedAssets = await syncBlogStaticAssets(staticDir, vault.getThemes?.(), vault.getSiteConfig?.());
+      cachedAssets = await syncBlogStaticAssets(staticDir, vault.getThemes?.(), vault.getSiteConfig?.(), { basePath });
     }
     return cachedAssets;
   }

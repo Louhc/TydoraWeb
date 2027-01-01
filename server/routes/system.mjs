@@ -2,13 +2,21 @@
  * 系统与辅助 API 路由：版本探针、登录/登出、Slides 临时渲染、图片上传、树标记、模板、全局搜索、全站重建。
  */
 import { readRawBody, readUtf8Body } from "../http-utils.mjs";
-import { resolveArticleTitle, validateSlug } from "../dist/shared.mjs";
+import { mergeGuestFrontendThemeConfig, resolveArticleTitle, validateSlug } from "../dist/shared.mjs";
 import { createPublishedWikiLinkResolver, renderSlideDeck } from "../ssg/render-slides.mjs";
 
 import { printDocumentPdf, printPdf } from "../slides/print-pdf.mjs";
 import { remotePdf } from "../slides/print-client.mjs";
 import { buildDocumentPdfHtml } from "../export-doc.mjs";
 import { downloadPaperPdfStream, resolvePaperMetadata } from "../paper-import.mjs";
+
+let themeWriteChain = Promise.resolve();
+
+function runThemeWriteExclusive(task) {
+  const run = themeWriteChain.then(task, task);
+  themeWriteChain = run.then(() => undefined, () => undefined);
+  return run;
+}
 
 async function replyPdf(ctx, body) {
   const { res, reply, vault, buildId } = ctx;
@@ -644,18 +652,14 @@ export async function handleSystemRoutes(ctx) {
     return true;
   }
 
-  // 全站主题配置（自定义主题 + 默认主题）：GET 允许只读读取；PUT 仅管理员可写并同步静态资源
+  // 全站主题配置：GET 只读；PUT prod 由登录管理员写全量；demo 访客仅写前台 frontend（保留服务端工作台配对，自定义主题仅增量合并），写后串行重建静态资源
   if (req.method === "GET" && seg[0] === "themes" && seg.length === 1) {
     reply(200, vault.getThemes(), { "cache-control": "no-store" });
     return true;
   }
 
   if (req.method === "PUT" && seg[0] === "themes" && seg.length === 1) {
-    if (!ensureFreshClient() || !enforceDemoRate(3)) return true;
-    if (auth.noAuth && !isAdmin) {
-      reply(403, { error: "forbidden", message: "Demo 访客不可修改全站主题配置，仅可本地预览与自定义。" });
-      return true;
-    }
+    if (!ensureFreshClient() || !enforceDemoRate(auth.noAuth ? 15 : 3)) return true;
     let body;
     try {
       body = JSON.parse(await readUtf8Body(req, 256 * 1024));
@@ -663,13 +667,18 @@ export async function handleSystemRoutes(ctx) {
       reply(400, { error: "bad_json", message: "主题配置 JSON 格式无效" });
       return true;
     }
-    const saved = await vault.saveThemes(body);
-    try {
-      await ctx.ssg?.rebuildAll?.();
-    } catch (err) {
-      console.warn("[themes] rebuild after theme save failed:", err?.message || err);
-    }
-    reply(200, { ok: true, ...saved });
+    const guestFrontendOnly = Boolean(auth.noAuth && !isAdmin);
+    const saved = await runThemeWriteExclusive(async () => {
+      const input = guestFrontendOnly ? mergeGuestFrontendThemeConfig(vault.getThemes(), body) : body;
+      const nextSaved = await vault.saveThemes(input);
+      try {
+        await ctx.ssg?.rebuildAll?.();
+      } catch (err) {
+        console.warn("[themes] rebuild after theme save failed:", err?.message || err);
+      }
+      return nextSaved;
+    });
+    reply(200, guestFrontendOnly ? { ok: true, ...saved, frontendOnlySync: true } : { ok: true, ...saved });
     return true;
   }
 

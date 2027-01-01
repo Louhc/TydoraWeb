@@ -1,11 +1,16 @@
 (function () {
+  var IS_DEMO = window.__TYDORA_THEME_INSTANCE__
+    ? window.__TYDORA_THEME_INSTANCE__ === "demo"
+    : location.pathname.indexOf("/demo/") === 0;
+  var THEME_KEY = IS_DEMO ? "tydora-demo-theme-v2" : "tydora-theme-v2";
+  var SNAP_KEY = IS_DEMO ? "tydora-demo-theme-snapshot-blog" : "tydora-theme-snapshot-blog";
   var LIGHT_IDS = { white: 1, "paper-warm": 1, latte: 1, "sage-light": 1 };
   var root = document.documentElement;
   var themeId = "black-yellow";
   var mode = "dark";
   try {
     var pref = null;
-    var rawV2 = localStorage.getItem("tydora-theme-v2");
+    var rawV2 = localStorage.getItem(THEME_KEY);
     if (rawV2) {
       pref = JSON.parse(rawV2);
     }
@@ -33,7 +38,7 @@
         root.style.setProperty(mKeys[k], String(matched.vars[mKeys[k]]));
       }
     } else {
-      var snapRaw = localStorage.getItem("tydora-theme-snapshot-blog");
+      var snapRaw = localStorage.getItem(SNAP_KEY);
       if (snapRaw) {
         var snap = JSON.parse(snapRaw);
         if (snap && snap.id === themeId && snap.vars && typeof snap.vars === "object") {

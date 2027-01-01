@@ -72,6 +72,9 @@ export const THEME_STORAGE_KEY = "tydora-theme-v2";
 export const THEME_SNAPSHOT_STORAGE_KEY = "tydora-theme-snapshot";
 export const THEME_EDIT_SNAPSHOT_KEY = "tydora-theme-snapshot-edit";
 export const THEME_BLOG_SNAPSHOT_KEY = "tydora-theme-snapshot-blog";
+export const THEME_DEMO_STORAGE_KEY = "tydora-demo-theme-v2";
+export const THEME_DEMO_EDIT_SNAPSHOT_KEY = "tydora-demo-theme-snapshot-edit";
+export const THEME_DEMO_BLOG_SNAPSHOT_KEY = "tydora-demo-theme-snapshot-blog";
 export const LEGACY_WEB_THEME_KEY = "tydora-web-theme";
 export const LEGACY_BLOG_THEME_KEY = "blog-theme";
 
@@ -817,6 +820,29 @@ export function normalizeSiteThemeConfig(raw: unknown): SiteThemeConfig {
     workbench: obj.workbench ? normalizePair(obj.workbench, DEFAULT_THEME_PAIR) : { ...legacyFallback },
     frontend: obj.frontend ? normalizePair(obj.frontend, DEFAULT_THEME_PAIR) : { ...legacyFallback },
   };
+}
+
+export function mergeGuestFrontendThemeConfig(currentRaw: unknown, incomingRaw: unknown): SiteThemeConfig {
+  const current = normalizeSiteThemeConfig(currentRaw);
+  const incoming = incomingRaw && typeof incomingRaw === "object" && !Array.isArray(incomingRaw)
+    ? (incomingRaw as Record<string, unknown>)
+    : {};
+  const seenIds = new Set(current.customThemes.map((t) => t.id));
+  const addedCustomThemes: ThemeDefinition[] = [];
+  if (Array.isArray(incoming.customThemes)) {
+    for (const item of incoming.customThemes) {
+      const normalized = normalizeCustomTheme(item);
+      if (normalized && !seenIds.has(normalized.id)) {
+        seenIds.add(normalized.id);
+        addedCustomThemes.push(normalized);
+      }
+    }
+  }
+  return normalizeSiteThemeConfig({
+    customThemes: [...current.customThemes, ...addedCustomThemes],
+    workbench: current.workbench,
+    frontend: incoming.frontend,
+  });
 }
 
 export function parseThemeImportJson(rawText: string): ThemeDefinition[] {

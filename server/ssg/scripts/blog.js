@@ -7,8 +7,11 @@
  * - 代码块一键复制
  */
 (function () {
-  var THEME_STORAGE_KEY = "tydora-theme-v2";
-  var THEME_SNAPSHOT_KEY = "tydora-theme-snapshot-blog";
+  var IS_DEMO = window.__TYDORA_THEME_INSTANCE__
+    ? window.__TYDORA_THEME_INSTANCE__ === "demo"
+    : location.pathname.indexOf("/demo/") === 0;
+  var THEME_STORAGE_KEY = IS_DEMO ? "tydora-demo-theme-v2" : "tydora-theme-v2";
+  var THEME_SNAPSHOT_KEY = IS_DEMO ? "tydora-demo-theme-snapshot-blog" : "tydora-theme-snapshot-blog";
   var SUN_SVG =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
   var MOON_SVG =
@@ -58,7 +61,7 @@
       return stored.frontendManualScheme;
     }
     try {
-      var legacy = localStorage.getItem("blog-theme") || localStorage.getItem("tydora-web-theme");
+      var legacy = IS_DEMO ? null : (localStorage.getItem("blog-theme") || localStorage.getItem("tydora-web-theme"));
       if (legacy === "white" || legacy === "paper-warm" || legacy === "latte" || legacy === "sage-light") {
         return "light";
       }

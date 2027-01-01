@@ -82,7 +82,7 @@ async function syncPaperReaderAssets(outRoot) {
   };
 }
 
-export async function syncBlogStaticAssets(staticDir, rawSiteThemes = null, rawSiteConfig = null) {
+export async function syncBlogStaticAssets(staticDir, rawSiteThemes = null, rawSiteConfig = null, options = {}) {
   const outRoot = path.join(staticDir, "static");
   const fontsOutDir = path.join(outRoot, "fonts");
   const katexOutDir = path.join(outRoot, "katex");
@@ -124,7 +124,9 @@ export async function syncBlogStaticAssets(staticDir, rawSiteThemes = null, rawS
   ]);
 
   const safeJson = (val) => JSON.stringify(val).replace(/</g, "\\u003c");
+  const themeInstance = (options.basePath || "") === "/demo" ? "demo" : "prod";
   const themeInitJs =
+    `window.__TYDORA_THEME_INSTANCE__=${safeJson(themeInstance)};\n` +
     `window.__TYDORA_THEME_DEFAULTS__=${safeJson(themeManifestPayload.defaults)};\n` +
     `window.__TYDORA_THEMES__=${safeJson(themeManifestPayload.themes)};\n` +
     rawThemeInitJs;

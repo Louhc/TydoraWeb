@@ -56,9 +56,10 @@ import { findMathRangeAtOffset } from "@shared/latex-format";
 import type { SlideSelectionSnapshot } from "@/Editor/extensions/slide-editor-model";
 
 export default function Dashboard() {
-  const canSyncServerThemes = !IS_DEMO;
+  const canSyncServerThemes = true;
+  const canSyncServerTypography = !IS_DEMO;
   const themeState = useTheme({ canSyncServer: canSyncServerThemes });
-  const typographyState = useTypography({ canSyncServer: canSyncServerThemes });
+  const typographyState = useTypography({ canSyncServer: canSyncServerTypography });
   const { theme, setTheme } = themeState;
   const { settings, updateSettings, resetSettings, resolvedCodeTheme } = useSettings(
     theme,
