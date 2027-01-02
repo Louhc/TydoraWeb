@@ -52,6 +52,7 @@ function rubyWidthEm(text: string, scale: number): string {
 }
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import { createCtrlTapController } from "./ctrl-tap";
+import { isSelectionClickSuppressed } from "./selection/pointer";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import {
   installMarkdownRuleOnce,
@@ -881,7 +882,7 @@ export const Ruby = Node.create<RubyOptions>({
               const onClick = this.options.onClick;
               if (!onClick) return false;
               const me = event as MouseEvent;
-              if (me.button !== 0 || me.ctrlKey || me.metaKey || me.altKey || me.shiftKey) {
+              if (me.button !== 0 || me.ctrlKey || me.metaKey || me.altKey || me.shiftKey || isSelectionClickSuppressed(view)) {
                 return false;
               }
               const domSel = window.getSelection();

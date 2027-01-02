@@ -50,7 +50,7 @@ import { downloadTydoraFile, publishNoteDocument } from "./editor/publishHelper"
 import type { TocHeading } from "./utils/markdownMeta";
 import { WikiLinkAutocomplete } from "@/wikilink/WikiLinkAutocomplete";
 import { parsePaperMeta, updatePaperMeta } from "@shared/paper-format";
-import { extractLatexPreamble, parseFrontmatter } from "@shared/frontmatter-format";
+import { extractLatexPreamble, extractRawFrontmatterBlock, parseFrontmatter } from "@shared/frontmatter-format";
 import { parseLatexPreamble } from "@shared/latex-preamble";
 import { findMathRangeAtOffset } from "@shared/latex-format";
 import type { SlideSelectionSnapshot } from "@/Editor/extensions/slide-editor-model";
@@ -328,6 +328,12 @@ function Workspace({
     }
   }, [store.activeSlug, store.editMd, store.readOnly, toast]);
   const isSlides = useMemo(() => parseFrontmatter(store.md).kind === "slides", [store.md]);
+  const handleUpdateFrontmatter = useCallback((nextRaw: string) => {
+    if (store.readOnly || store.locked) return;
+    const extracted = extractRawFrontmatterBlock(store.md);
+    if (!extracted || nextRaw === extracted.raw) return;
+    store.editMd(nextRaw + extracted.rest);
+  }, [store.editMd, store.locked, store.md, store.readOnly]);
   const mathMacros = useMemo(() => {
     const preamble = extractLatexPreamble(store.md);
     return preamble ? parseLatexPreamble(preamble).macros : undefined;
@@ -1578,6 +1584,7 @@ function Workspace({
           if (store.activeSlug) requestDeleteSelection({ slugs: [store.activeSlug], dirs: [] });
         }}
         onAddFrontmatter={store.addFrontmatter}
+        onUpdateFrontmatter={handleUpdateFrontmatter}
         onHydrateIndexes={() => void store.hydrateUnindexedNotes()}
         isPaper={Boolean(paperMeta)}
         hasPaperPdf={Boolean(paperMeta?.pdfUrl)}

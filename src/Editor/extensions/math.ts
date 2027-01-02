@@ -8,6 +8,7 @@ import { extractLatexPreamble } from "../../../shared/frontmatter-format";
 import { parseLatexPreamble, type LatexMacroMap } from "../../../shared/latex-preamble";
 import { findClosingBackticks } from "../../wikilink/codeSpanGuard";
 import { createCtrlTapController, type CtrlTapKeyEvent } from "./ctrl-tap";
+import { isSelectionClickSuppressed } from "./selection/pointer";
 
 // ============================================================================
 // \[ ... \] 显式转换（右键「插入 → 公式块」触发，不做自动解析）
@@ -1355,7 +1356,43 @@ export const Math = Extension.create<MathOptions>({
                 wrapper.classList.add("inline-math-error");
               }
             };
+            let downX = 0;
+            let downY = 0;
+            let hasMouseDown = false;
+            let downSel: Selection | null = null;
+            const handleMouseDown = (event: MouseEvent) => {
+              if (event.button !== 0) return;
+              downX = event.clientX;
+              downY = event.clientY;
+              downSel = this.editor.state.selection;
+              hasMouseDown = true;
+            };
             const handleClick = (event: MouseEvent) => {
+              if (
+                event.button !== 0 ||
+                event.shiftKey ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.altKey ||
+                isSelectionClickSuppressed(this.editor.view)
+              ) {
+                hasMouseDown = false;
+                downSel = null;
+                return;
+              }
+              const moved =
+                hasMouseDown &&
+                (event.clientX - downX) * (event.clientX - downX) +
+                  (event.clientY - downY) * (event.clientY - downY) >
+                  16;
+              const prevSel = downSel;
+              hasMouseDown = false;
+              downSel = null;
+              if (moved) return;
+              const domSel = window.getSelection();
+              if (domSel && domSel.rangeCount > 0 && !domSel.isCollapsed) return;
+              const sel = this.editor.state.selection;
+              if (!sel.empty && !(sel instanceof NodeSelection) && (!prevSel || !sel.eq(prevSel))) return;
               event.preventDefault();
               event.stopPropagation();
               const pos = getPos();
@@ -1363,6 +1400,7 @@ export const Math = Extension.create<MathOptions>({
               clickCb?.(node, pos);
             };
             if (clickCb) {
+              wrapper.addEventListener("mousedown", handleMouseDown);
               wrapper.addEventListener("click", handleClick);
             }
             mathStorage?.listeners?.add(renderMath);
@@ -1371,7 +1409,10 @@ export const Math = Extension.create<MathOptions>({
               dom: wrapper,
               destroy() {
                 mathStorage?.listeners?.delete(renderMath);
-                if (clickCb) wrapper.removeEventListener("click", handleClick);
+                if (clickCb) {
+                  wrapper.removeEventListener("mousedown", handleMouseDown);
+                  wrapper.removeEventListener("click", handleClick);
+                }
               },
             };
           };
@@ -1445,7 +1486,43 @@ export const Math = Extension.create<MathOptions>({
                 wrapper.classList.add("block-math-error");
               }
             };
+            let downX = 0;
+            let downY = 0;
+            let hasMouseDown = false;
+            let downSel: Selection | null = null;
+            const handleMouseDown = (event: MouseEvent) => {
+              if (event.button !== 0) return;
+              downX = event.clientX;
+              downY = event.clientY;
+              downSel = this.editor.state.selection;
+              hasMouseDown = true;
+            };
             const handleClick = (event: MouseEvent) => {
+              if (
+                event.button !== 0 ||
+                event.shiftKey ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.altKey ||
+                isSelectionClickSuppressed(this.editor.view)
+              ) {
+                hasMouseDown = false;
+                downSel = null;
+                return;
+              }
+              const moved =
+                hasMouseDown &&
+                (event.clientX - downX) * (event.clientX - downX) +
+                  (event.clientY - downY) * (event.clientY - downY) >
+                  16;
+              const prevSel = downSel;
+              hasMouseDown = false;
+              downSel = null;
+              if (moved) return;
+              const domSel = window.getSelection();
+              if (domSel && domSel.rangeCount > 0 && !domSel.isCollapsed) return;
+              const sel = this.editor.state.selection;
+              if (!sel.empty && !(sel instanceof NodeSelection) && (!prevSel || !sel.eq(prevSel))) return;
               event.preventDefault();
               event.stopPropagation();
               const pos = getPos();
@@ -1453,6 +1530,7 @@ export const Math = Extension.create<MathOptions>({
               clickCb?.(node, pos);
             };
             if (clickCb) {
+              wrapper.addEventListener("mousedown", handleMouseDown);
               wrapper.addEventListener("click", handleClick);
             }
             mathStorage?.listeners?.add(renderMath);
@@ -1461,7 +1539,10 @@ export const Math = Extension.create<MathOptions>({
               dom: wrapper,
               destroy() {
                 mathStorage?.listeners?.delete(renderMath);
-                if (clickCb) wrapper.removeEventListener("click", handleClick);
+                if (clickCb) {
+                  wrapper.removeEventListener("mousedown", handleMouseDown);
+                  wrapper.removeEventListener("click", handleClick);
+                }
               },
             };
           };

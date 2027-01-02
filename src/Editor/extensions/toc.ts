@@ -1,6 +1,7 @@
 import { Node, nodeInputRule, mergeAttributes } from "@tiptap/core";
 import type { Node as ProsemirrorNode } from "@tiptap/pm/model";
 import { installTocBlockRule, isTocLine } from "./toc-markdown";
+import { isSelectionClickSuppressed } from "./selection/pointer";
 import i18n from "../../i18n";
 
 /**
@@ -131,7 +132,17 @@ export const Toc = Node.create({
           item.className = "toc-entry";
           item.style.paddingLeft = `${Math.max(0, entry.level - baseLevel) * 18}px`;
           item.textContent = entry.text;
-          item.addEventListener("mousedown", (e) => {
+          item.addEventListener("click", (e) => {
+            if (
+              e.button !== 0 ||
+              e.shiftKey ||
+              e.ctrlKey ||
+              e.metaKey ||
+              e.altKey ||
+              isSelectionClickSuppressed(editor.view)
+            ) {
+              return;
+            }
             e.preventDefault();
             e.stopPropagation();
             try {
@@ -171,8 +182,9 @@ export const Toc = Node.create({
           return updatedNode.type.name === "toc";
         },
         ignoreMutation: () => true,
-        // 只拦截目录条目上的事件（跳转），其余交给 ProseMirror（点击空白可选中节点）
+        // 不再在 mousedown 抢先拦截，确保从正文拖选经过目录条目时按所属 toc 对象命中（规范第 4.1 & 8.3 节）
         stopEvent: (event: Event) => {
+          if (event.type !== "click") return false;
           const target = event.target as HTMLElement | null;
           return !!target?.closest?.(".toc-entry");
         },

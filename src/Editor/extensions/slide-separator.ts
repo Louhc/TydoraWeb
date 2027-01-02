@@ -1,6 +1,5 @@
-import { nodeInputRule } from "@tiptap/core";
+import { Node, nodeInputRule } from "@tiptap/core";
 import HorizontalRule, { type HorizontalRuleOptions } from "@tiptap/extension-horizontal-rule";
-import { Node } from "@tiptap/core";
 import { extractRawFrontmatterBlock, parseFrontmatter } from "@shared/frontmatter-format";
 import { getSlidePages, isSlidesDocument } from "./slide-editor-model";
 import { installMarkdownRuleOnce } from "./markdown-setup";

@@ -48,6 +48,7 @@ import { SearchHighlight } from "@/Editor/extensions/search-highlight";
 import { WikiLink } from "@/Editor/extensions/wiki-link";
 import { Frontmatter } from "@/Editor/extensions/frontmatter";
 import { SlideAwareHorizontalRule, SlideFrontmatter } from "@/Editor/extensions/slide-separator";
+import { AtomicNavigation } from "@/Editor/extensions/atomic-navigation";
 import {
   readSlideSelection,
   scrollToSlide as scrollEditorToSlide,
@@ -181,6 +182,7 @@ export function buildWebExtensions(opts?: {
     SlideAwareHorizontalRule.configure({
       onOpenSlideInspector: opts?.onOpenSlideInspector,
     }),
+    AtomicNavigation,
     SlideFrontmatter.extend({
       addNodeView() {
         return ReactNodeViewRenderer(SlideFrontmatterDashboardView, {
@@ -548,20 +550,100 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     }),
     content: value,
     editorProps: {
-      clipboardTextSerializer: (slice) =>
-        slice.content.textBetween(0, slice.content.size, "\n\n", (leafNode) => {
-          switch (leafNode.type.name) {
-            case "hardBreak":
-              return "\n";
-            case "wikiLink":
-              return String(leafNode.attrs?.alias || leafNode.attrs?.target || "");
-            case "inlineMath":
-            case "blockMath":
-              return String(leafNode.attrs?.latex || "");
-            default:
-              return "";
-          }
-        }),
+      clipboardTextSerializer: (slice) => {
+        const serializeInline = (fragment: any): string => {
+          let out = "";
+          fragment.forEach((node: any) => {
+            if (node.isText) {
+              out += node.text || "";
+              return;
+            }
+            switch (node.type.name) {
+              case "hardBreak":
+                out += "\n";
+                break;
+              case "ruby": {
+                const base = node.textContent || "";
+                const rt = String(node.attrs?.rt ?? "");
+                out += rt ? `{{Ruby|${base}|${rt}}}` : base;
+                break;
+              }
+              case "inlineMath":
+                out += `$${String(node.attrs?.latex ?? "")}$`;
+                break;
+              case "image": {
+                const alt = String(node.attrs?.alt ?? "");
+                const src = String(node.attrs?.src ?? "");
+                out += `![${alt}](${src})`;
+                break;
+              }
+              case "wikiLink": {
+                const note = String(node.attrs?.note ?? node.attrs?.target ?? "");
+                const heading = String(node.attrs?.heading ?? "");
+                const display = String(node.attrs?.display ?? node.attrs?.alias ?? "");
+                const headPart = heading ? `#${heading}` : "";
+                const dispPart = display && display !== note ? `|${display}` : "";
+                out += note ? `[[${note}${headPart}${dispPart}]]` : display;
+                break;
+              }
+              default:
+                if (node.content?.size > 0) out += serializeInline(node.content);
+                break;
+            }
+          });
+          return out;
+        };
+
+        const serializeBlocks = (fragment: any): string => {
+          const parts: string[] = [];
+          let inlineBuf = "";
+          const flushInline = () => {
+            if (inlineBuf) {
+              parts.push(inlineBuf);
+              inlineBuf = "";
+            }
+          };
+          fragment.forEach((node: any) => {
+            if (node.isInline || node.isText) {
+              inlineBuf += serializeInline({ forEach: (cb: any) => cb(node) });
+              return;
+            }
+            flushInline();
+            switch (node.type.name) {
+              case "blockMath": {
+                const latex = String(node.attrs?.latex ?? "");
+                if (node.attrs?.multiline || latex.includes("\n")) {
+                  const body = latex.endsWith("\n") ? latex : `${latex}\n`;
+                  parts.push(`$$\n${body}$$`);
+                } else {
+                  parts.push(`$$${latex}$$`);
+                }
+                break;
+              }
+              case "horizontalRule":
+                parts.push(String(node.attrs?.marker || "---"));
+                break;
+              case "slideFrontmatter":
+                parts.push(String(node.attrs?.raw || ""));
+                break;
+              case "toc":
+                parts.push("[TOC]");
+                break;
+              default:
+                if (node.isTextblock) {
+                  parts.push(serializeInline(node.content));
+                } else if (node.content?.size > 0) {
+                  parts.push(serializeBlocks(node.content));
+                }
+                break;
+            }
+          });
+          flushInline();
+          return parts.join("\n\n");
+        };
+
+        return serializeBlocks(slice.content);
+      },
       transformPastedText: (text, _plain, view) => {
         const $from = view.state.selection.$from;
         const inCode =

@@ -127,12 +127,9 @@ export const Frontmatter = Node.create<FrontmatterOptions>({
         if (!selection.empty || doc.firstChild?.type.name !== this.name) return false;
         const { $from } = selection;
         if ($from.parentOffset !== 0 || !isInFirstBodyBlockAfterFrontmatter($from)) return false;
-        if (
-          $from.depth === 1 &&
-          $from.parent.type.name === "paragraph" &&
-          $from.parent.content.size === 0 &&
-          doc.childCount > 2
-        ) {
+        // 仅拦截顶层普通段落向 frontmatter 的越界删除；标题/列表/引用/代码块等先允许自身降级或退层
+        if ($from.depth !== 1 || $from.parent.type.name !== "paragraph") return false;
+        if ($from.parent.content.size === 0 && doc.childCount > 2) {
           const from = $from.before(1);
           const to = $from.after(1);
           const tr = editor.state.tr.delete(from, to);

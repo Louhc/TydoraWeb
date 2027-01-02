@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { createPaperMeta, setPaperMeta } from "../server/dist/shared.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -260,6 +261,70 @@ test("P04: NewArticleView uses explicit blank default and does not duplicate nes
     assert.doesNotMatch(html, /value="notes\/notes\/deep"/);
     assert.match(html, /data-doc-type="normal"[^>]*data-active="1"/);
     assert.doesNotMatch(html, /data-template-option="blank"/);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("RightDrawer hosts YAML frontmatter inspector across normal/paper/slides/invalid states and merges paper PDF action", async () => {
+  const { tmp, mod } = await bundleModule("web/features/inspector/RightDrawer.tsx");
+  try {
+    const noop = () => {};
+    const noopAsync = async () => {};
+    const renderMeta = (md, extra = {}) => renderToStaticMarkup(React.createElement(mod.default, {
+      open: true,
+      isMobile: false,
+      tab: "meta",
+      searchQuery: "",
+      searchFocusTrigger: 0,
+      width: 280,
+      pulling: null,
+      pullWidth: 280,
+      activeSlug: "demo-note",
+      currentNote: { slug: "demo-note", title: "示例", updated: 1, published: false, canEdit: true },
+      md,
+      hasActiveNote: true,
+      readOnly: false,
+      onCloseMobile: noop,
+      onTabChange: noop,
+      onSearchQueryChange: noop,
+      onClearSearchHighlight: noop,
+      onSelectSearchResult: noop,
+      onStartPull: noop,
+      onJumpHeading: noop,
+      onAddFrontmatter: noop,
+      onUpdateFrontmatter: noop,
+      onHydrateIndexes: noop,
+      ...extra,
+    }));
+
+    const normalHtml = renderMeta("---\ntitle: 测试文档\ntags: [a, b]\n---\n正文");
+    assert.match(normalHtml, /data-frontmatter="1"[^>]*data-dashboard-kind="normal"/);
+    assert.match(normalHtml, /文档属性/);
+    assert.match(normalHtml, /发布与权限/);
+    assert.match(normalHtml, /data-latex-preamble-add="1"/);
+
+    const paperMd = setPaperMeta("# 正文", {
+      ...createPaperMeta("Lattice Paper"),
+      authors: ["Alice"],
+    });
+    const paperHtml = renderMeta(
+      paperMd,
+      { isPaper: true, hasPaperPdf: true, onReplacePaperPdf: noopAsync },
+    );
+    assert.match(paperHtml, /data-dashboard-kind="paper"/);
+    assert.match(paperHtml, /data-paper-pdf-section="1"/);
+    assert.match(paperHtml, /替换论文 PDF/);
+
+    const slidesHtml = renderMeta("---\ntype: slides\ntheme: dark\naspectRatio: 16:9\n---\n# 封面");
+    assert.match(slidesHtml, /data-dashboard-kind="slides"/);
+    assert.match(slidesHtml, /data-slide-theme="1"/);
+
+    const invalidHtml = renderMeta("---\ntitle: [未闭合\n---\n正文");
+    assert.match(invalidHtml, /YAML 语法解析失败/);
+
+    const lockedHtml = renderMeta("---\ntitle: 秘密\n---\n正文", { locked: true });
+    assert.doesNotMatch(lockedHtml, /data-frontmatter="1"/);
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

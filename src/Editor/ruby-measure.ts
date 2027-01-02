@@ -117,10 +117,20 @@ export function measureRubies(root: HTMLElement | null | undefined): void {
     results.push({ el: t.el, baseW: t.baseW, rtW, margin: t.margin });
   }
 
-  // ── ③ 只写：一次性写回变量（此后不再读布局 ✓）──
+  // ── ③ 只写：一次性写回变量（此后不再读布局 ✓），仅在值变化时写入避免触发 ProseMirror DOMObserver ──
   for (const r of results) {
-    if (r.baseW > 0) r.el.style.setProperty("--ruby-base-w", `${r.baseW.toFixed(2)}px`);
-    if (r.rtW > 0) r.el.style.setProperty("--ruby-rt-w", `${(r.rtW + r.margin).toFixed(2)}px`);
+    if (r.baseW > 0) {
+      const nextBase = `${r.baseW.toFixed(2)}px`;
+      if (r.el.style.getPropertyValue("--ruby-base-w") !== nextBase) {
+        r.el.style.setProperty("--ruby-base-w", nextBase);
+      }
+    }
+    if (r.rtW > 0) {
+      const nextRt = `${(r.rtW + r.margin).toFixed(2)}px`;
+      if (r.el.style.getPropertyValue("--ruby-rt-w") !== nextRt) {
+        r.el.style.setProperty("--ruby-rt-w", nextRt);
+      }
+    }
   }
 }
 
@@ -138,7 +148,15 @@ export const RubyMeasure = Extension.create({
           let scheduled = false;
           const run = () => {
             scheduled = false;
-            measureRubies(editorView.dom as HTMLElement);
+            const domObserver = (editorView as unknown as {
+              domObserver?: { stop?: () => void; start?: () => void };
+            }).domObserver;
+            domObserver?.stop?.();
+            try {
+              measureRubies(editorView.dom as HTMLElement);
+            } finally {
+              domObserver?.start?.();
+            }
           };
           const schedule = () => {
             if (scheduled) return;

@@ -9,12 +9,10 @@ import {
   Image as ImageIcon,
   Images,
   ListTree,
-  Loader2,
   Lock,
   Presentation,
   Search,
   Trash2,
-  Upload,
   X,
 } from "lucide-react";
 import type { NoteSummary } from "../../api/notesApi";
@@ -32,6 +30,7 @@ import {
 } from "../../utils/markdownMeta";
 import GlobalSearchPanel from "./GlobalSearchPanel";
 import SlidePageControls from "../slides/SlidePageControls";
+import FrontmatterInspector from "../frontmatter/FrontmatterInspector";
 import type { SlideSelectionSnapshot } from "@/Editor/extensions/slide-editor-model";
 import { extractSlideTocFromMarkdown, type SlidePageMetaPatch } from "@shared/slides-format";
 
@@ -79,6 +78,7 @@ interface RightDrawerProps {
   onDocumentExport?: (format: "pdf" | "image" | "html") => void;
   onRequestDelete?: () => void;
   onAddFrontmatter: () => void;
+  onUpdateFrontmatter?: (nextRaw: string) => void;
   onHydrateIndexes: () => void;
   isPaper?: boolean;
   hasPaperPdf?: boolean;
@@ -130,6 +130,7 @@ export default function RightDrawer({
   onDocumentExport,
   onRequestDelete,
   onAddFrontmatter,
+  onUpdateFrontmatter,
   onHydrateIndexes,
   isPaper = false,
   hasPaperPdf = false,
@@ -185,16 +186,17 @@ export default function RightDrawer({
   }, [open, tab, onHydrateIndexes]);
 
   const toc = useMemo(() => extractTocFromMarkdown(md), [md]);
+  const extractedFrontmatter = useMemo(() => extractRawFrontmatterBlock(md), [md]);
   const isSlides = useMemo(() => {
-    const extracted = extractRawFrontmatterBlock(md);
-    return Boolean(extracted && parseFrontmatter(extracted.raw).kind === "slides");
-  }, [md]);
+    return Boolean(extractedFrontmatter && parseFrontmatter(extractedFrontmatter.raw).kind === "slides");
+  }, [extractedFrontmatter]);
   const slideToc = useMemo(() => isSlides ? extractSlideTocFromMarkdown(md) : [], [isSlides, md]);
   const slideHeadingCount = useMemo(() => slideToc.reduce((count, slide) => count + slide.headings.length, 0), [slideToc]);
   const wordCount = useMemo(() => countMarkdownWords(md), [md]);
-  const hasFrontmatter = Boolean(extractRawFrontmatterBlock(md));
+  const hasFrontmatter = Boolean(extractedFrontmatter);
   const hasBrokenFrontmatter = !hasFrontmatter && /^[^\S\n]*---[ \t]*\r?(?:\n|$)/.test(md);
-  const showAddFrontmatter = hasActiveNote && !hasFrontmatter && !hasBrokenFrontmatter;
+  const showAddFrontmatter = hasActiveNote && !locked && !hasFrontmatter && !hasBrokenFrontmatter;
+  const inspectorRaw = extractedFrontmatter?.raw ?? (hasBrokenFrontmatter ? md : null);
 
   const allTags = useMemo(() => {
     void tagVersion;
@@ -507,9 +509,59 @@ export default function RightDrawer({
               </section>
             )}
 
-            {/* 1. 文章属性（含是否只读与只读保护入口） */}
+            {isPaper && (
+              <input
+                ref={paperPdfInputRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                hidden
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void handleReplacePaperPdf(file);
+                }}
+              />
+            )}
+
+            {/* 1. 文档属性（YAML Frontmatter：含 Paper 论文信息与 PDF 替换、Slides 演示配置、LaTeX 导言区） */}
+            {hasActiveNote && !locked && inspectorRaw !== null && (
+              <FrontmatterInspector
+                key={activeDocId ?? activeSlug}
+                raw={inspectorRaw}
+                disabled={readOnly || locked || !onUpdateFrontmatter}
+                onChangeRaw={(nextRaw) => onUpdateFrontmatter?.(nextRaw)}
+                onSwitchToSource={onSwitchToSource}
+                hasPaperPdf={hasPaperPdf}
+                paperPdfBusy={paperPdfBusy}
+                onPickPaperPdf={isPaper && onReplacePaperPdf ? () => paperPdfInputRef.current?.click() : undefined}
+              />
+            )}
+
+            {showAddFrontmatter && (
+              <section className="space-y-2" data-frontmatter-migration="1">
+                <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
+                  YAML 文档属性
+                </div>
+                <button
+                  type="button"
+                  data-add-frontmatter="1"
+                  disabled={readOnly}
+                  onClick={onAddFrontmatter}
+                  title={readOnly ? "只读文档不能添加 YAML 文档属性" : "以当前展示标题和旧正文标签初始化 YAML；正文与路径保持不变"}
+                  className="w-full text-left px-2.5 py-2 rounded-md bg-t-bg/60 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <FilePlus2 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                  <span>添加 YAML 文档属性</span>
+                </button>
+                <p className="text-[11px] leading-relaxed text-[var(--text-tertiary)]">
+                  标签只在 YAML tags 中管理；正文 #tag 仅作为普通文本保留。
+                </p>
+              </section>
+            )}
+
+            {/* 2. 发布与权限（含是否只读、文章加密与置顶） */}
             <section className="space-y-2.5">
-              <h3>文章属性</h3>
+              <h3>发布与权限</h3>
               <div className="space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-[var(--text-secondary)] flex items-center gap-1 shrink-0">
@@ -551,58 +603,6 @@ export default function RightDrawer({
                 </div>
               </div>
             </section>
-
-            {isPaper && (
-              <section className="space-y-2" data-paper-pdf-section="1">
-                <h3>论文 PDF</h3>
-                <input
-                  ref={paperPdfInputRef}
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  hidden
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = "";
-                    if (file) void handleReplacePaperPdf(file);
-                  }}
-                />
-                <button
-                  type="button"
-                  data-replace-paper-pdf="1"
-                  disabled={!hasActiveNote || readOnly || locked || paperPdfBusy || !onReplacePaperPdf}
-                  onClick={() => paperPdfInputRef.current?.click()}
-                  title={readOnly ? "只读文档不可替换 PDF" : "上传新的 PDF 替换当前论文"}
-                  className="w-full text-left px-2.5 py-2 rounded-md bg-t-bg/60 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  {paperPdfBusy
-                    ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)] shrink-0" />
-                    : <Upload className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />}
-                  <span>{paperPdfBusy ? "正在上传 PDF…" : hasPaperPdf ? "替换 PDF" : "上传 PDF"}</span>
-                </button>
-              </section>
-            )}
-
-            {showAddFrontmatter && (
-              <section className="space-y-2" data-frontmatter-migration="1">
-                <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
-                  YAML 文档属性
-                </div>
-                <button
-                  type="button"
-                  data-add-frontmatter="1"
-                  disabled={readOnly}
-                  onClick={onAddFrontmatter}
-                  title={readOnly ? "只读文档不能添加 YAML 文档属性" : "以当前展示标题和旧正文标签初始化 YAML；正文与路径保持不变"}
-                  className="w-full text-left px-2.5 py-2 rounded-md bg-t-bg/60 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <FilePlus2 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                  <span>添加 YAML 文档属性</span>
-                </button>
-                <p className="text-[11px] leading-relaxed text-[var(--text-tertiary)]">
-                  标签只在 YAML tags 中管理；正文 #tag 仅作为普通文本保留。
-                </p>
-              </section>
-            )}
 
             <section className="export-actions">
               <h3>导出与分享 {isSlides && <kbd>Ctrl / ⌘ E</kbd>}</h3>

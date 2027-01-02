@@ -33,6 +33,7 @@ import { Node } from "@tiptap/core";
 import { NodeSelection, Plugin, TextSelection } from "prosemirror-state";
 import { findLinkRangeAt } from "../link-source";
 import { createCtrlTapController } from "./ctrl-tap";
+import { isSelectionClickSuppressed } from "./selection/pointer";
 import { splitLiteral } from "./link-literal"; // 规则层（纯函数）✓
 
 /** 标记「链接字面量展开 / 收起」这类**程序化**改写事务（语义同 ruby.ts 的 RUBY_TOGGLE_META） */
@@ -462,7 +463,14 @@ export const LinkSource = Node.create<LinkSourceOptions>({
               const onClick = this.options.onClick;
               if (!onClick) return false;
               const me = event as MouseEvent;
-              if (me.button !== 0 || me.ctrlKey || me.metaKey || me.altKey || me.shiftKey) {
+              if (
+                me.button !== 0 ||
+                me.ctrlKey ||
+                me.metaKey ||
+                me.altKey ||
+                me.shiftKey ||
+                isSelectionClickSuppressed(view)
+              ) {
                 return false;
               }
               const domSel = window.getSelection();
