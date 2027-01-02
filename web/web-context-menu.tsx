@@ -161,12 +161,17 @@ export default function WebContextMenu({
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const GAP = 6;
+    const vv = window.visualViewport;
+    const viewLeft = vv ? vv.offsetLeft : 0;
+    const viewTop = vv ? vv.offsetTop : 0;
+    const viewWidth = vv ? vv.width : window.innerWidth;
+    const viewHeight = vv ? vv.height : window.innerHeight;
     let left = position.x;
     let top = position.y;
-    if (left + rect.width > window.innerWidth - GAP) left = position.x - rect.width;
-    if (top + rect.height > window.innerHeight - GAP) top = position.y - rect.height;
-    left = Math.max(GAP, Math.round(left));
-    top = Math.max(GAP, Math.round(top));
+    if (left + rect.width > viewLeft + viewWidth - GAP) left = position.x - rect.width;
+    if (top + rect.height > viewTop + viewHeight - GAP) top = position.y - rect.height;
+    left = Math.max(viewLeft + GAP, Math.min(Math.round(left), viewLeft + viewWidth - rect.width - GAP));
+    top = Math.max(viewTop + GAP, Math.min(Math.round(top), viewTop + viewHeight - rect.height - GAP));
     el.style.left = `${left}px`;
     el.style.top = `${top}px`;
   }, [position, clearFadeTimer]);
@@ -177,17 +182,22 @@ export default function WebContextMenu({
     if (!activeSubmenu || !submenuAnchor || !el) return;
     const rect = el.getBoundingClientRect();
     const GAP = 6;
+    const vv = window.visualViewport;
+    const viewLeft = vv ? vv.offsetLeft : 0;
+    const viewTop = vv ? vv.offsetTop : 0;
+    const viewWidth = vv ? vv.width : window.innerWidth;
+    const viewHeight = vv ? vv.height : window.innerHeight;
     let left = submenuAnchor.x;
     let top = submenuAnchor.y;
-    if (left + rect.width > window.innerWidth - GAP) {
+    if (left + rect.width > viewLeft + viewWidth - GAP) {
       const parentRect = menuRef.current?.getBoundingClientRect();
-      left = parentRect ? parentRect.left - rect.width - 4 : window.innerWidth - rect.width - GAP;
+      left = parentRect ? parentRect.left - rect.width - 4 : viewLeft + viewWidth - rect.width - GAP;
     }
-    if (top + rect.height > window.innerHeight - GAP) {
-      top = window.innerHeight - rect.height - GAP;
+    if (top + rect.height > viewTop + viewHeight - GAP) {
+      top = viewTop + viewHeight - rect.height - GAP;
     }
-    el.style.left = `${Math.max(GAP, Math.round(left))}px`;
-    el.style.top = `${Math.max(GAP, Math.round(top))}px`;
+    el.style.left = `${Math.max(viewLeft + GAP, Math.round(left))}px`;
+    el.style.top = `${Math.max(viewTop + GAP, Math.round(top))}px`;
   }, [activeSubmenu, submenuAnchor]);
 
   // 失焦、外部点击与按键关闭
@@ -195,6 +205,11 @@ export default function WebContextMenu({
     if (!position) return;
     const onOutside = (e: MouseEvent) => {
       if (e.button === 2) return;
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        requestClose();
+      }
+    };
+    const onOutsideTouch = (e: TouchEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         requestClose();
       }
@@ -214,11 +229,13 @@ export default function WebContextMenu({
       if (!isModifier) requestClose();
     };
     document.addEventListener("mousedown", onOutside);
+    document.addEventListener("touchstart", onOutsideTouch, { passive: true });
     window.addEventListener("blur", onBlur);
     document.addEventListener("visibilitychange", onVis);
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("mousedown", onOutside);
+      document.removeEventListener("touchstart", onOutsideTouch);
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("visibilitychange", onVis);
       document.removeEventListener("keydown", onKey, true);
@@ -609,7 +626,22 @@ export default function WebContextMenu({
             onMouseEnter={(e) => openSubmenu(e, group.name)}
             onMouseLeave={scheduleSubClose}
           >
-            <button className="context-menu-item" type="button">
+            <button
+              className="context-menu-item"
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (activeSubmenu === group.name) {
+                  setActiveSubmenu(null);
+                } else {
+                  const wrapper = e.currentTarget.parentElement;
+                  if (wrapper) {
+                    openSubmenu({ currentTarget: wrapper } as React.MouseEvent<HTMLDivElement>, group.name);
+                  }
+                }
+              }}
+            >
               <span className="context-menu-icon">{group.icon}</span>
               <span className="context-menu-label">{group.label}</span>
               <span className="context-menu-arrow">

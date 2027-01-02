@@ -17,6 +17,7 @@ import PaperWorkspace from "./features/paper/PaperWorkspace";
 import Sidebar from "./features/sidebar/Sidebar";
 import HeaderBar from "./features/toolbar/HeaderBar";
 import FormatToolbar from "./features/toolbar/FormatToolbar";
+import TouchQuickBar from "./features/toolbar/TouchQuickBar";
 import DemoNoticeBanner, { DEMO_NOTICE_STORAGE_KEY } from "./features/toolbar/DemoNoticeBanner";
 import RightDrawer from "./features/inspector/RightDrawer";
 import SettingsModal, { type SettingsTabId } from "./features/settings/SettingsModal";
@@ -1456,6 +1457,14 @@ function Workspace({
                 {editorContent}
               </PaperWorkspace>
             ) : editorContent}
+            {mode === "wysiwym" && (
+              <TouchQuickBar
+                editor={activeEditor}
+                cmdCtx={cmdCtx}
+                disabled={store.readOnly || store.clientOutdated}
+                onOpenContextMenu={setCtxPos}
+              />
+            )}
           </div>
         )}
 

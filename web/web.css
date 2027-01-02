@@ -141,6 +141,21 @@ html[data-ios-viewport="1"] .banner-action-btn {
   font-size: 13px;
 }
 
+/* iPadOS / 粗指针触屏下右键菜单项增大触控高度并留出浮条底部缓冲 */
+html[data-ios-viewport="1"] .editor-context-menu .context-menu-item,
+html[data-ios-viewport="1"] .editor-context-menu .context-menu-icon-btn {
+  min-height: 36px;
+  touch-action: manipulation;
+}
+
+@media (pointer: coarse) {
+  .editor-context-menu .context-menu-item,
+  .editor-context-menu .context-menu-icon-btn {
+    min-height: 36px;
+    touch-action: manipulation;
+  }
+}
+
 body {
   background: var(--bg-primary);
   color: var(--text-primary);
