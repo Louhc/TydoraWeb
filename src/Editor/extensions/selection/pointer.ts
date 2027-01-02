@@ -283,6 +283,25 @@ export function createPointerSelectionHandler() {
   let session: GestureSession | null = null;
   let activeCleanup: (() => void) | null = null;
   const dragOverlay = new DragOverlayController();
+  const TOUCH_SUPPRESS_WINDOW_MS = 1000;
+  let lastTouchAt = 0;
+  let lastPointerType = "";
+
+  const isTouchInputActive = (event?: Event): boolean => {
+    if (
+      event &&
+      typeof (event as { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities
+        ?.firesTouchEvents === "boolean" &&
+      (event as { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities!
+        .firesTouchEvents
+    ) {
+      return true;
+    }
+    if (lastPointerType === "touch" || lastPointerType === "pen") {
+      return true;
+    }
+    return lastTouchAt > 0 && Date.now() - lastTouchAt < TOUCH_SUPPRESS_WINDOW_MS;
+  };
 
   const stopSession = () => {
     if (session?.scrollRaf != null && typeof cancelAnimationFrame !== "undefined") {
@@ -298,8 +317,31 @@ export function createPointerSelectionHandler() {
   return {
     destroy: stopSession,
 
+    handlePointerDown(event: Event): void {
+      const pe = event as PointerEvent;
+      const pointerType = typeof pe.pointerType === "string" ? pe.pointerType : "";
+      if (!pointerType) return;
+      lastPointerType = pointerType;
+      if (pointerType === "touch" || pointerType === "pen") {
+        lastTouchAt = Date.now();
+        stopSession();
+      } else if (pointerType === "mouse") {
+        lastTouchAt = 0;
+      }
+    },
+
+    handleTouchActivity(): void {
+      lastTouchAt = Date.now();
+      lastPointerType = "touch";
+      stopSession();
+    },
+
+    isTouchActive(): boolean {
+      return isTouchInputActive();
+    },
+
     handleMouseMoveHover(view: EditorView, event: Event): boolean {
-      if (session || view.isDestroyed) return false;
+      if (session || view.isDestroyed || isTouchInputActive(event)) return false;
       const me = event as MouseEvent;
       if (!view.editable || view.state.selection.empty || view.state.selection.constructor?.name === "CellSelection") {
         view.dom.classList.remove("pm-hover-selection");
@@ -322,6 +364,13 @@ export function createPointerSelectionHandler() {
     },
 
     handleMouseDown(view: EditorView, event: Event): boolean {
+      // 触摸 / 触控笔交由系统原生处理（iPadOS 软键盘唤起、长按选词、水滴选区手柄）；
+      // 绝不在兼容 mousedown 上 preventDefault()，外接鼠标 / 触控板仍走完整桌面选区手势。
+      if (isTouchInputActive(event)) {
+        stopSession();
+        view.dom.classList.remove("pm-hover-selection");
+        return false;
+      }
       const me = event as MouseEvent;
       if (me.button !== 0 || me.metaKey) return false;
       const mac = isMacPlatform();
@@ -369,10 +418,7 @@ export function createPointerSelectionHandler() {
 
       // 阻止浏览器启动并行原生拖选（规范第 7.1 节：同一手势只允许一个控制方；不阻止 click 派发）
       me.preventDefault();
-      if (!view.hasFocus()) {
-        view.focus();
-      }
-
+      const wasFocused = view.hasFocus();
       const prevSelection = view.state.selection;
       let origin: SelectionOriginMeta;
       if (me.shiftKey) {
@@ -395,6 +441,25 @@ export function createPointerSelectionHandler() {
               : startHit.next.from + 1
             : startHit.pos;
         origin = { kind: "point", range: [gapPos, gapPos] };
+      }
+
+      // 失焦后普通点击编辑区：
+      // - 落在淡色旧选区外部：先在 focus 前折叠旧选区，避免旧选区闪一下再消失；
+      // - 落在淡色旧选区内部：保留旧选区供后续拖拽移动（若未拖动则松手时按单击落新光标）。
+      const clickPos = origin.range[0];
+      const clickedInsidePrevSelection =
+        !prevSelection.empty && clickPos >= prevSelection.from && clickPos <= prevSelection.to;
+      if (!wasFocused && !me.shiftKey && !prevSelection.empty && !clickedInsidePrevSelection) {
+        const tr = view.state.tr
+          .setSelection(createNormalizedSelection(view.state.doc, clickPos, clickPos))
+          .setMeta("addToHistory", false)
+          .setMeta(SET_SELECTION_ORIGIN_META, { origin: null, focusedCompositeRange: null });
+        view.dispatch(tr);
+        syncDomSelectionToState(view);
+      }
+
+      if (!wasFocused) {
+        view.focus();
       }
 
       const curSession: GestureSession = {
@@ -759,7 +824,7 @@ export function createPointerSelectionHandler() {
     },
 
     handleMouseUpFallback(view: EditorView): void {
-      if (session) return;
+      if (session || isTouchInputActive()) return;
       if (typeof window === "undefined") return;
       const domSel = window.getSelection();
       if (!domSel || domSel.rangeCount === 0 || domSel.isCollapsed) return;

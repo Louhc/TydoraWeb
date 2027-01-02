@@ -85,7 +85,7 @@ html[data-ios-viewport="1"] .dash-shell {
   }
 }
 
-html[data-ios-viewport="1"] :is(.tiptap-editor-scroll, .cm-scroller, .sidebar-tree-body, .overflow-y-auto) {
+html[data-ios-viewport="1"] :is(.tiptap-editor, .tiptap-editor-scroll, .cm-scroller, .sidebar-tree-body, .overflow-y-auto) {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
 }

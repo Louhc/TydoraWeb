@@ -49,6 +49,8 @@ import { WikiLink } from "@/Editor/extensions/wiki-link";
 import { Frontmatter } from "@/Editor/extensions/frontmatter";
 import { SlideAwareHorizontalRule, SlideFrontmatter } from "@/Editor/extensions/slide-separator";
 import { AtomicNavigation } from "@/Editor/extensions/atomic-navigation";
+import { hitTestEditorPoint } from "@/Editor/extensions/selection/geometry";
+import { getBodyStartOffset } from "@/Editor/extensions/selection/model";
 import {
   readSlideSelection,
   scrollToSlide as scrollEditorToSlide,
@@ -527,6 +529,9 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const lastEmittedRef = useRef<string>(value);
   const pendingAnchorRef = useRef<ModeSyncAnchor | null>(null);
+  const lastPointerTypeRef = useRef<string>("");
+  const lastTouchAtRef = useRef<number>(0);
+  const touchTapRef = useRef<{ x: number; y: number; at: number; target: EventTarget | null } | null>(null);
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -1089,6 +1094,87 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     return anchor && isSafeNavigableHref(rawHref) ? rawHref : null;
   };
 
+  const handlePointerDownCapture = (e: React.PointerEvent) => {
+    lastPointerTypeRef.current = e.pointerType || "";
+    if (e.pointerType === "touch" || e.pointerType === "pen") {
+      lastTouchAtRef.current = Date.now();
+    } else if (e.pointerType === "mouse") {
+      lastTouchAtRef.current = 0;
+    }
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    lastPointerTypeRef.current = "touch";
+    lastTouchAtRef.current = Date.now();
+    if (e.touches.length !== 1) {
+      touchTapRef.current = null;
+      return;
+    }
+    const t = e.touches[0];
+    touchTapRef.current = { x: t.clientX, y: t.clientY, at: Date.now(), target: e.target };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    lastTouchAtRef.current = Date.now();
+    const start = touchTapRef.current;
+    touchTapRef.current = null;
+    if (!start || !editableRef.current || !editor || editor.isDestroyed) return;
+    if (e.changedTouches.length !== 1) return;
+
+    const dt = Date.now() - start.at;
+    if (dt > 400) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (dx * dx + dy * dy > 100) return;
+
+    const view = editor.view;
+    const scroller = scrollerRef.current;
+    // 仅在手指点中块间 flex gap 或编辑区空白留白（而非段落/文字本身）时兜底落光标并唤起软键盘；
+    // 点中段落或文本节点时完全交由 Safari/WebKit 原生处理，不干扰长按选词与水滴手柄。
+    if (start.target !== view.dom && start.target !== scroller) return;
+
+    const hit = hitTestEditorPoint(view, t.clientX, t.clientY, { tableAsObject: false });
+    if (!hit) return;
+
+    const doc = view.state.doc;
+    const bodyStart = getBodyStartOffset(doc);
+    let targetPos: number | null = null;
+    if (hit.kind === "point") {
+      targetPos = hit.pos;
+    } else if (hit.kind === "gap") {
+      const { prev, next } = hit;
+      const chosen =
+        prev && next
+          ? t.clientY < (prev.bottom + next.top) / 2
+            ? prev
+            : next
+          : next ?? prev;
+      if (chosen?.kind === "textblock") {
+        targetPos = chosen === prev ? chosen.to - 1 : chosen.from + 1;
+      } else {
+        targetPos = hit.pos;
+      }
+    }
+
+    if (targetPos !== null) {
+      const clamped = Math.max(bodyStart, Math.min(targetPos, doc.content.size));
+      try {
+        const nextSel = TextSelection.near(doc.resolve(clamped));
+        if (!nextSel.eq(view.state.selection)) {
+          view.dispatch(view.state.tr.setSelection(nextSel).setMeta("addToHistory", false));
+        }
+      } catch {
+        /* 忽略非法位置 */
+      }
+    }
+    view.focus();
+  };
+
+  const handleTouchCancel = () => {
+    touchTapRef.current = null;
+  };
+
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button === 1 && getNavigableAnchorHref(e.target)) {
       e.preventDefault();
@@ -1105,6 +1191,13 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
   };
 
   const handleContextMenu = (e: React.MouseEvent) => {
+    // 触摸 / 触控笔长按放行给 iPadOS 原生选区菜单（拷贝 / 粘贴 / 查找等）
+    const isTouchContext =
+      lastPointerTypeRef.current === "touch" ||
+      lastPointerTypeRef.current === "pen" ||
+      (lastTouchAtRef.current > 0 && Date.now() - lastTouchAtRef.current < 1000);
+    if (isTouchContext) return;
+
     const href = getNavigableAnchorHref(e.target);
     if (href) {
       e.preventDefault();
@@ -1121,6 +1214,10 @@ const WebEditor = forwardRef<WebEditorHandle, WebEditorProps>(function WebEditor
     <div
       ref={hostRef}
       className="h-full flex flex-col min-h-0"
+      onPointerDownCapture={handlePointerDownCapture}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
       onMouseDown={handleMouseDown}
       onAuxClick={handleAuxClick}
       onContextMenu={handleContextMenu}

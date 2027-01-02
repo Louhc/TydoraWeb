@@ -48,9 +48,12 @@ export interface AtomicSelectionPluginState {
   origin: SelectionOriginMeta | null;
   /** 复合对象（如 Slides 可见分页符 + slideFrontmatter）处于对象聚焦态时的精确区间 */
   focusedCompositeRange: [number, number] | null;
+  /** 编辑器当前是否处于聚焦态（用于失焦时给普通文本投影统一的淡色失焦选区） */
+  focused: boolean;
 }
 
 export const SET_SELECTION_ORIGIN_META = "tydoraSelectionOrigin";
+export const SET_EDITOR_FOCUSED_META = "tydoraEditorFocused";
 
 /**
  * 块级原子边界范围选区（规范第 3.2 节）：
@@ -427,7 +430,9 @@ export function atomicRangeSelectionDecorations(state: {
     }
   }
 
-  doc.nodesBetween(from, to, (node, pos) => {
+  const isBlurred = pluginState ? !pluginState.focused : false;
+
+  doc.nodesBetween(from, to, (node, pos, parent) => {
     if (RANGE_SELECTED_ATOM_TYPES.has(node.type.name)) {
       const nodeEnd = pos + node.nodeSize;
       if (pos >= from && nodeEnd <= to) {
@@ -436,6 +441,14 @@ export function atomicRangeSelectionDecorations(state: {
       return false;
     }
     if (node.type.name === "ruby") {
+      return false;
+    }
+    if (isBlurred && node.isText && parent?.type.name !== "ruby") {
+      const segFrom = Math.max(from, pos);
+      const segTo = Math.min(to, pos + node.nodeSize);
+      if (segTo > segFrom) {
+        decos.push(Decoration.inline(segFrom, segTo, { class: "pm-inactive-text-selected" }));
+      }
       return false;
     }
     return true;

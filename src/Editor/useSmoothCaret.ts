@@ -32,6 +32,21 @@ import type { Editor } from "@tiptap/react";
 const TYPING_HOLD_MS = 600;
 
 /**
+ * iPadOS / iOS 与粗指针触屏设备使用系统原生光标（与 theme.css 中的 caret-color 规则严格对齐），
+ * 避免自绘光标遮蔽或偏离 iOS 触摸放大镜、空格键移标与蓝色选区手柄。
+ */
+function shouldUseNativeCaret(): boolean {
+  if (typeof window === "undefined" || typeof document === "undefined") return false;
+  if (document.documentElement.dataset.iosViewport === "1") return true;
+  if (typeof navigator !== "undefined") {
+    const ua = navigator.userAgent || "";
+    if (/iPad|iPhone|iPod/i.test(ua)) return true;
+    if (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) return true;
+  }
+  return Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+}
+
+/**
  * 取某个元素的行高（px）✓。
  *
  * ⚠️ **不要缓存**结果 ✗。
@@ -59,7 +74,7 @@ export function useSmoothCaret(
   enabled: boolean,
 ): void {
   useEffect(() => {
-    if (!editor || !enabled) return;
+    if (!editor || !enabled || shouldUseNativeCaret()) return;
     const host = hostRef.current;
     if (!host) return;
     // 滚动容器：EditorContent 渲染出来的 .tiptap-editor（应用自己控制的 div，不是 ProseMirror 的 DOM）

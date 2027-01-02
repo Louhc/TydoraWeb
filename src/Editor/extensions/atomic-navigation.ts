@@ -10,6 +10,7 @@ import {
   getBodyStartOffset,
   isFirstPageConfigOpening,
   normalizeEndpoints,
+  SET_EDITOR_FOCUSED_META,
   SET_SELECTION_ORIGIN_META,
   snapSelectionAroundRuby,
   type AtomicSelectionPluginState,
@@ -81,8 +82,11 @@ export const AtomicNavigation = Extension.create({
           init: (): AtomicSelectionPluginState => ({
             origin: null,
             focusedCompositeRange: null,
+            focused: true,
           }),
           apply: (tr, prev): AtomicSelectionPluginState => {
+            const focusedMeta = tr.getMeta(SET_EDITOR_FOCUSED_META) as boolean | undefined;
+            const nextFocused = focusedMeta !== undefined ? focusedMeta : prev.focused;
             const explicit = tr.getMeta(SET_SELECTION_ORIGIN_META) as
               | Partial<AtomicSelectionPluginState>
               | undefined;
@@ -93,14 +97,17 @@ export const AtomicNavigation = Extension.create({
                   explicit.focusedCompositeRange !== undefined
                     ? explicit.focusedCompositeRange
                     : prev.focusedCompositeRange,
+                focused: nextFocused,
               };
             }
             if (tr.docChanged) {
-              return { origin: null, focusedCompositeRange: null };
+              return { origin: null, focusedCompositeRange: null, focused: nextFocused };
             }
             if (tr.selectionSet) {
-              // 外部（非本扩展）改变了选区时重置 origin 与复合聚焦态
-              return { origin: null, focusedCompositeRange: null };
+              return { origin: null, focusedCompositeRange: null, focused: nextFocused };
+            }
+            if (nextFocused !== prev.focused) {
+              return { ...prev, focused: nextFocused };
             }
             return prev;
           },
@@ -141,6 +148,18 @@ export const AtomicNavigation = Extension.create({
             return false;
           },
           handleDOMEvents: {
+            pointerdown: (_view, event) => {
+              pointerHandler.handlePointerDown(event);
+              return false;
+            },
+            touchstart: () => {
+              pointerHandler.handleTouchActivity();
+              return false;
+            },
+            touchend: () => {
+              pointerHandler.handleTouchActivity();
+              return false;
+            },
             mousedown: (view, event) => pointerHandler.handleMouseDown(view, event),
             mousemove: (view, event) => pointerHandler.handleMouseMoveHover(view, event),
             mouseleave: (view) => pointerHandler.handleMouseLeave(view),
@@ -150,20 +169,59 @@ export const AtomicNavigation = Extension.create({
             },
           },
         },
-        view: () => ({
-          update: (view, prevState) => {
+        view: (editorView) => {
+          const syncFocusedState = (focused: boolean) => {
+            if (editorView.isDestroyed) return;
+            const cur = atomicSelectionPluginKey.getState(editorView.state);
+            if (cur && cur.focused === focused) return;
+            editorView.dispatch(
+              editorView.state.tr
+                .setMeta("addToHistory", false)
+                .setMeta(SET_EDITOR_FOCUSED_META, focused),
+            );
+          };
+
+          const onFocus = () => {
+            syncFocusedState(true);
+            // 恢复焦点时同步把逻辑选区投影回原生 DOM Selection（避免之前外部点击清空了 DOM Selection）；
+            // 触摸态不主动重写 DOM Selection，避免把 iPadOS 蓝色选区手柄刷没。
             if (
-              !view.state.selection.eq(prevState.selection) &&
-              view.state.selection instanceof AtomicRangeSelection &&
-              !(view as any).composing
+              !editorView.isDestroyed &&
+              !editorView.state.selection.empty &&
+              !pointerHandler.isTouchActive()
             ) {
-              syncDomSelectionToState(view);
+              syncDomSelectionToState(editorView);
             }
-          },
-          destroy: () => {
-            pointerHandler.destroy();
-          },
-        }),
+          };
+
+          const onBlur = () => {
+            syncFocusedState(false);
+          };
+
+          editorView.dom.addEventListener("focus", onFocus);
+          editorView.dom.addEventListener("blur", onBlur);
+
+          // 初始化同步一次真实聚焦态
+          syncFocusedState(editorView.hasFocus());
+
+          return {
+            update: (view, prevState) => {
+              if (
+                !view.state.selection.eq(prevState.selection) &&
+                view.state.selection instanceof AtomicRangeSelection &&
+                !(view as any).composing &&
+                !pointerHandler.isTouchActive()
+              ) {
+                syncDomSelectionToState(view);
+              }
+            },
+            destroy: () => {
+              editorView.dom.removeEventListener("focus", onFocus);
+              editorView.dom.removeEventListener("blur", onBlur);
+              pointerHandler.destroy();
+            },
+          };
+        },
       }),
     ];
   },

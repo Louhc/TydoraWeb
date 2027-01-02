@@ -15,6 +15,7 @@ globalThis.KeyboardEvent ??= class KeyboardEvent {
     Object.assign(this, init);
   }
 };
+globalThis.Element ??= class Element {};
 globalThis.requestAnimationFrame ??= () => 0;
 
 async function loadTestBundle() {
@@ -31,6 +32,7 @@ async function loadTestBundle() {
           snapSelectionAroundRuby,
           resolveAtomicShiftArrowSelection,
         } from "./src/Editor/extensions/atomic-navigation.ts";
+        export { createPointerSelectionHandler } from "./src/Editor/extensions/selection/pointer.ts";
       `,
       resolveDir: ROOT,
       loader: "ts",
@@ -413,6 +415,79 @@ test("Delete mirrors two-step protection, repeat does not pierce protection, and
     assert.equal(editor.state.selection.from, p1Pos + 1);
   } finally {
     editor?.destroy();
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test("pointer selection handler bypasses touch/pen events without preventDefault and resumes for mouse", async () => {
+  const { tmp, createPointerSelectionHandler } = await loadTestBundle();
+  try {
+    const handler = createPointerSelectionHandler();
+    const classList = {
+      removed: [],
+      remove(cls) { this.removed.push(cls); },
+      toggle() {},
+    };
+    const fakeView = {
+      isDestroyed: false,
+      editable: true,
+      composing: false,
+      dom: { classList, closest: () => null },
+      state: {
+        doc: { childCount: 0, content: { size: 0 }, nodeAt: () => null },
+        selection: { empty: true, from: 0, to: 0, anchor: 0, head: 0 },
+      },
+      hasFocus: () => true,
+      focus: () => {},
+      dispatch: () => {},
+    };
+
+    const makeMouseEvent = (extra = {}) => {
+      let prevented = false;
+      return {
+        button: 0,
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+        detail: 1,
+        clientX: 10,
+        clientY: 10,
+        target: null,
+        preventDefault() { prevented = true; },
+        get defaultPrevented() { return prevented; },
+        ...extra,
+      };
+    };
+
+    // 1. touch pointerdown 放行兼容 mousedown，绝不 preventDefault
+    handler.handlePointerDown({ pointerType: "touch" });
+    assert.equal(handler.isTouchActive(), true);
+    const touchMouseDown = makeMouseEvent();
+    assert.equal(handler.handleMouseDown(fakeView, touchMouseDown), false);
+    assert.equal(touchMouseDown.defaultPrevented, false);
+
+    // 2. Apple Pencil (pen) 同样放行
+    handler.handlePointerDown({ pointerType: "pen" });
+    assert.equal(handler.isTouchActive(), true);
+    const penMouseDown = makeMouseEvent();
+    assert.equal(handler.handleMouseDown(fakeView, penMouseDown), false);
+    assert.equal(penMouseDown.defaultPrevented, false);
+
+    // 3. 切回外接鼠标 / 触控板：立刻恢复桌面接管
+    handler.handlePointerDown({ pointerType: "mouse" });
+    assert.equal(handler.isTouchActive(), false);
+    const mouseDown = makeMouseEvent();
+    assert.equal(handler.handleMouseDown(fakeView, mouseDown), true);
+    assert.equal(mouseDown.defaultPrevented, true);
+
+    // 4. Chromium sourceCapabilities.firesTouchEvents 同样放行
+    const compatTouchEvent = makeMouseEvent({ sourceCapabilities: { firesTouchEvents: true } });
+    assert.equal(handler.handleMouseDown(fakeView, compatTouchEvent), false);
+    assert.equal(compatTouchEvent.defaultPrevented, false);
+
+    handler.destroy();
+  } finally {
     await rm(tmp, { recursive: true, force: true });
   }
 });
