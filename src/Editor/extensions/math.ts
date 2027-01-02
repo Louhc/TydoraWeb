@@ -1360,6 +1360,43 @@ export const Math = Extension.create<MathOptions>({
             let downY = 0;
             let hasMouseDown = false;
             let downSel: Selection | null = null;
+            let touchStart: { x: number; y: number; at: number; hadRange: boolean } | null = null;
+            const handleTouchStart = (event: TouchEvent) => {
+              if (event.touches.length !== 1) {
+                touchStart = null;
+                return;
+              }
+              const t = event.touches[0];
+              const domSel = typeof window !== "undefined" ? window.getSelection() : null;
+              const hadDomRange = Boolean(domSel && domSel.rangeCount > 0 && !domSel.isCollapsed);
+              const sel = this.editor.state.selection;
+              const hadPmRange = !sel.empty && !(sel instanceof NodeSelection);
+              touchStart = {
+                x: t.clientX,
+                y: t.clientY,
+                at: Date.now(),
+                hadRange: hadDomRange || hadPmRange,
+              };
+            };
+            const handleTouchEnd = (event: TouchEvent) => {
+              const start = touchStart;
+              touchStart = null;
+              if (!start || start.hadRange || event.changedTouches.length !== 1) return;
+              if (isSelectionClickSuppressed(this.editor.view)) return;
+              if (Date.now() - start.at > 350) return;
+              const t = event.changedTouches[0];
+              const dx = t.clientX - start.x;
+              const dy = t.clientY - start.y;
+              if (dx * dx + dy * dy > 100) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const pos = getPos();
+              if (pos == null) return;
+              clickCb?.(node, pos);
+            };
+            const handleTouchCancel = () => {
+              touchStart = null;
+            };
             const handleMouseDown = (event: MouseEvent) => {
               if (event.button !== 0) return;
               downX = event.clientX;
@@ -1400,6 +1437,9 @@ export const Math = Extension.create<MathOptions>({
               clickCb?.(node, pos);
             };
             if (clickCb) {
+              wrapper.addEventListener("touchstart", handleTouchStart, { passive: true });
+              wrapper.addEventListener("touchend", handleTouchEnd);
+              wrapper.addEventListener("touchcancel", handleTouchCancel, { passive: true });
               wrapper.addEventListener("mousedown", handleMouseDown);
               wrapper.addEventListener("click", handleClick);
             }
@@ -1410,6 +1450,9 @@ export const Math = Extension.create<MathOptions>({
               destroy() {
                 mathStorage?.listeners?.delete(renderMath);
                 if (clickCb) {
+                  wrapper.removeEventListener("touchstart", handleTouchStart);
+                  wrapper.removeEventListener("touchend", handleTouchEnd);
+                  wrapper.removeEventListener("touchcancel", handleTouchCancel);
                   wrapper.removeEventListener("mousedown", handleMouseDown);
                   wrapper.removeEventListener("click", handleClick);
                 }
@@ -1490,6 +1533,43 @@ export const Math = Extension.create<MathOptions>({
             let downY = 0;
             let hasMouseDown = false;
             let downSel: Selection | null = null;
+            let touchStart: { x: number; y: number; at: number; hadRange: boolean } | null = null;
+            const handleTouchStart = (event: TouchEvent) => {
+              if (event.touches.length !== 1) {
+                touchStart = null;
+                return;
+              }
+              const t = event.touches[0];
+              const domSel = typeof window !== "undefined" ? window.getSelection() : null;
+              const hadDomRange = Boolean(domSel && domSel.rangeCount > 0 && !domSel.isCollapsed);
+              const sel = this.editor.state.selection;
+              const hadPmRange = !sel.empty && !(sel instanceof NodeSelection);
+              touchStart = {
+                x: t.clientX,
+                y: t.clientY,
+                at: Date.now(),
+                hadRange: hadDomRange || hadPmRange,
+              };
+            };
+            const handleTouchEnd = (event: TouchEvent) => {
+              const start = touchStart;
+              touchStart = null;
+              if (!start || start.hadRange || event.changedTouches.length !== 1) return;
+              if (isSelectionClickSuppressed(this.editor.view)) return;
+              if (Date.now() - start.at > 350) return;
+              const t = event.changedTouches[0];
+              const dx = t.clientX - start.x;
+              const dy = t.clientY - start.y;
+              if (dx * dx + dy * dy > 100) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const pos = getPos();
+              if (pos == null) return;
+              clickCb?.(node, pos);
+            };
+            const handleTouchCancel = () => {
+              touchStart = null;
+            };
             const handleMouseDown = (event: MouseEvent) => {
               if (event.button !== 0) return;
               downX = event.clientX;
@@ -1530,6 +1610,9 @@ export const Math = Extension.create<MathOptions>({
               clickCb?.(node, pos);
             };
             if (clickCb) {
+              wrapper.addEventListener("touchstart", handleTouchStart, { passive: true });
+              wrapper.addEventListener("touchend", handleTouchEnd);
+              wrapper.addEventListener("touchcancel", handleTouchCancel, { passive: true });
               wrapper.addEventListener("mousedown", handleMouseDown);
               wrapper.addEventListener("click", handleClick);
             }
@@ -1540,6 +1623,9 @@ export const Math = Extension.create<MathOptions>({
               destroy() {
                 mathStorage?.listeners?.delete(renderMath);
                 if (clickCb) {
+                  wrapper.removeEventListener("touchstart", handleTouchStart);
+                  wrapper.removeEventListener("touchend", handleTouchEnd);
+                  wrapper.removeEventListener("touchcancel", handleTouchCancel);
                   wrapper.removeEventListener("mousedown", handleMouseDown);
                   wrapper.removeEventListener("click", handleClick);
                 }

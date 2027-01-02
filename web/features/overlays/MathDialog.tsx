@@ -19,6 +19,7 @@ import LatexCodeEditor, {
   type LatexErrorRange,
 } from "./LatexCodeEditor";
 import { useModalDismiss } from "./useModalDismiss";
+import { isTouchDevice } from "../../state/viewportLock";
 
 export interface MathDialogState {
   latex: string;
@@ -253,8 +254,13 @@ export default function MathDialog({
 
   useEffect(() => {
     if (readOnly) return;
+    const touchDevice = isTouchDevice();
     const raf = requestAnimationFrame(() => {
-      editorRef.current?.selectAll();
+      if (touchDevice) {
+        editorRef.current?.focusEnd();
+      } else {
+        editorRef.current?.selectAll();
+      }
     });
     return () => cancelAnimationFrame(raf);
   }, [readOnly]);

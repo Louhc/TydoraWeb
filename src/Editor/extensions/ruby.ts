@@ -745,6 +745,37 @@ export const Ruby = Node.create<RubyOptions>({
   addProseMirrorPlugins() {
     const clickCb = this.options.onClick;
     const ctrlEdit = clickCb ? createRubyCtrlEditController(clickCb) : null;
+    let rubyTouchStart: { x: number; y: number; at: number; hadRange: boolean; el: HTMLElement } | null = null;
+    const openRubyAtElement = (view: any, rubyEl: HTMLElement, onClick: NonNullable<typeof clickCb>): boolean => {
+      let rawPos: number;
+      try {
+        rawPos = view.posAtDOM(rubyEl, 0);
+      } catch {
+        return false;
+      }
+      const doc = view.state.doc;
+      const clamped = Math.max(0, Math.min(rawPos, doc.content.size));
+      const $p = doc.resolve(clamped);
+      let rubyPos: number | null = null;
+      let rubyNode: any = null;
+      if ($p.parent.type.name === "ruby") {
+        rubyPos = $p.before();
+        rubyNode = $p.parent;
+      } else if ($p.nodeAfter?.type.name === "ruby") {
+        rubyPos = clamped;
+        rubyNode = $p.nodeAfter;
+      } else if ($p.nodeBefore?.type.name === "ruby") {
+        rubyPos = clamped - $p.nodeBefore.nodeSize;
+        rubyNode = $p.nodeBefore;
+      }
+      if (rubyPos === null || !rubyNode) return false;
+      onClick({
+        base: rubyNode.textContent ?? "",
+        rt: String(rubyNode.attrs?.rt ?? ""),
+        pos: rubyPos,
+      });
+      return true;
+    };
     return [
       new Plugin({
         props: {
@@ -876,6 +907,52 @@ export const Ruby = Node.create<RubyOptions>({
                  */
                 convertLiterals(v);
               });
+              return false;
+            },
+            touchstart: (view, event) => {
+              if (!this.options.onClick) return false;
+              const te = event as TouchEvent;
+              if (te.touches.length !== 1) {
+                rubyTouchStart = null;
+                return false;
+              }
+              const rubyEl = (te.target as HTMLElement | null)?.closest?.("span.md-ruby") as HTMLElement | null;
+              if (!rubyEl) {
+                rubyTouchStart = null;
+                return false;
+              }
+              const t = te.touches[0];
+              const domSel = typeof window !== "undefined" ? window.getSelection() : null;
+              const hadDomRange = Boolean(domSel && domSel.rangeCount > 0 && !domSel.isCollapsed);
+              const sel = view.state.selection;
+              rubyTouchStart = {
+                x: t.clientX,
+                y: t.clientY,
+                at: Date.now(),
+                hadRange: hadDomRange || (!sel.empty && sel.constructor?.name !== "NodeSelection"),
+                el: rubyEl,
+              };
+              return false;
+            },
+            touchend: (view, event) => {
+              const onClick = this.options.onClick;
+              const start = rubyTouchStart;
+              rubyTouchStart = null;
+              if (!onClick || !start || start.hadRange) return false;
+              const te = event as TouchEvent;
+              if (te.changedTouches.length !== 1 || isSelectionClickSuppressed(view)) return false;
+              if (Date.now() - start.at > 350) return false;
+              const t = te.changedTouches[0];
+              const dx = t.clientX - start.x;
+              const dy = t.clientY - start.y;
+              if (dx * dx + dy * dy > 100) return false;
+              if (!openRubyAtElement(view, start.el, onClick)) return false;
+              te.preventDefault();
+              te.stopPropagation();
+              return true;
+            },
+            touchcancel: () => {
+              rubyTouchStart = null;
               return false;
             },
             click: (view, event) => {

@@ -128,6 +128,17 @@ html[data-ios-viewport="1"] :is(
   .format-toolbar-row button {
     min-height: 32px;
   }
+  .banner-action-btn {
+    min-height: 38px;
+    padding: 6px 14px;
+    font-size: 13px;
+  }
+}
+
+html[data-ios-viewport="1"] .banner-action-btn {
+  min-height: 38px;
+  padding: 6px 14px;
+  font-size: 13px;
 }
 
 body {

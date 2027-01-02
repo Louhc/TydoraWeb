@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isTouchDevice } from "../../state/viewportLock";
 import {
   AlertCircle,
   Code2,
@@ -49,7 +50,15 @@ function DocumentTitle({
         aria-label="文档标题"
         className="header-title-editor w-full min-w-0 rounded-md bg-[var(--bg-secondary)] text-center outline-1 outline-[var(--accent)]"
         defaultValue={displayTitle}
-        onFocus={(event) => event.currentTarget.select()}
+        onFocus={(event) => {
+          const el = event.currentTarget;
+          if (isTouchDevice()) {
+            const len = el.value.length;
+            el.setSelectionRange(len, len);
+          } else {
+            el.select();
+          }
+        }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Escape") event.currentTarget.value = displayTitle;

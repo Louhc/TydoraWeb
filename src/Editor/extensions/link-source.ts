@@ -354,6 +354,31 @@ export const LinkSource = Node.create<LinkSourceOptions>({
   addProseMirrorPlugins() {
     const clickCb = this.options.onClick;
     const ctrlEdit = clickCb ? createLinkCtrlEditController(clickCb) : null;
+    let linkTouchStart: { x: number; y: number; at: number; hadRange: boolean; el: HTMLAnchorElement } | null = null;
+    const openLinkAtAnchor = (
+      view: any,
+      anchor: HTMLAnchorElement,
+      onClick: NonNullable<typeof clickCb>,
+    ): boolean => {
+      const hrefAttr = anchor.getAttribute("href");
+      if (!hrefAttr || hrefAttr === "#") return false;
+      let pos: number;
+      try {
+        pos = view.posAtDOM(anchor, 0);
+      } catch {
+        return false;
+      }
+      const seeded = findLinkRangeAt(
+        view.state.doc,
+        pos,
+        (anchor.textContent ?? "").length || 1,
+      );
+      if (!seeded) return false;
+      const run = extendRun(view.state.doc, seeded.from, seeded.to, seeded.href);
+      const text = view.state.doc.textBetween(run.from, run.to);
+      onClick({ text, href: seeded.href, from: run.from, to: run.to });
+      return true;
+    };
     return [
       new Plugin({
         props: {
@@ -459,6 +484,52 @@ export const LinkSource = Node.create<LinkSourceOptions>({
               me.preventDefault();
               return true;
             },
+            touchstart: (view, event) => {
+              if (!this.options.onClick) return false;
+              const te = event as TouchEvent;
+              if (te.touches.length !== 1) {
+                linkTouchStart = null;
+                return false;
+              }
+              const anchor = (te.target as HTMLElement | null)?.closest?.("a") as HTMLAnchorElement | null;
+              if (!anchor || anchor.classList.contains("wiki-link")) {
+                linkTouchStart = null;
+                return false;
+              }
+              const t = te.touches[0];
+              const domSel = typeof window !== "undefined" ? window.getSelection() : null;
+              const hadDomRange = Boolean(domSel && domSel.rangeCount > 0 && !domSel.isCollapsed);
+              const sel = view.state.selection;
+              linkTouchStart = {
+                x: t.clientX,
+                y: t.clientY,
+                at: Date.now(),
+                hadRange: hadDomRange || !sel.empty,
+                el: anchor,
+              };
+              return false;
+            },
+            touchend: (view, event) => {
+              const onClick = this.options.onClick;
+              const start = linkTouchStart;
+              linkTouchStart = null;
+              if (!onClick || !start || start.hadRange) return false;
+              const te = event as TouchEvent;
+              if (te.changedTouches.length !== 1 || isSelectionClickSuppressed(view)) return false;
+              if (Date.now() - start.at > 350) return false;
+              const t = te.changedTouches[0];
+              const dx = t.clientX - start.x;
+              const dy = t.clientY - start.y;
+              if (dx * dx + dy * dy > 100) return false;
+              if (!openLinkAtAnchor(view, start.el, onClick)) return false;
+              te.preventDefault();
+              te.stopPropagation();
+              return true;
+            },
+            touchcancel: () => {
+              linkTouchStart = null;
+              return false;
+            },
             click: (view, event) => {
               const onClick = this.options.onClick;
               if (!onClick) return false;
@@ -477,27 +548,10 @@ export const LinkSource = Node.create<LinkSourceOptions>({
               if (domSel && domSel.rangeCount > 0 && !domSel.isCollapsed) return false;
               const anchor = (me.target as HTMLElement | null)?.closest?.("a") as HTMLAnchorElement | null;
               if (!anchor || anchor.classList.contains("wiki-link")) return false;
-              const hrefAttr = anchor.getAttribute("href");
-              if (!hrefAttr || hrefAttr === "#") return false;
 
-              let pos: number;
-              try {
-                pos = view.posAtDOM(anchor, 0);
-              } catch {
-                return false;
-              }
-              const seeded = findLinkRangeAt(
-                view.state.doc,
-                pos,
-                (anchor.textContent ?? "").length || 1,
-              );
-              if (!seeded) return false;
-              const run = extendRun(view.state.doc, seeded.from, seeded.to, seeded.href);
-              const text = view.state.doc.textBetween(run.from, run.to);
-
+              if (!openLinkAtAnchor(view, anchor, onClick)) return false;
               me.preventDefault();
               me.stopPropagation();
-              onClick({ text, href: seeded.href, from: run.from, to: run.to });
               return true;
             },
           },

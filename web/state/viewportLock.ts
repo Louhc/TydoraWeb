@@ -18,6 +18,14 @@ function isAppleTouchDevice(): boolean {
   return navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
 }
 
+/** 判定当前是否为 iPadOS / iOS 或粗指针触屏设备（统一各弹窗与输入控件判据） */
+export function isTouchDevice(): boolean {
+  if (typeof window === "undefined" || typeof document === "undefined") return false;
+  if (document.documentElement.dataset.iosViewport === "1") return true;
+  if (isAppleTouchDevice()) return true;
+  return Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+}
+
 const MODAL_BACKDROP_SELECTOR = [
   ".math-dialog-overlay",
   ".link-dialog-overlay",

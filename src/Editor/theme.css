@@ -1560,6 +1560,27 @@ html.platform-macos .tiptap-editor .tiptap {
   background: rgba(0, 0, 0, 0.78);
 }
 
+/* iPadOS / 粗指针触屏加大图片悬浮工具栏按钮与缩放手柄热区 */
+@media (pointer: coarse) {
+  .tiptap-editor .image-node-view .image-toolbar-btn {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 8px;
+    touch-action: manipulation;
+  }
+  .tiptap-editor .image-node-view .image-resize-handle {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+html[data-ios-viewport="1"] .tiptap-editor .image-node-view .image-toolbar-btn {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 8px;
+  touch-action: manipulation;
+}
+
 /* 图片源码编辑面板（图片上方悬浮，靠右与右上角源码按钮同侧） */
 .tiptap-editor .image-node-view .image-source-editor {
   position: absolute;

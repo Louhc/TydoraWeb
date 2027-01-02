@@ -31,6 +31,7 @@ import {
   filterLatexCompletions,
   type LatexCompletionItem,
 } from "./latexCompletions";
+import { isTouchDevice } from "../../state/viewportLock";
 
 const externalSync = Annotation.define<boolean>();
 const setErrorRangeEffect = StateEffect.define<{ from: number; to: number } | null>();
@@ -153,6 +154,7 @@ const AUTO_PAIR_CLOSE = new Set(["}", "]", ")"]);
 
 export interface LatexCodeEditorHandle {
   focus: () => void;
+  focusEnd: () => void;
   selectAll: () => void;
   insertSnippet: (insert: string, cursorOffset?: number) => void;
   applyFormatted: (formatted: string) => void;
@@ -314,6 +316,13 @@ const LatexCodeEditor = forwardRef<LatexCodeEditorHandle, LatexCodeEditorProps>(
       ref,
       () => ({
         focus: () => viewRef.current?.focus(),
+        focusEnd: () => {
+          const v = viewRef.current;
+          if (!v) return;
+          const end = v.state.doc.length;
+          v.dispatch({ selection: EditorSelection.cursor(end), scrollIntoView: true });
+          v.focus();
+        },
         selectAll: () => {
           const v = viewRef.current;
           if (!v) return;
@@ -366,6 +375,7 @@ const LatexCodeEditor = forwardRef<LatexCodeEditorHandle, LatexCodeEditorProps>(
       const lnComp = lineNumbersCompartmentRef.current;
       const phComp = placeholderCompartmentRef.current;
 
+      const useNativeSelection = isTouchDevice();
       const view = new EditorView({
         parent: hostRef.current!,
         state: EditorState.create({
@@ -374,7 +384,8 @@ const LatexCodeEditor = forwardRef<LatexCodeEditorHandle, LatexCodeEditorProps>(
             lnComp.of(
               showLineNumbersRef.current ? [lineNumbers(), highlightActiveLineGutter()] : [],
             ),
-            drawSelection(),
+            // iPadOS / 触屏关闭 drawSelection：避免 CodeMirror 自绘选区层与 Safari 原生蓝色选区叠加成双层选区
+            ...(useNativeSelection ? [] : [drawSelection()]),
             history(),
             bracketMatching(),
             latexStreamLanguage,

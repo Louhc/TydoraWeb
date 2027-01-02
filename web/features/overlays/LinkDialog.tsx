@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Check, ExternalLink, Link2, Unlink, X } from "lucide-react";
 import { decodePaperRef, PAPER_REF_SCHEME } from "@shared/paper-format";
 import { useModalDismiss } from "./useModalDismiss";
+import { isTouchDevice } from "../../state/viewportLock";
 
 export interface LinkDialogState {
   text: string;
@@ -77,7 +78,12 @@ export default function LinkDialog({
     const target = initialText.trim() && !initialHref.trim() ? hrefInputRef.current : textInputRef.current;
     if (!target) return;
     target.focus();
-    target.select();
+    if (isTouchDevice()) {
+      const len = target.value.length;
+      target.setSelectionRange(len, len);
+    } else {
+      target.select();
+    }
   }, [initialText, initialHref, readOnly]);
 
   const cleanHref = href.trim();

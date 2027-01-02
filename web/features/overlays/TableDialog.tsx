@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Table2, X } from "lucide-react";
 import { useModalDismiss } from "./useModalDismiss";
+import { isTouchDevice } from "../../state/viewportLock";
 
 export interface TableDialogState {
   rows: number;
@@ -55,7 +56,9 @@ export default function TableDialog({
     const el = rowsInputRef.current;
     if (!el) return;
     el.focus();
-    el.select();
+    if (!isTouchDevice()) {
+      el.select();
+    }
   }, []);
 
   const handleConfirm = useCallback(() => {

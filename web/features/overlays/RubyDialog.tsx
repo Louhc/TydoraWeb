@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Languages, Trash2, X } from "lucide-react";
 import { useModalDismiss } from "./useModalDismiss";
+import { isTouchDevice } from "../../state/viewportLock";
 
 export interface RubyDialogState {
   base: string;
@@ -48,7 +49,12 @@ export default function RubyDialog({
     const target = initialBase.trim() && !initialRt.trim() ? rtInputRef.current : baseInputRef.current;
     if (!target) return;
     target.focus();
-    target.select();
+    if (isTouchDevice()) {
+      const len = target.value.length;
+      target.setSelectionRange(len, len);
+    } else {
+      target.select();
+    }
   }, [initialBase, initialRt, readOnly]);
 
   const cleanBase = base.trim();
