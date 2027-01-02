@@ -5,10 +5,13 @@ import os from "node:os";
 import path from "node:path";
 import { build } from "esbuild";
 import {
+  createInitialDocumentBody,
   extractDocumentDate,
   extractFrontmatterTags,
+  extractLatexPreamble,
   extractLegacyBodyTags,
   extractTagsFromMarkdown,
+  isValidCustomFrontmatterKey,
   mergeLegacyTags,
   parseFrontmatter,
   parseFrontmatterDate,
@@ -233,4 +236,88 @@ test("SSG uses YAML date for published date, archive grouping and ordering, fall
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
+});
+
+test("createInitialDocumentBody writes initial properties, merges template frontmatter, and guards invalid keys", () => {
+  const normal = createInitialDocumentBody({
+    docType: "normal",
+    title: "新笔记",
+    properties: {
+      date: "2027-01-03",
+      tags: ["密码学", "学习笔记", "密码学"],
+      latex: "\\newcommand{\\Z}{\\mathbb{Z}}",
+      customFields: [
+        { key: "author", value: "Alice" },
+        { key: "title", value: "should-ignore" },
+        { key: "bad:key", value: "should-ignore" },
+      ],
+    },
+  });
+  assert.deepEqual(readDocumentMetadata(normal), { title: "新笔记", tags: ["密码学", "学习笔记"] });
+  assert.equal(extractDocumentDate(normal)?.date, "2027-01-03");
+  assert.equal(extractLatexPreamble(normal), "\\newcommand{\\Z}{\\mathbb{Z}}");
+  const parsedNormal = parseFrontmatter(normal);
+  assert.equal(parsedNormal.kind, "normal");
+  const authorField = parsedNormal.fields.find((f) => f.key === "author");
+  assert.equal(authorField?.kind === "scalar" ? authorField.value : null, "Alice");
+  assert.equal(parsedNormal.fields.some((f) => f.key === "bad:key"), false);
+
+  // 模板已含 Frontmatter：合并 tags 去重、覆盖同名标量 custom 字段、清空 date 时移除模板日期
+  const withTpl = createInitialDocumentBody({
+    docType: "normal",
+    title: "模板文章",
+    templateMd: "---\ntags: [模板标签, 共享]\ndate: 2025-01-01\nauthor: Old\n---\n\n正文内容",
+    properties: {
+      date: "",
+      tags: ["共享", "新标签"],
+      customFields: [{ key: "author", value: "Bob" }, { key: "status", value: "draft" }],
+    },
+  });
+  assert.deepEqual(readDocumentMetadata(withTpl), { title: "模板文章", tags: ["模板标签", "共享", "新标签"] });
+  assert.equal(extractDocumentDate(withTpl), null);
+  const parsedTpl = parseFrontmatter(withTpl);
+  assert.equal(parsedTpl.kind, "normal");
+  assert.equal(parsedTpl.fields.find((f) => f.key === "author")?.value, "Bob");
+  assert.equal(parsedTpl.fields.find((f) => f.key === "status")?.value, "draft");
+  assert.ok(withTpl.endsWith("\n\n正文内容"));
+
+  // 论文笔记同时支持 paperMeta 与公共属性
+  const paper = createInitialDocumentBody({
+    docType: "paper",
+    title: "论文精读",
+    paperMeta: {
+      title: "Zero-Knowledge Proofs",
+      authors: ["Alice", "Bob"],
+      year: 2026,
+      venue: "CRYPTO",
+      eprintId: "2026/0001",
+    },
+    properties: {
+      date: "2027-01-03",
+      tags: ["ZK"],
+    },
+  });
+  const parsedPaper = parseFrontmatter(paper);
+  assert.equal(parsedPaper.kind, "paper");
+  assert.equal(parsedPaper.paper.title, "Zero-Knowledge Proofs");
+  assert.deepEqual(parsedPaper.paper.authors, ["Alice", "Bob"]);
+  assert.equal(parsedPaper.paper.year, 2026);
+  assert.equal(parsedPaper.paper.venue, "CRYPTO");
+  assert.equal(parsedPaper.paper.eprintId, "2026/0001");
+  assert.deepEqual(readDocumentMetadata(paper), { title: "论文精读", tags: ["ZK"] });
+  assert.equal(extractDocumentDate(paper)?.date, "2027-01-03");
+
+  // 损坏模板围栏保持原样不破坏
+  const brokenTpl = "---\ntitle: unclosed\n正文";
+  assert.equal(
+    createInitialDocumentBody({ docType: "normal", title: "X", templateMd: brokenTpl, properties: { date: "2027-01-03" } }),
+    brokenTpl,
+  );
+
+  // isValidCustomFrontmatterKey 校验
+  assert.equal(isValidCustomFrontmatterKey("author"), true);
+  assert.equal(isValidCustomFrontmatterKey("tags"), false);
+  assert.equal(isValidCustomFrontmatterKey("paper"), false);
+  assert.equal(isValidCustomFrontmatterKey("theme", { isSlides: true }), false);
+  assert.equal(isValidCustomFrontmatterKey("theme", { isSlides: false }), true);
 });

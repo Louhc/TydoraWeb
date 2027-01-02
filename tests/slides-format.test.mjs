@@ -4,6 +4,8 @@ import { SLIDE_EXPORT_FIXTURES } from "./fixtures/slides-export.mjs";
 import {
   createInitialSlideDeck,
   createPaperMeta,
+  extractDocumentDate,
+  extractLatexPreamble,
   extractSlideTocFromMarkdown,
   isValidSlideBackground,
   parseFrontmatter,
@@ -408,4 +410,27 @@ test("slides export fixtures preserve independent page, source-line and legacy d
   assert.equal(empty.slides.length, 0);
   assert.deepEqual(empty.errors.map((error) => error.line), SLIDE_EXPORT_FIXTURES.emptyDeck.warnings);
   assert.match(empty.errors[0].message, /空白 Slide 已忽略/);
+});
+
+test("createInitialSlideDeck supports theme and initial document properties while guarding reserved slide keys", () => {
+  const md = createInitialSlideDeck("季度分享", {
+    theme: "dark",
+    date: "2027-01-03",
+    tags: ["分享", "技术"],
+    latex: "\\newcommand{\\R}{\\mathbb{R}}",
+    customFields: [
+      { key: "speaker", value: "Alice" },
+      { key: "theme", value: "light" },
+      { key: "type", value: "other" },
+    ],
+  });
+  const deck = parseSlideDeck(md);
+  assert.equal(deck.errors.length, 0);
+  assert.deepEqual(deck.meta, { theme: "dark", aspectRatio: "16:9" });
+  assert.deepEqual(readDocumentMetadata(md), { title: "季度分享", tags: ["分享", "技术"] });
+  assert.equal(extractDocumentDate(md)?.date, "2027-01-03");
+  assert.equal(extractLatexPreamble(md), "\\newcommand{\\R}{\\mathbb{R}}");
+  const parsed = parseFrontmatter(md);
+  assert.equal(parsed.kind, "slides");
+  assert.equal(parsed.fields.find((f) => f.key === "speaker")?.value, "Alice");
 });

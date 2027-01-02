@@ -776,10 +776,74 @@ export function mergeLegacyTags(md: string): string[] {
   return normalizeTags([...readDocumentMetadata(md).tags, ...extractLegacyBodyTags(md)]);
 }
 
+export const PUBLIC_FRONTMATTER_KEYS = new Set(["title", "date", "tags", "latex"]);
+
+export function isValidCustomFrontmatterKey(
+  key: string,
+  options?: { isSlides?: boolean },
+): boolean {
+  const k = key.trim();
+  if (!k || k !== key || !validFieldKey(k)) return false;
+  if (PUBLIC_FRONTMATTER_KEYS.has(k)) return false;
+  if (options?.isSlides && (k === "type" || k === "theme" || k === "aspectRatio")) return false;
+  return true;
+}
+
+export interface InitialCustomField {
+  key: string;
+  value: string;
+}
+
+export interface InitialDocumentProperties {
+  date?: string;
+  tags?: readonly string[];
+  latex?: string;
+  customFields?: readonly InitialCustomField[];
+}
+
+/** 将新建文档时用户填写的公共与自定义属性合并写入已有合法 Frontmatter 中 */
+export function applyInitialProperties(
+  md: string,
+  props?: InitialDocumentProperties,
+  options?: { isSlides?: boolean },
+): string {
+  if (!props) return md;
+  const extracted = extractRawFrontmatterBlock(md);
+  if (!extracted) return md;
+  let raw = extracted.raw;
+  if (parseFrontmatter(raw).kind === "invalid") return md;
+
+  if (props.tags && props.tags.length > 0) {
+    const existingTags = readDocumentMetadata(raw).tags;
+    raw = patchDocumentMetadata(raw, { tags: normalizeTags([...existingTags, ...props.tags]) });
+  }
+  if (props.date !== undefined) {
+    raw = patchFrontmatterDate(raw, props.date);
+  }
+  if (props.latex !== undefined && props.latex.trim()) {
+    raw = patchFrontmatterLatex(raw, props.latex);
+  }
+  if (props.customFields && props.customFields.length > 0) {
+    for (const item of props.customFields) {
+      const k = item.key.trim();
+      if (!isValidCustomFrontmatterKey(k, options)) continue;
+      const found = findField(raw, k);
+      if (found) {
+        if (found.field.kind === "scalar") {
+          raw = patchFrontmatterScalar(raw, k, item.value.trim());
+        }
+      } else {
+        raw = addFrontmatterField(raw, k, item.value.trim());
+      }
+    }
+  }
+  return raw + extracted.rest;
+}
+
 /**
  * 新建文档的初始正文：Normal 与 Paper 都带顶层 `title` 与 `tags`。
- * - 模板自带围栏时合并公共字段，不产生嵌套或重复 YAML 块；模板已填的 `tags` 原样保留。
- * - Paper 保留完整 `paper` JSON schema，`paper.title` 留空，与笔记标题互不覆盖。
+ * - 模板自带围栏时合并公共字段，不产生嵌套或重复 YAML 块；模板已填的 `tags` 原样保留并与新建标签合并去重。
+ * - Paper 保留完整 `paper` JSON schema，`paper.title` 留空（或使用传入值），与笔记标题互不覆盖。
  * - 模板围栏损坏时整份保持原样，绝不另起一个 YAML 块包裹原文。
  */
 export function createInitialDocumentBody(input: {
@@ -787,10 +851,14 @@ export function createInitialDocumentBody(input: {
   title: string;
   templateMd?: string;
   paperMeta?: Partial<Omit<PaperMeta, "schema" | "readingProgress">>;
+  properties?: InitialDocumentProperties;
 }): string {
   const body = input.templateMd || "";
   if (/^[^\S\n]*---[ \t]*\r?(?:\n|$)/.test(body) && !extractRawFrontmatterBlock(body)) return body;
-  const withMetadata = patchDocumentMetadata(body, { title: input.title.trim() });
+  let withMetadata = patchDocumentMetadata(body, { title: input.title.trim() });
+  if (input.properties) {
+    withMetadata = applyInitialProperties(withMetadata, input.properties);
+  }
   if (input.docType !== "paper") return withMetadata;
   const basePaper = createPaperMeta("");
   return setPaperMeta(withMetadata, {

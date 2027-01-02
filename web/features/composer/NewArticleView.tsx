@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Calendar,
   Check,
+  ChevronDown,
+  ChevronRight,
   Download,
   FilePlus2,
   FileText,
@@ -12,22 +16,35 @@ import {
   Folder,
   FolderPlus,
   Loader2,
+  Pencil,
   Plus,
   Presentation,
   RotateCcw,
+  Sigma,
   SlidersHorizontal,
   X,
 } from "lucide-react";
 import { validateSlug } from "@shared/tydora-format";
-import { createInitialSlideDeck } from "@shared/slides-format";
-import { createInitialDocumentBody } from "@shared/frontmatter-format";
+import { createInitialSlideDeck, SLIDE_THEMES, type SlideTheme } from "@shared/slides-format";
+import {
+  createInitialDocumentBody,
+  isValidCustomFrontmatterKey,
+  PUBLIC_FRONTMATTER_KEYS,
+  type InitialCustomField,
+  type InitialDocumentProperties,
+} from "@shared/frontmatter-format";
+import { normalizeIacrEprintId } from "@shared/paper-format";
+import { parseLatexPreamble } from "@shared/latex-preamble";
 import { notesApi, type NoteSummary, type ResolvedPaperMetadata } from "../../api/notesApi";
 import { renderTemplateContent, type ArticleTemplate } from "../../state/useTemplates";
+import ChipEditor from "../frontmatter/ChipEditor";
+import LatexPreambleDialog from "../frontmatter/LatexPreambleDialog";
 import TemplateEditorForm from "../settings/TemplateEditorForm";
 
 interface NewArticleViewProps {
   notes: NoteSummary[];
   folders?: string[];
+  existingTags?: ReadonlyArray<string>;
   initialDir?: string;
   initialTitle?: string;
   canCancel: boolean;
@@ -43,6 +60,15 @@ interface NewArticleViewProps {
     pdfFile: File | null;
     paperImport: { source: "iacr" | "arxiv"; id: string } | null;
   }) => Promise<boolean>;
+}
+
+/** 获取本机当前日期（YYYY-MM-DD） */
+function getLocalTodayDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 /** 从标题生成默认 slug 片段（保留中文与空格，剔除非法路径字符） */
@@ -88,6 +114,7 @@ function extractExistingDirs(notes: NoteSummary[]): string[] {
 export default function NewArticleView({
   notes,
   folders = [],
+  existingTags = [],
   initialDir = "",
   initialTitle = "",
   canCancel,
@@ -114,6 +141,24 @@ export default function NewArticleView({
   const [importedPaper, setImportedPaper] = useState<ResolvedPaperMetadata | null>(null);
   const [autoDownloadPdf, setAutoDownloadPdf] = useState(true);
   const lastImportedTitleRef = useRef("");
+  const [paperTitle, setPaperTitle] = useState("");
+  const [paperAuthors, setPaperAuthors] = useState<string[]>([]);
+  const [paperYear, setPaperYear] = useState("");
+  const [paperVenue, setPaperVenue] = useState("");
+  const [paperEprintId, setPaperEprintId] = useState("");
+  const [paperDoi, setPaperDoi] = useState("");
+  const [paperArxivId, setPaperArxivId] = useState("");
+  const [paperMetaOpen, setPaperMetaOpen] = useState(false);
+  const [slideTheme, setSlideTheme] = useState<SlideTheme>("auto");
+  const [tags, setTags] = useState<string[]>([]);
+  const [docDate, setDocDate] = useState(() => getLocalTodayDate());
+  const [latexPreamble, setLatexPreamble] = useState("");
+  const [latexDialogOpen, setLatexDialogOpen] = useState(false);
+  const [customFields, setCustomFields] = useState<InitialCustomField[]>([]);
+  const [customKeyDraft, setCustomKeyDraft] = useState("");
+  const [customValueDraft, setCustomValueDraft] = useState("");
+  const [customFieldError, setCustomFieldError] = useState("");
+  const [morePropsOpen, setMorePropsOpen] = useState(false);
   const [templateId, setTemplateId] = useState("");
   const [inlineCreateOpen, setInlineCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -122,6 +167,17 @@ export default function NewArticleView({
   const titleInputRef = useRef<HTMLInputElement>(null);
   const customDirInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
+
+  const resetPaperFields = () => {
+    setPaperTitle("");
+    setPaperAuthors([]);
+    setPaperYear("");
+    setPaperVenue("");
+    setPaperEprintId("");
+    setPaperDoi("");
+    setPaperArxivId("");
+    setPaperMetaOpen(false);
+  };
 
   // 新建页始终以空白为默认；已选模板被删除时回到空白。
   useEffect(() => {
@@ -144,6 +200,17 @@ export default function NewArticleView({
     setImportedPaper(null);
     setAutoDownloadPdf(true);
     lastImportedTitleRef.current = "";
+    resetPaperFields();
+    setSlideTheme("auto");
+    setTags([]);
+    setDocDate(getLocalTodayDate());
+    setLatexPreamble("");
+    setLatexDialogOpen(false);
+    setCustomFields([]);
+    setCustomKeyDraft("");
+    setCustomValueDraft("");
+    setCustomFieldError("");
+    setMorePropsOpen(false);
     setTemplateId("");
     setSubmitting(false);
     setCreateError("");
@@ -161,6 +228,7 @@ export default function NewArticleView({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if (latexDialogOpen) return;
       if (inlineCreateOpen) {
         e.preventDefault();
         setInlineCreateOpen(false);
@@ -179,7 +247,7 @@ export default function NewArticleView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canCancel, customDirOpen, inlineCreateOpen, onCancel]);
+  }, [canCancel, customDirOpen, inlineCreateOpen, latexDialogOpen, onCancel]);
 
   const existingDirs = useMemo(() => {
     const base = extractExistingDirs(notes);
@@ -270,27 +338,94 @@ export default function NewArticleView({
   }, [docType, selectedTemplate, resolvedTitle, finalSlug, dir]);
 
   const documentTitle = resolvedTitle || (docType === "slides" ? "未命名演示" : "未命名文章");
+  const todayDate = getLocalTodayDate();
+  const isTodayDate = docDate === todayDate;
+
+  const parsedLatex = useMemo(() => parseLatexPreamble(latexPreamble), [latexPreamble]);
+  const latexSummary = useMemo(() => {
+    if (!latexPreamble.trim()) return "";
+    const parts: string[] = [];
+    if (parsedLatex.macroCount > 0) parts.push(`${parsedLatex.macroCount} 个宏`);
+    if (parsedLatex.enabledPackages.length > 0) parts.push(`${parsedLatex.enabledPackages.length} 个兼容包`);
+    return parts.length > 0 ? parts.join(" · ") : "已配置导言区";
+  }, [latexPreamble, parsedLatex]);
+  const latexHasWarning =
+    parsedLatex.unsupportedPackages.length > 0 || parsedLatex.warnings.length > 0;
+
+  const initialProperties = useMemo<InitialDocumentProperties>(
+    () => ({
+      date: docDate,
+      tags,
+      latex: latexPreamble,
+      customFields,
+    }),
+    [docDate, tags, latexPreamble, customFields],
+  );
+
+  const paperMetaPayload = useMemo(() => {
+    if (docType !== "paper") return undefined;
+    const trimmedYear = paperYear.trim();
+    const yearNum = /^\d{1,4}$/.test(trimmedYear) ? Number(trimmedYear) : null;
+    const eprint = normalizeIacrEprintId(paperEprintId);
+    const hasAny =
+      Boolean(paperTitle.trim()) ||
+      paperAuthors.length > 0 ||
+      yearNum !== null ||
+      Boolean(paperVenue.trim()) ||
+      Boolean(paperDoi.trim()) ||
+      Boolean(paperArxivId.trim()) ||
+      Boolean(eprint);
+    if (!hasAny) return undefined;
+    return {
+      title: paperTitle.trim(),
+      authors: paperAuthors,
+      year: yearNum,
+      venue: paperVenue.trim(),
+      doi: paperDoi.trim(),
+      arxivId: paperArxivId.trim(),
+      eprintId: eprint,
+    };
+  }, [docType, paperTitle, paperAuthors, paperYear, paperVenue, paperDoi, paperArxivId, paperEprintId]);
+
   const initialMd = useMemo(
     () => docType === "slides"
-      ? createInitialSlideDeck(documentTitle)
+      ? createInitialSlideDeck(documentTitle, {
+        theme: slideTheme,
+        aspectRatio: "16:9",
+        ...initialProperties,
+      })
       : createInitialDocumentBody({
         docType,
         title: documentTitle,
         templateMd: previewMd,
-        paperMeta: docType === "paper" && importedPaper
-          ? {
-            title: importedPaper.title,
-            authors: importedPaper.authors,
-            year: importedPaper.year,
-            venue: importedPaper.venue,
-            doi: importedPaper.doi,
-            arxivId: importedPaper.arxivId,
-            eprintId: importedPaper.eprintId,
-          }
-          : undefined,
+        paperMeta: paperMetaPayload,
+        properties: initialProperties,
       }),
-    [docType, documentTitle, previewMd, importedPaper],
+    [docType, documentTitle, slideTheme, initialProperties, previewMd, paperMetaPayload],
   );
+
+  const handleAddCustomField = () => {
+    const key = customKeyDraft.trim();
+    if (PUBLIC_FRONTMATTER_KEYS.has(key)) {
+      setCustomFieldError("请使用上方公共字段");
+      return;
+    }
+    if (docType === "slides" && (key === "type" || key === "theme" || key === "aspectRatio")) {
+      setCustomFieldError("请使用上方 Slides 专属配置");
+      return;
+    }
+    if (
+      !isValidCustomFrontmatterKey(key, { isSlides: docType === "slides" }) ||
+      customFields.some((item) => item.key === key)
+    ) {
+      setCustomFieldError("属性名称为空、重复或包含无效字符");
+      return;
+    }
+    setCustomFields((prev) => [...prev, { key, value: customValueDraft.trim() }]);
+    setCustomKeyDraft("");
+    setCustomValueDraft("");
+    setCustomFieldError("");
+  };
 
   const handleResolvePaper = async () => {
     const q = paperQuery.trim();
@@ -301,6 +436,14 @@ export default function NewArticleView({
       const paper = await notesApi.resolvePaperMetadata(q);
       setImportedPaper(paper);
       setAutoDownloadPdf(paper.pdfAvailable);
+      setPaperTitle(paper.title || "");
+      setPaperAuthors(paper.authors || []);
+      setPaperYear(paper.year != null ? String(paper.year) : "");
+      setPaperVenue(paper.venue || "");
+      setPaperEprintId(paper.eprintId || "");
+      setPaperDoi(paper.doi || "");
+      setPaperArxivId(paper.arxivId || "");
+      setPaperMetaOpen(true);
       if (paper.title && (!title.trim() || title.trim() === lastImportedTitleRef.current)) {
         setTitle(paper.title);
       }
@@ -419,136 +562,14 @@ export default function NewArticleView({
 
         {/* 元数据与路径行内配置区（贴合画布，无外框弹窗感） */}
         <div className="space-y-5">
-          {/* 1. 存放目录：单行路径栏，按资源管理器方式逐级浏览 */}
-          <div className="space-y-2">
-            <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
-              存放目录
-            </div>
-            <div className="flex flex-wrap items-center gap-1 min-h-10 px-2 py-1 rounded-lg bg-[var(--bg-secondary)] border border-t-border/45 min-w-0">
-              <div className="flex items-center gap-0.5 min-w-0 flex-1 overflow-x-auto whitespace-nowrap scrollbar-thin">
-                <button
-                  type="button"
-                  onClick={() => setDir("")}
-                  className={`shrink-0 px-2 py-1 rounded-md text-xs inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                    dir === ""
-                      ? "bg-[var(--bg-surface)] text-[var(--accent)] font-medium"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  <Folder className="w-3 h-3" />
-                  根目录
-                </button>
-                {dir.split("/").filter(Boolean).map((part, index, parts) => {
-                  const path = parts.slice(0, index + 1).join("/");
-                  return (
-                    <span key={path} className="inline-flex items-center shrink-0">
-                      <ArrowRight className="w-3 h-3 text-[var(--text-tertiary)]" />
-                      <button
-                        type="button"
-                        onClick={() => setDir(path)}
-                        className={`px-2 py-1 rounded-md text-xs inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                          path === dir
-                            ? "bg-[var(--bg-surface)] text-[var(--accent)] font-medium"
-                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-                        }`}
-                        title={path}
-                      >
-                        <Folder className="w-3 h-3" />
-                        {part}
-                      </button>
-                    </span>
-                  );
-                })}
-              </div>
-
-              <select
-                aria-label="浏览子目录"
-                value=""
-                onChange={(e) => {
-                  if (e.target.value) setDir(e.target.value);
-                }}
-                disabled={childDirs.length === 0}
-                className="h-7 max-w-[8rem] shrink-0 rounded-md bg-[var(--bg-surface)] border border-t-border/45 px-1.5 text-[11px] text-[var(--text-secondary)] outline-none hover:text-[var(--text-primary)] focus:border-[var(--accent)] disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <option value="">{childDirs.length ? "进入子目录…" : "无子目录"}</option>
-                {childDirs.map((child) => (
-                  <option key={child} value={child}>
-                    {child.slice(dir ? dir.length + 1 : 0)}
-                  </option>
-                ))}
-              </select>
-
-              {customDirOpen ? (
-                <div className="inline-flex w-full sm:w-auto items-center justify-between gap-1 px-1.5 py-1 rounded-md bg-[var(--bg-surface)] border border-t-accent/60 shrink-0">
-                  <FolderPlus className="w-3 h-3 text-[var(--accent)] shrink-0" />
-                  <input
-                    ref={customDirInputRef}
-                    type="text"
-                    value={customDirDraft}
-                    aria-label="新目录路径"
-                    aria-invalid={Boolean(customDirError)}
-                    onChange={(e) => {
-                      setCustomDirDraft(e.target.value);
-                      setCustomDirError("");
-                    }}
-                    onBlur={confirmCustomDir}
-                    onKeyDown={(e) => {
-                      if (e.nativeEvent.isComposing) return;
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        confirmCustomDir();
-                      } else if (e.key === "Escape") {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setCustomDirOpen(false);
-                        setCustomDirDraft("");
-                      }
-                    }}
-                    placeholder="新目录"
-                    className="w-28 sm:w-32 bg-transparent border-0 outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
-                  />
-                  <button
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      confirmCustomDir();
-                    }}
-                    title="确认目录"
-                    aria-label="确认目录"
-                    className="p-0.5 rounded text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                  >
-                    <Check className="w-3 h-3" />
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setCustomDirOpen(true)}
-                  title="新建目录"
-                  aria-label="新建目录"
-                  className="p-1.5 rounded-md text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
-                >
-                  <FolderPlus className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-            {customDirError && (
-              <div role="alert" data-custom-dir-error="1" className="flex items-center gap-1.5 text-[11px] text-[var(--danger)]">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>{customDirError}</span>
-              </div>
-            )}
-          </div>
-
-          {/* 2. 文章路径（Slug） */}
-          <div className="space-y-2">
+          {/* 1. 保存路径：目录面包屑与文章文件名一体化路径栏 */}
+          <div className="space-y-2" data-save-path-section="1">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="tydora-new-slug"
                 className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider"
               >
-                文章路径（Slug）
+                保存路径
               </label>
               {slugTouched && (
                 <button
@@ -566,41 +587,164 @@ export default function NewArticleView({
             </div>
 
             <div
-              className={`flex items-center h-10 px-3 rounded-lg bg-[var(--bg-secondary)] border transition-colors ${
+              className={`flex flex-wrap items-center gap-x-1 gap-y-1.5 min-h-10 px-2 py-1.5 rounded-lg bg-[var(--bg-secondary)] border transition-colors min-w-0 ${
                 validation.kind === "invalid" || validation.kind === "duplicate"
                   ? "border-t-danger/70"
                   : "border-t-border/45 focus-within:border-[var(--accent)]"
               }`}
             >
-              {dir && (
-                <span data-slug-dir={dir} className="font-mono text-xs text-[var(--text-tertiary)] shrink-0 select-none">
-                  {dir}/
-                </span>
-              )}
-              <input
-                id="tydora-new-slug"
-                type="text"
-                value={slugTouched ? slugPart : slugSegmentFromTitle(title)}
-                onChange={(e) => {
-                  setSlugTouched(true);
-                  setSlugPart(e.target.value);
-                  setCreateError("");
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    void handleSubmit();
-                  }
-                }}
-                disabled={submitting}
-                spellCheck={false}
-                placeholder={dir ? "文章文件名（支持中文）" : "文章路径（可含中文或 子目录/名称）"}
-                className="flex-1 min-w-0 bg-transparent border-0 outline-none font-mono text-xs text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-tertiary)] disabled:opacity-60"
-              />
-              <span className="font-mono text-[11px] text-[var(--text-tertiary)] shrink-0 pl-2 select-none">
-                .tydora
+              {/* 目录面包屑 + 子目录切换 + 内联新建目录 */}
+              <div
+                data-slug-dir={dir || undefined}
+                className="flex flex-wrap items-center gap-1 max-w-full min-w-0"
+              >
+                <div className="flex items-center gap-0.5 max-w-full overflow-x-auto whitespace-nowrap scrollbar-thin">
+                  <button
+                    type="button"
+                    onClick={() => setDir("")}
+                    className={`shrink-0 px-2 py-1 rounded-md text-xs inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                      dir === ""
+                        ? "bg-[var(--bg-surface)] text-[var(--accent)] font-medium"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    <Folder className="w-3 h-3" />
+                    根目录
+                  </button>
+                  {dir.split("/").filter(Boolean).map((part, index, parts) => {
+                    const path = parts.slice(0, index + 1).join("/");
+                    return (
+                      <span key={path} className="inline-flex items-center shrink-0">
+                        <ChevronRight className="w-3 h-3 text-[var(--text-tertiary)]" />
+                        <button
+                          type="button"
+                          onClick={() => setDir(path)}
+                          className={`px-2 py-1 rounded-md text-xs inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                            path === dir
+                              ? "bg-[var(--bg-surface)] text-[var(--accent)] font-medium"
+                              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                          }`}
+                          title={path}
+                        >
+                          <Folder className="w-3 h-3" />
+                          {part}
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+
+                <select
+                  aria-label="浏览子目录"
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) setDir(e.target.value);
+                  }}
+                  disabled={childDirs.length === 0}
+                  className="h-7 max-w-[7.5rem] shrink-0 rounded-md bg-[var(--bg-surface)] border border-t-border/45 px-1.5 text-[11px] text-[var(--text-secondary)] outline-none hover:text-[var(--text-primary)] focus:border-[var(--accent)] disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <option value="">{childDirs.length ? "子目录…" : "无子目录"}</option>
+                  {childDirs.map((child) => (
+                    <option key={child} value={child}>
+                      {child.slice(dir ? dir.length + 1 : 0)}
+                    </option>
+                  ))}
+                </select>
+
+                {customDirOpen ? (
+                  <div className="inline-flex items-center gap-1 px-1.5 py-0.5 h-7 rounded-md bg-[var(--bg-surface)] border border-t-accent/60 shrink-0">
+                    <FolderPlus className="w-3 h-3 text-[var(--accent)] shrink-0" />
+                    <input
+                      ref={customDirInputRef}
+                      type="text"
+                      value={customDirDraft}
+                      aria-label="新目录路径"
+                      aria-invalid={Boolean(customDirError)}
+                      onChange={(e) => {
+                        setCustomDirDraft(e.target.value);
+                        setCustomDirError("");
+                      }}
+                      onBlur={confirmCustomDir}
+                      onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing) return;
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          confirmCustomDir();
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setCustomDirOpen(false);
+                          setCustomDirDraft("");
+                        }
+                      }}
+                      placeholder="新目录"
+                      className="w-24 sm:w-28 bg-transparent border-0 outline-none text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+                    />
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        confirmCustomDir();
+                      }}
+                      title="确认目录"
+                      aria-label="确认目录"
+                      className="p-0.5 rounded text-[var(--accent)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <Check className="w-3 h-3" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setCustomDirOpen(true)}
+                    title="新建目录"
+                    aria-label="新建目录"
+                    className="p-1.5 rounded-md text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+                  >
+                    <FolderPlus className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <span className="font-mono text-xs text-[var(--text-tertiary)] select-none px-0.5 shrink-0">
+                /
               </span>
+
+              {/* 文件名（Slug）输入 + .tydora 后缀 */}
+              <div className="flex items-center flex-1 min-w-[160px] h-7 px-1">
+                <input
+                  id="tydora-new-slug"
+                  type="text"
+                  value={slugTouched ? slugPart : slugSegmentFromTitle(title)}
+                  onChange={(e) => {
+                    setSlugTouched(true);
+                    setSlugPart(e.target.value);
+                    setCreateError("");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      void handleSubmit();
+                    }
+                  }}
+                  disabled={submitting}
+                  spellCheck={false}
+                  placeholder={dir ? "文章文件名（支持中文）" : "文件名（可含中文或 子目录/名称）"}
+                  className="flex-1 min-w-0 bg-transparent border-0 outline-none font-mono text-xs text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-tertiary)] disabled:opacity-60"
+                />
+                <span className="font-mono text-[11px] text-[var(--text-tertiary)] shrink-0 pl-1.5 select-none">
+                  .tydora
+                </span>
+              </div>
             </div>
+
+            {customDirError && (
+              <div role="alert" data-custom-dir-error="1" className="flex items-center gap-1.5 text-[11px] text-[var(--danger)]">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{customDirError}</span>
+              </div>
+            )}
 
             {/* 实时内联校验提示 */}
             {validation.kind !== "empty" && (
@@ -665,8 +809,14 @@ export default function NewArticleView({
                           setPaperQuery("");
                           setPaperImportError("");
                           setImportedPaper(null);
+                          resetPaperFields();
                         }
-                        if (item.id === "slides") setTemplateId("");
+                        if (item.id === "slides") {
+                          setTemplateId("");
+                          setCustomFields((prev) =>
+                            prev.filter((f) => !["type", "theme", "aspectRatio"].includes(f.key)),
+                          );
+                        }
                       }}
                       disabled={submitting}
                       className="sr-only"
@@ -780,6 +930,7 @@ export default function NewArticleView({
                           onClick={() => {
                             setImportedPaper(null);
                             setPaperImportError("");
+                            resetPaperFields();
                           }}
                           disabled={submitting}
                           className="p-1 rounded text-[var(--text-tertiary)] hover:text-[var(--danger)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
@@ -864,14 +1015,410 @@ export default function NewArticleView({
                     </div>
                   )}
                 </div>
+
+                {/* 可选手动填写或微调论文元数据 */}
+                <div className="border-t border-t-border/35 pt-2.5 space-y-2.5" data-paper-meta-section="1">
+                  <button
+                    type="button"
+                    data-paper-meta-toggle="1"
+                    aria-expanded={paperMetaOpen}
+                    onClick={() => setPaperMetaOpen((v) => !v)}
+                    className="w-full flex items-center justify-between gap-2 text-left text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {paperMetaOpen ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-[var(--text-tertiary)]" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-[var(--text-tertiary)]" />
+                      )}
+                      <span>论文元数据（标题 / 作者 / 年份 / 会议 / 编号）</span>
+                    </span>
+                    <span className="text-[10.5px] font-normal text-[var(--text-tertiary)]">
+                      {paperMetaPayload ? "已填写" : "可选"}
+                    </span>
+                  </button>
+
+                  {paperMetaOpen && (
+                    <div className="space-y-2.5 pt-1" data-paper-meta-fields="1">
+                      <div className="space-y-1">
+                        <label htmlFor="tydora-new-paper-title" className="block text-[11px] text-[var(--text-tertiary)]">
+                          原论文标题
+                        </label>
+                        <input
+                          id="tydora-new-paper-title"
+                          type="text"
+                          value={paperTitle}
+                          onChange={(e) => setPaperTitle(e.target.value)}
+                          disabled={submitting}
+                          placeholder="留空则稍后在属性面板填写"
+                          className="w-full h-8 px-2.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/45 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="space-y-1">
+                          <label htmlFor="tydora-new-paper-year" className="block text-[11px] text-[var(--text-tertiary)]">
+                            年份
+                          </label>
+                          <input
+                            id="tydora-new-paper-year"
+                            type="text"
+                            inputMode="numeric"
+                            value={paperYear}
+                            onChange={(e) => {
+                              if (/^\d{0,4}$/.test(e.target.value)) setPaperYear(e.target.value);
+                            }}
+                            disabled={submitting}
+                            placeholder="例如 2026"
+                            className="w-full h-8 px-2.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/45 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label htmlFor="tydora-new-paper-venue" className="block text-[11px] text-[var(--text-tertiary)]">
+                            会议 / 期刊
+                          </label>
+                          <input
+                            id="tydora-new-paper-venue"
+                            type="text"
+                            value={paperVenue}
+                            onChange={(e) => setPaperVenue(e.target.value)}
+                            disabled={submitting}
+                            placeholder="例如 CRYPTO / Eurocrypt / IEEE S&P"
+                            className="w-full h-8 px-2.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/45 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <span className="block text-[11px] text-[var(--text-tertiary)]">作者</span>
+                        <ChipEditor
+                          items={paperAuthors}
+                          onChange={setPaperAuthors}
+                          addLabel="+ 输入作者后回车或逗号分隔"
+                          disabled={submitting}
+                          inputTestId="new-paper-authors"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div className="space-y-1">
+                          <label htmlFor="tydora-new-paper-eprint" className="block text-[11px] text-[var(--text-tertiary)]">
+                            IACR ePrint
+                          </label>
+                          <input
+                            id="tydora-new-paper-eprint"
+                            type="text"
+                            value={paperEprintId}
+                            onChange={(e) => setPaperEprintId(e.target.value)}
+                            disabled={submitting}
+                            spellCheck={false}
+                            placeholder="2025/1234"
+                            className="w-full h-8 px-2.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/45 text-xs font-mono text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label htmlFor="tydora-new-paper-doi" className="block text-[11px] text-[var(--text-tertiary)]">
+                            DOI
+                          </label>
+                          <input
+                            id="tydora-new-paper-doi"
+                            type="text"
+                            value={paperDoi}
+                            onChange={(e) => setPaperDoi(e.target.value)}
+                            disabled={submitting}
+                            spellCheck={false}
+                            placeholder="10.1007/..."
+                            className="w-full h-8 px-2.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/45 text-xs font-mono text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label htmlFor="tydora-new-paper-arxiv" className="block text-[11px] text-[var(--text-tertiary)]">
+                            arXiv
+                          </label>
+                          <input
+                            id="tydora-new-paper-arxiv"
+                            type="text"
+                            value={paperArxivId}
+                            onChange={(e) => setPaperArxivId(e.target.value)}
+                            disabled={submitting}
+                            spellCheck={false}
+                            placeholder="2601.12345"
+                            className="w-full h-8 px-2.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/45 text-xs font-mono text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {docType === "slides" && (
+              <div
+                data-slides-config="1"
+                className="rounded-lg border border-t-border/40 px-3 py-3 grid grid-cols-1 sm:grid-cols-2 gap-3"
+              >
+                <label className="space-y-1">
+                  <span className="block text-[11px] text-[var(--text-tertiary)]">Slides 主题</span>
+                  <select
+                    aria-label="Slides 主题"
+                    data-new-slide-theme="1"
+                    value={slideTheme}
+                    disabled={submitting}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      if ((SLIDE_THEMES as readonly string[]).includes(next)) {
+                        setSlideTheme(next as SlideTheme);
+                      }
+                    }}
+                    className="w-full h-8 px-2.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/45 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+                  >
+                    <option value="auto">自动（跟随网站）</option>
+                    <option value="light">浅色</option>
+                    <option value="dark">深色</option>
+                  </select>
+                </label>
+                <div className="space-y-1">
+                  <span className="block text-[11px] text-[var(--text-tertiary)]">页面比例</span>
+                  <div className="h-8 px-2.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/45 text-xs text-[var(--text-secondary)] flex items-center">
+                    16:9（标准宽屏）
+                  </div>
+                </div>
               </div>
             )}
           </fieldset>
 
-          {/* 4. 可选自定义模板；Slides 使用无歧义的内置初始页 */}
+          {/* 4. 文档属性（常显标签与发布日期；高级属性按需展开） */}
+          <div className="space-y-3" data-new-doc-properties="1">
+            <div className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
+              文档属性
+            </div>
+
+            <div className="rounded-lg border border-t-border/45 bg-t-panel/40 px-3.5 py-3.5 space-y-3.5">
+              {/* 发布日期：默认今天，按钮随是否为今天在「清空日期」/「设为今天」间切换 */}
+              <div className="space-y-1.5" data-new-prop="date">
+                <label
+                  htmlFor="tydora-new-date"
+                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-[var(--text-tertiary)]" />
+                  <span>发布日期</span>
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id="tydora-new-date"
+                    type="date"
+                    data-new-date-input="1"
+                    value={docDate}
+                    disabled={submitting}
+                    onChange={(e) => setDocDate(e.target.value)}
+                    className="h-9 px-2.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/45 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+                  />
+                  <button
+                    type="button"
+                    data-new-date-toggle="1"
+                    disabled={submitting}
+                    onClick={() => setDocDate(isTodayDate ? "" : todayDate)}
+                    className="h-9 px-2.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/45 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-t-accent/50 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    {isTodayDate ? "清空日期" : "设为今天"}
+                  </button>
+                  {!docDate && (
+                    <span className="text-[11px] text-[var(--text-tertiary)]">
+                      留空则发布时使用更新时间
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* 标签 */}
+              <div className="space-y-1.5" data-new-prop="tags">
+                <span className="block text-[11px] font-medium text-[var(--text-secondary)]">
+                  标签
+                </span>
+                <ChipEditor
+                  items={tags}
+                  onChange={setTags}
+                  addLabel="+ 输入标签后回车或逗号分隔"
+                  disabled={submitting}
+                  suggestions={existingTags}
+                  inputTestId="new-doc-tags"
+                />
+              </div>
+
+              {/* 更多属性（LaTeX 导言区 + 自定义属性），默认折叠 */}
+              <div className="border-t border-t-border/35 pt-2.5">
+                <button
+                  type="button"
+                  data-more-props-toggle="1"
+                  aria-expanded={morePropsOpen}
+                  onClick={() => setMorePropsOpen((v) => !v)}
+                  className="w-full flex items-center justify-between gap-2 text-left text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    {morePropsOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-[var(--text-tertiary)]" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-[var(--text-tertiary)]" />
+                    )}
+                    <span>更多属性（LaTeX 导言区 / 自定义属性）</span>
+                  </span>
+                  {(latexPreamble.trim() || customFields.length > 0) && (
+                    <span className="text-[10.5px] font-normal text-[var(--accent)]">
+                      {[
+                        latexPreamble.trim() ? "已设导言区" : "",
+                        customFields.length > 0 ? `${customFields.length} 项自定义` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  )}
+                </button>
+
+                {morePropsOpen && (
+                  <div className="mt-3 space-y-3.5" data-more-props-body="1">
+                    {/* LaTeX 导言区 */}
+                    <div className="space-y-1.5" data-new-prop="latex">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-[var(--text-tertiary)]">LaTeX 导言区</span>
+                        {latexPreamble.trim() && !submitting && (
+                          <button
+                            type="button"
+                            onClick={() => setLatexPreamble("")}
+                            className="text-[11px] text-[var(--text-tertiary)] hover:text-[var(--danger)] transition-colors cursor-pointer"
+                          >
+                            清空
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        data-new-latex-trigger="1"
+                        disabled={submitting}
+                        onClick={() => setLatexDialogOpen(true)}
+                        className={`fm-latex-trigger ${latexPreamble.trim() ? "has-value" : ""}`}
+                      >
+                        <Sigma size={13} aria-hidden="true" />
+                        <span className="fm-latex-trigger-text">
+                          {latexSummary || "编辑 LaTeX 导言区…"}
+                        </span>
+                        {latexHasWarning && (
+                          <AlertTriangle size={12} className="fm-latex-trigger-warn" aria-label="存在导言区警告" />
+                        )}
+                        <Pencil size={11} className="fm-latex-trigger-edit" aria-hidden="true" />
+                      </button>
+                      <LatexPreambleDialog
+                        open={latexDialogOpen}
+                        value={latexPreamble}
+                        disabled={submitting}
+                        onSave={(nextVal) => setLatexPreamble(nextVal)}
+                        onClose={() => setLatexDialogOpen(false)}
+                      />
+                    </div>
+
+                    {/* 自定义属性 */}
+                    <div className="space-y-2" data-new-prop="custom">
+                      <span className="block text-[11px] text-[var(--text-tertiary)]">自定义属性</span>
+                      {customFields.length > 0 && (
+                        <div className="space-y-1.5">
+                          {customFields.map((field) => (
+                            <div
+                              key={field.key}
+                              data-new-custom-field={field.key}
+                              className="flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/40 text-xs"
+                            >
+                              <span className="font-mono text-[11px] text-[var(--text-secondary)] shrink-0">
+                                {field.key}
+                              </span>
+                              <span className="text-[var(--text-tertiary)]">:</span>
+                              <span className="flex-1 min-w-0 truncate text-[var(--text-primary)]">
+                                {field.value || "（空）"}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`删除自定义属性 ${field.key}`}
+                                disabled={submitting}
+                                onClick={() =>
+                                  setCustomFields((prev) => prev.filter((item) => item.key !== field.key))
+                                }
+                                className="p-0.5 rounded text-[var(--text-tertiary)] hover:text-[var(--danger)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                        <input
+                          type="text"
+                          data-new-custom-key="1"
+                          aria-label="自定义属性名称"
+                          value={customKeyDraft}
+                          onChange={(e) => {
+                            setCustomKeyDraft(e.target.value);
+                            setCustomFieldError("");
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleAddCustomField();
+                            }
+                          }}
+                          disabled={submitting}
+                          placeholder="属性名（如 author）"
+                          className="sm:w-36 h-8 px-2.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/45 text-xs font-mono text-[var(--text-primary)] placeholder:font-sans placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+                        />
+                        <input
+                          type="text"
+                          data-new-custom-value="1"
+                          aria-label="自定义属性值"
+                          value={customValueDraft}
+                          onChange={(e) => {
+                            setCustomValueDraft(e.target.value);
+                            setCustomFieldError("");
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleAddCustomField();
+                            }
+                          }}
+                          disabled={submitting}
+                          placeholder="属性值"
+                          className="flex-1 min-w-0 h-8 px-2.5 rounded-md bg-[var(--bg-secondary)] border border-t-border/45 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+                        />
+                        <button
+                          type="button"
+                          data-new-custom-add="1"
+                          disabled={submitting || !customKeyDraft.trim()}
+                          onClick={handleAddCustomField}
+                          className="h-8 px-3 rounded-md bg-[var(--bg-secondary)] border border-t-border/50 text-xs text-[var(--text-primary)] hover:border-t-accent/55 hover:text-[var(--accent)] inline-flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0 disabled:opacity-45 disabled:pointer-events-none"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>添加</span>
+                        </button>
+                      </div>
+                      {customFieldError && (
+                        <div role="alert" data-new-custom-error="1" className="flex items-center gap-1.5 text-[11px] text-[var(--danger)]">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{customFieldError}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* 5. 可选自定义模板；Slides 使用无歧义的内置初始页 */}
           {docType === "slides" ? (
             <div data-slides-template-hint="1" className="rounded-lg bg-t-panel/50 border border-t-border/40 px-3 py-2.5 text-[11px] leading-relaxed text-[var(--text-tertiary)]">
-              将创建带有一页标题的空白演示文稿，并自动写入 Slides 类型、自动主题和 16:9 页面比例；无需 PDF。
+              将创建带有一页标题的空白演示文稿，并自动写入上述 Slides 主题与 16:9 页面比例；无需 PDF。
             </div>
           ) : (
           <div className="space-y-2.5">

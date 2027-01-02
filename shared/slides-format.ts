@@ -1,5 +1,6 @@
 import {
   addFrontmatterField,
+  applyInitialProperties,
   extractRawFrontmatterBlock,
   parseFrontmatter,
   patchDocumentMetadata,
@@ -7,6 +8,7 @@ import {
   removeFrontmatterField,
   type FrontmatterParseResult,
   type GenericFrontmatterField,
+  type InitialDocumentProperties,
 } from "./frontmatter-format";
 import { extractTocFromMarkdown, type TocHeading } from "./tydora-format";
 
@@ -348,16 +350,35 @@ function readSlideConfig(
   return config;
 }
 
+export interface CreateInitialSlideDeckOptions extends InitialDocumentProperties {
+  theme?: SlideTheme;
+  aspectRatio?: SlideAspectRatio;
+}
+
 /**
  * 新建演示文稿：文档级公共字段 `title` / `tags` 与 Slides 专属配置共存。
  * 首张 Slide 的 H1 与文档 `title` 是独立字段，后续互不联动。
  */
-export function createInitialSlideDeck(title: string): string {
+export function createInitialSlideDeck(
+  title: string,
+  options?: CreateInitialSlideDeckOptions,
+): string {
   const heading = title.replace(/[\r\n]+/g, " ").trim() || "未命名演示";
+  const theme: SlideTheme =
+    options?.theme && (SLIDE_THEMES as readonly string[]).includes(options.theme)
+      ? options.theme
+      : "auto";
+  const aspectRatio: SlideAspectRatio =
+    options?.aspectRatio && (SLIDE_ASPECT_RATIOS as readonly string[]).includes(options.aspectRatio)
+      ? options.aspectRatio
+      : "16:9";
   let raw = patchDocumentMetadata("---\n---", { title: heading, tags: [] });
   raw = addFrontmatterField(raw, "type", "slides");
-  raw = addFrontmatterField(raw, "theme", "auto");
-  raw = addFrontmatterField(raw, "aspectRatio", "16:9");
+  raw = addFrontmatterField(raw, "theme", theme);
+  raw = addFrontmatterField(raw, "aspectRatio", aspectRatio);
+  if (options) {
+    raw = applyInitialProperties(raw, options, { isSlides: true });
+  }
   return `${raw}\n\n# ${heading}\n\n\n\n`;
 }
 

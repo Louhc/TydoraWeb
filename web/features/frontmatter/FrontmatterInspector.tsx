@@ -26,6 +26,7 @@ import {
   addFrontmatterField,
   extractDocumentDate,
   extractLatexPreamble,
+  isValidCustomFrontmatterKey,
   parseFrontmatter,
   parseFrontmatterDate,
   patchDocumentMetadata,
@@ -34,6 +35,7 @@ import {
   patchFrontmatterList,
   patchFrontmatterPaper,
   patchFrontmatterScalar,
+  PUBLIC_FRONTMATTER_KEYS,
   readDocumentMetadata,
   removeFrontmatterField,
   type FrontmatterPaperPatch,
@@ -46,6 +48,7 @@ import {
   SLIDE_ASPECT_RATIOS,
   SLIDE_THEMES,
 } from "@shared/slides-format";
+import ChipEditor from "./ChipEditor";
 import LatexPreambleDialog from "./LatexPreambleDialog";
 
 export const YAML_DASHBOARD_COLLAPSED_STORAGE_KEY = "tydora-yaml-dashboard-collapsed";
@@ -200,79 +203,6 @@ function InlineEdit({
   );
 }
 
-interface ChipEditorProps {
-  items: string[];
-  onChange: (items: string[]) => void;
-  addLabel: string;
-  disabled: boolean;
-}
-
-function ChipEditor({ items, onChange, addLabel, disabled }: ChipEditorProps) {
-  const [draft, setDraft] = useState("");
-
-  const addItems = (values: string[]) => {
-    const next = [...items];
-    for (const value of values) {
-      const item = value.trim();
-      if (item && !next.includes(item)) next.push(item);
-    }
-    if (next.length !== items.length) onChange(next);
-  };
-
-  const commitDraft = () => {
-    if (!draft.trim()) return;
-    addItems([draft]);
-    setDraft("");
-  };
-
-  return (
-    <div className="fm-chip-list">
-      {items.map((item) => (
-        <span className="fm-chip" key={item}>
-          <span>{item}</span>
-          {!disabled && (
-            <button
-              type="button"
-              aria-label={`删除 ${item}`}
-              onClick={() => onChange(items.filter((candidate) => candidate !== item))}
-            >
-              <X aria-hidden="true" />
-            </button>
-          )}
-        </span>
-      ))}
-      {!disabled && (
-        <input
-          className="fm-chip-input"
-          value={draft}
-          placeholder={addLabel}
-          aria-label={addLabel}
-          onChange={(event) => {
-            const value = event.target.value;
-            if (/[,，]/.test(value)) {
-              const parts = value.split(/[,，]/);
-              addItems(parts.slice(0, -1));
-              setDraft(parts[parts.length - 1]);
-            } else {
-              setDraft(value);
-            }
-          }}
-          onBlur={commitDraft}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              commitDraft();
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              setDraft("");
-            }
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
 interface ExternalIdProps {
   kind: "eprintId" | "doi" | "arxivId";
   value: string;
@@ -329,20 +259,15 @@ function AddProperty({ fields, disabled, onAdd }: AddPropertyProps) {
 
   const submit = () => {
     const normalizedKey = key.trim();
+    if (PUBLIC_FRONTMATTER_KEYS.has(normalizedKey)) {
+      setError("请使用上方公共字段");
+      return;
+    }
     if (
-      !normalizedKey ||
-      /[:\r\n]/.test(normalizedKey) ||
-      normalizedKey === "title" ||
-      normalizedKey === "date" ||
-      normalizedKey === "tags" ||
-      normalizedKey === "latex" ||
+      !isValidCustomFrontmatterKey(normalizedKey) ||
       fields.some((field) => field.key === normalizedKey)
     ) {
-      setError(
-        normalizedKey === "title" || normalizedKey === "date" || normalizedKey === "tags" || normalizedKey === "latex"
-          ? "请使用上方公共字段"
-          : "属性名称为空、重复或包含无效字符",
-      );
+      setError("属性名称为空、重复或包含无效字符");
       return;
     }
     if (onAdd(normalizedKey, value.trim())) {
@@ -479,7 +404,7 @@ function GenericFields({ fields, raw, disabled, compact = false, onRawChange }: 
   );
 }
 
-const PUBLIC_FIELD_KEYS = new Set(["title", "date", "tags", "latex"]);
+const PUBLIC_FIELD_KEYS = PUBLIC_FRONTMATTER_KEYS;
 
 function LatexPreambleField({
   raw,
