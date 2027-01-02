@@ -7,6 +7,7 @@ import {
   notesApi,
   purgeLegacyClientKeys,
 } from "../api/notesApi";
+import { isNetworkError, loadAuthHint, saveAuthHint } from "./offlineStore";
 
 export type AuthPhase = "checking" | "unauthenticated" | "authenticated";
 
@@ -52,6 +53,7 @@ export function useAuth(): UseAuthResult {
         setAuthRequired(res.authRequired);
         if (!res.authRequired || res.authenticated) {
           clearStoredAuthToken();
+          void saveAuthHint(true);
           setPhase("authenticated");
           setNotice(null);
           return;
@@ -63,15 +65,29 @@ export function useAuth(): UseAuthResult {
           const migrated = await notesApi.login(legacy, ac.signal);
           if (!mounted) return;
           if (!migrated.authRequired || migrated.authenticated) {
+            void saveAuthHint(true);
             setPhase("authenticated");
             setNotice(null);
             return;
           }
           setNotice("本地保存的密钥已失效或服务端已变更，请重新输入。");
         }
+        void saveAuthHint(false);
         setPhase("unauthenticated");
       } catch (e: unknown) {
         if (!mounted || (e as Error).name === "AbortError") return;
+        // 离线启动：若上次曾在本设备成功登录，则直接放行进入离线工作台，待联网后静默复核会话
+        if (isNetworkError(e)) {
+          const hadAuth = await loadAuthHint();
+          if (!mounted) return;
+          if (hadAuth) {
+            setAuthRequired(true);
+            setPhase("authenticated");
+            setNotice(null);
+            setLoginError(null);
+            return;
+          }
+        }
         setAuthRequired(true);
         setPhase("unauthenticated");
         setLoginError(`无法连接服务端：${(e as Error).message}`);
@@ -87,6 +103,7 @@ export function useAuth(): UseAuthResult {
   useEffect(() => {
     const onExpired = () => {
       clearStoredAuthToken();
+      void saveAuthHint(false);
       setAuthRequired(true);
       setLoginError(null);
       setNotice("登录状态已失效，请重新验证管理密钥。");
@@ -95,6 +112,28 @@ export function useAuth(): UseAuthResult {
     window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
   }, []);
+
+  // 从离线恢复联网时静默复核会话 Cookie，若已过期则自然退回登录页（离线改动仍安全保存在 IndexedDB outbox）
+  useEffect(() => {
+    if (IS_DEMO || phase !== "authenticated") return;
+    const onOnline = () => {
+      notesApi
+        .checkAuthStatus()
+        .then((res) => {
+          setAuthRequired(res.authRequired);
+          if (res.authRequired && !res.authenticated) {
+            void saveAuthHint(false);
+            setNotice("离线期间登录会话已过期，重新登录后将自动同步离线修改。");
+            setPhase("unauthenticated");
+          }
+        })
+        .catch(() => {
+          // 仍无网或短暂抖动忽略
+        });
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [phase]);
 
   const submitToken = useCallback(async (rawToken: string): Promise<boolean> => {
     const clean = rawToken.trim();
@@ -109,6 +148,7 @@ export function useAuth(): UseAuthResult {
       const res = await notesApi.login(clean);
       setAuthRequired(res.authRequired);
       if (!res.authRequired || res.authenticated) {
+        void saveAuthHint(true);
         setNotice(null);
         setLoginError(null);
         setPhase("authenticated");
@@ -126,6 +166,7 @@ export function useAuth(): UseAuthResult {
 
   const logout = useCallback(() => {
     void notesApi.logout();
+    void saveAuthHint(false);
     setLoginError(null);
     setNotice("已退出登录，如需继续编辑请重新输入密钥。");
     setPhase("unauthenticated");

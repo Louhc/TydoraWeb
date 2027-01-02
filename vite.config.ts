@@ -176,13 +176,164 @@ function slidesExportAssets(): Plugin {
   };
 }
 
+function pwaOfflineAssets(): Plugin {
+  return {
+    name: "pwa-offline-assets",
+    apply: "build",
+    generateBundle(_options, bundle) {
+      const precache = new Set<string>(["./", "./index.html", "./theme-init.js", "./manifest.webmanifest"]);
+      for (const [fileName, chunk] of Object.entries(bundle)) {
+        if (fileName.startsWith(".vite/") || fileName === "slides-export-manifest.json") continue;
+        // 跳过体量巨大的 Noto 导出字体与 pdf.worker，仅预缓存主工作台 JS/CSS 与 KaTeX 字体（按需运行时缓存其余资源）
+        if (/noto-sans-(?:sc|jp)/i.test(fileName)) continue;
+        if (/pdf\.worker/i.test(fileName)) continue;
+        if (/slides-export-/i.test(fileName)) continue;
+        if (chunk.type === "chunk" && (chunk.isEntry || fileName.includes("main-"))) {
+          precache.add(`./${fileName}`);
+        } else if (
+          chunk.type === "asset" &&
+          (/(?:main-|paper-reader-).*\.css$/i.test(fileName) || /KaTeX_.*\.woff2$/i.test(fileName))
+        ) {
+          precache.add(`./${fileName}`);
+        }
+      }
+
+      const manifest = {
+        name: "Tydora Web",
+        short_name: "Tydora",
+        description: "Tydora 写作与知识工作台（支持离线阅读与编辑）",
+        start_url: "./",
+        scope: "./",
+        display: "standalone",
+        background_color: "#1e1e2e",
+        theme_color: "#1e1e2e",
+        icons: [
+          { src: "../static/apple-touch-icon.png", sizes: "180x180", type: "image/png", purpose: "any" },
+          { src: "../static/favicon-32x32.png", sizes: "32x32", type: "image/png", purpose: "any" },
+        ],
+      };
+      this.emitFile({
+        type: "asset",
+        fileName: "manifest.webmanifest",
+        source: `${JSON.stringify(manifest, null, 2)}\n`,
+      });
+
+      const swSource = `// Tydora Web Service Worker (buildId=${buildId})
+const CACHE_NAME = ${JSON.stringify(`tydora-shell-${buildId}`)};
+const ASSETS_CACHE_NAME = "tydora-assets-v1";
+const PRECACHE_URLS = ${JSON.stringify(Array.from(precache))};
+
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        PRECACHE_URLS.map((url) =>
+          cache.add(new Request(url, { cache: "reload" })).catch(() => undefined)
+        )
+      )
+    )
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((k) => k.startsWith("tydora-shell-") && k !== CACHE_NAME)
+          .map((k) => caches.delete(k))
+      )
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  // API 请求绝不走 SW 缓存（业务数据统一由 IndexedDB 管理，避免旧响应干扰乐观锁）
+  if (url.pathname.includes("/api/")) return;
+
+  // 页面导航：Network-First，断网回退到离线壳 index.html
+  if (req.mode === "navigate") {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put("./index.html", copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match("./index.html").then((hit) => hit || caches.match("./")))
+    );
+    return;
+  }
+
+  // 用户上传的静态资源（/assets/* 与 /demo/assets/*）：独立持久缓存，跨版本部署不丢失
+  if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/demo/assets/")) {
+    event.respondWith(
+      caches.open(ASSETS_CACHE_NAME).then((cache) =>
+        cache.match(req).then((cached) => {
+          if (cached) return cached;
+          return fetch(req).then((res) => {
+            if (res && res.ok && res.type === "basic") {
+              cache.put(req, res.clone()).catch(() => {});
+            }
+            return res;
+          });
+        })
+      )
+    );
+    return;
+  }
+
+  // 静态资源（JS / CSS / 字体 / 图标）：Cache-First，未命中时回源并写入缓存
+  const isStaticAsset =
+    url.pathname.includes("/assets/") ||
+    url.pathname.endsWith("/theme-init.js") ||
+    url.pathname.endsWith("/manifest.webmanifest") ||
+    /\\.(?:js|css|woff2?|png|svg|ico|webp|jpe?g|gif|avif|pdf)$/i.test(url.pathname);
+  if (!isStaticAsset) return;
+
+  event.respondWith(
+    caches.match(req).then((cached) => {
+      if (cached) return cached;
+      return fetch(req).then((res) => {
+        if (res && res.ok && res.type === "basic") {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+        }
+        return res;
+      });
+    })
+  );
+});
+`;
+      this.emitFile({
+        type: "asset",
+        fileName: "sw.js",
+        source: swSource,
+      });
+    },
+  };
+}
+
 export default defineConfig({
   root: path.resolve(here, "web"),
   base: "./",
   define: {
     __TYDORA_BUILD_ID__: JSON.stringify(buildId),
   },
-  plugins: [slidesExportDevAssets(), katexWoff2Only(), slidesExportAssets()],
+  plugins: [slidesExportDevAssets(), katexWoff2Only(), slidesExportAssets(), pwaOfflineAssets()],
   esbuild: {
     jsx: "automatic",
   },

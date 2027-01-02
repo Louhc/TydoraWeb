@@ -1,7 +1,7 @@
 // Tydora Web Dashboard —— 极简三栏写作工作台（含全屏鉴权与画布内联新建）
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Editor } from "@tiptap/core";
-import { AlertTriangle, FilePlus2, Lock, PenLine, RefreshCw } from "lucide-react";
+import { AlertTriangle, CloudUpload, FilePlus2, Lock, PenLine, RefreshCw, WifiOff } from "lucide-react";
 import WebEditor, { type WebEditorHandle } from "./web-editor";
 import WebSourceEditor, { type WebSourceHandle } from "./web-source-editor";
 import WebContextMenu from "./web-context-menu";
@@ -1299,6 +1299,34 @@ function Workspace({
           />
         )}
 
+        {(store.offline || store.pendingSyncCount > 0) && !store.clientOutdated && (
+          <div className="px-4 py-2 text-xs text-[var(--accent)] bg-t-accent/10 border-b border-t-accent/25 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 shrink-0">
+            {store.offline ? (
+              <WifiOff className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <CloudUpload className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>
+              {store.offline
+                ? store.pendingSyncCount > 0
+                  ? `当前处于离线模式（已有 ${store.pendingSyncCount} 篇本地修改待联网同步）`
+                  : "当前处于离线模式，可阅读已缓存笔记并继续编辑，联网后自动同步。"
+                : `已恢复网络，有 ${store.pendingSyncCount} 篇离线修改待同步。`}
+            </span>
+            {!store.offline && store.pendingSyncCount > 0 && (
+              <button
+                type="button"
+                disabled={store.syncingOffline}
+                onClick={() => void store.syncOfflineOutbox()}
+                className="banner-action-btn px-3 py-1 rounded-md bg-[var(--accent)] text-[var(--bg-primary)] text-xs font-medium inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap touch-manipulation cursor-pointer hover:opacity-90 active:scale-[0.97] disabled:opacity-50 transition-all"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${store.syncingOffline ? "animate-spin" : ""}`} />
+                <span>{store.syncingOffline ? "同步中…" : "立即同步"}</span>
+              </button>
+            )}
+          </div>
+        )}
+
         {store.clientOutdated && (
           <div className="px-4 py-2 text-xs text-[var(--danger)] bg-t-danger/10 border-b border-t-danger/30 flex flex-wrap items-center justify-center gap-x-3 gap-y-2 shrink-0">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
@@ -1624,6 +1652,11 @@ function Workspace({
         activeMd={store.md}
         hasActiveNote={!creating && !!store.activeSlug}
         showLogout={authRequired}
+        cachingAllOffline={store.cachingAll}
+        pendingOfflineCount={store.pendingSyncCount}
+        autoOfflineCache={store.autoOfflineCache}
+        onToggleAutoOfflineCache={store.setAutoOfflineCache}
+        onCacheAllOffline={() => void store.cacheAllNotesForOffline({ includeAssets: true })}
         customTemplates={templates.customTemplates}
         onCreateTemplate={templates.createTemplate}
         onUpdateTemplate={templates.updateTemplate}

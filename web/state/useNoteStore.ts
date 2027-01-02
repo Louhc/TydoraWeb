@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, CLIENT_BUILD_ID, IS_DEMO, getNoteDisplayTitle, isReadOnlyNote, notesApi, setNoteUnlockToken, type NoteSummary } from "../api/notesApi";
+import { ApiError, CLIENT_BUILD_ID, IS_DEMO, getNoteDisplayTitle, isReadOnlyNote, notesApi, resolveAssetUrl, setNoteUnlockToken, type NoteSummary } from "../api/notesApi";
 import { resolveArticleTitle } from "@shared/article-title";
 import {
   extractRawFrontmatterBlock,
@@ -8,6 +8,23 @@ import {
 } from "@shared/frontmatter-format";
 import { useAutoSave } from "./useAutoSave";
 import { createTabSyncBus, type TabSyncBus } from "./tabSync";
+import {
+  cacheAssetUrls,
+  getOutbox,
+  isNetworkError,
+  listCachedNoteSlugs,
+  listOutbox,
+  loadAutoOfflineCacheEnabled,
+  loadNoteCache,
+  loadTreeCache,
+  mergeNotesWithOutbox,
+  removeOutbox,
+  saveAutoOfflineCacheEnabled,
+  saveNoteCache,
+  saveTreeCache,
+  upsertOutbox,
+} from "./offlineStore";
+import { isStandalonePwa } from "./viewportLock";
 import {
   hydrateTreeMarkersFromServer,
   remapFolded,
@@ -69,6 +86,22 @@ export function useNoteStore({
   const [locked, setLocked] = useState(false);
   const [clientOutdated, setClientOutdated] = useState(false);
   const [conflictSlug, setConflictSlug] = useState<string | null>(null);
+  const [offline, setOffline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine === false : false,
+  );
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [syncingOffline, setSyncingOffline] = useState(false);
+  const [cachingAll, setCachingAll] = useState(false);
+  const [autoOfflineCache, setAutoOfflineCacheState] = useState<boolean>(() =>
+    isStandalonePwa() && loadAutoOfflineCacheEnabled(),
+  );
+
+  const offlineRef = useRef(offline);
+  offlineRef.current = offline;
+  const syncingOfflineRef = useRef(false);
+  const cachingAllRef = useRef(false);
+  const autoOfflineCacheRef = useRef(autoOfflineCache);
+  autoOfflineCacheRef.current = autoOfflineCache;
 
   const activeSlugRef = useRef(activeSlug);
   activeSlugRef.current = activeSlug;
@@ -160,6 +193,18 @@ export function useNoteStore({
         window.clearTimeout(editBroadcastTimerRef.current);
         editBroadcastTimerRef.current = null;
       }
+      setOffline(false);
+      void saveNoteCache({
+        slug,
+        title: savedTitle,
+        md: savedMd,
+        updated,
+        revision,
+        docId,
+      });
+      void removeOutbox(slug).then(() =>
+        listOutbox().then((items) => setPendingSyncCount(items.length)),
+      );
       tabSyncRef.current?.post({
         type: "doc-saved",
         slug,
@@ -203,8 +248,244 @@ export function useNoteStore({
     onSaved: handleSavedMeta,
     onConflict: handleConflict,
     onOutdated: handleOutdated,
-    onError: (err) => onToastRef.current(`保存失败：${err.message}`, "danger"),
+    onError: (err, slug) => {
+      if (isNetworkError(err)) {
+        setOffline(true);
+        if (slug && slug === activeSlugRef.current) {
+          const known = getKnownVersion(slug);
+          void upsertOutbox({
+            slug,
+            kind: "update",
+            title: titleRef.current,
+            md: mdRef.current,
+            baseRevision: known?.revision,
+            baseDocId: known?.docId,
+            baseUpdated: known?.updated,
+          }).then(() => listOutbox().then((items) => setPendingSyncCount(items.length)));
+        }
+        return;
+      }
+      onToastRef.current(`保存失败：${err.message}`, "danger");
+    },
   });
+
+  const refreshOutboxCount = useCallback(async () => {
+    const items = await listOutbox();
+    setPendingSyncCount(items.length);
+    return items;
+  }, []);
+
+  const syncOfflineOutbox = useCallback(async () => {
+    if (!enabled || syncingOfflineRef.current || clientOutdatedRef.current) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const entries = await listOutbox();
+    setPendingSyncCount(entries.length);
+    if (entries.length === 0) return;
+
+    syncingOfflineRef.current = true;
+    setSyncingOffline(true);
+    let synced = 0;
+    try {
+      for (const entry of entries) {
+        try {
+          if (entry.kind === "create") {
+            const res = await notesApi.createNote({
+              slug: entry.slug,
+              title: entry.title,
+              md: entry.md,
+            });
+            syncServerVersion(entry.slug, {
+              revision: res.revision,
+              docId: res.docId,
+              updated: res.updated,
+            });
+            await saveNoteCache({
+              slug: entry.slug,
+              title: entry.title,
+              md: entry.md,
+              updated: res.updated,
+              revision: res.revision,
+              docId: res.docId,
+            });
+            await removeOutbox(entry.slug);
+            synced++;
+          } else {
+            const cachedMeta = !entry.baseDocId || entry.baseRevision === undefined
+              ? await loadNoteCache(entry.slug)
+              : null;
+            const expectedRevision = entry.baseRevision ?? cachedMeta?.revision ?? 1;
+            const expectedDocId = entry.baseDocId ?? cachedMeta?.docId ?? "";
+            const res = await notesApi.saveNote(entry.slug, {
+              title: entry.title,
+              md: entry.md,
+              expectedRevision,
+              expectedDocId,
+            });
+            syncServerVersion(entry.slug, {
+              revision: res.revision,
+              docId: res.docId,
+              updated: res.updated,
+            });
+            await saveNoteCache({
+              slug: entry.slug,
+              title: entry.title,
+              md: entry.md,
+              updated: res.updated,
+              revision: res.revision,
+              docId: res.docId,
+            });
+            await removeOutbox(entry.slug);
+            synced++;
+          }
+        } catch (err) {
+          if (isNetworkError(err)) {
+            setOffline(true);
+            break;
+          }
+          if (err instanceof ApiError && err.status === 409) {
+            setConflictSlug(entry.slug);
+            onToastRef.current(
+              `《${entry.title || entry.slug}》在离线期间与其他设备产生冲突，已保留本地改动`,
+              "danger",
+            );
+            continue;
+          }
+          if (err instanceof ApiError && err.status === 426) {
+            setClientOutdated(true);
+            break;
+          }
+          if (err instanceof ApiError && err.status === 401) {
+            break;
+          }
+          onToastRef.current(`同步《${entry.title || entry.slug}》失败：${(err as Error).message}`, "danger");
+        }
+      }
+
+      const remaining = await refreshOutboxCount();
+      if (synced > 0) {
+        setOffline(false);
+        try {
+          const { list, dirs } = await refreshTreeData();
+          const merged = mergeNotesWithOutbox(list, remaining);
+          setNotes(merged);
+          setFolders(dirs);
+          await saveTreeCache(list, dirs);
+        } catch {
+          // 列表刷新失败不影响已同步正文
+        }
+        onToastRef.current(`已同步 ${synced} 篇离线修改`, "success");
+      }
+    } finally {
+      syncingOfflineRef.current = false;
+      setSyncingOffline(false);
+    }
+  }, [enabled, refreshOutboxCount, refreshTreeData, syncServerVersion]);
+
+  const cacheAllNotesForOffline = useCallback(async (opts?: { silent?: boolean; includeAssets?: boolean }) => {
+    const silent = Boolean(opts?.silent);
+    const includeAssets = opts?.includeAssets ?? true;
+    if (!enabled || cachingAllRef.current) return;
+    if (offlineRef.current || (typeof navigator !== "undefined" && navigator.onLine === false)) {
+      if (!silent) onToastRef.current("当前处于离线状态，联网后可缓存全部笔记", "info");
+      return;
+    }
+    const list = notesRef.current.filter((n) => !n.encrypted);
+    if (list.length === 0) {
+      if (!silent) onToastRef.current("暂无可缓存的文章", "info");
+      return;
+    }
+    cachingAllRef.current = true;
+    setCachingAll(true);
+    try {
+      await saveTreeCache(notesRef.current, foldersRef.current);
+      let cachedNotes = 0;
+      let cursor = 0;
+      const CONCURRENCY = 4;
+      const worker = async () => {
+        while (cursor < list.length) {
+          const item = list[cursor++];
+          try {
+            if (silent) {
+              const existing = await loadNoteCache(item.slug);
+              if (existing && (existing.updated ?? 0) >= (item.updated ?? 0)) {
+                continue;
+              }
+            }
+            const detail = await notesApi.getNote(item.slug);
+            if (!detail.locked) {
+              await saveNoteCache({
+                slug: item.slug,
+                title: detail.title,
+                md: detail.md,
+                created: detail.created,
+                updated: detail.updated,
+                revision: detail.revision ?? 1,
+                docId: detail.docId,
+              });
+              cachedNotes++;
+            }
+          } catch {
+            // 单篇失败不影响其余缓存
+          }
+        }
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(CONCURRENCY, list.length) }, () => worker()),
+      );
+
+      let cachedAssets = 0;
+      if (includeAssets) {
+        try {
+          const assets = await notesApi.listAssets();
+          const assetUrls = assets.map((a) => resolveAssetUrl(a.url));
+          cachedAssets = await cacheAssetUrls(assetUrls);
+        } catch {
+          // 资源列表拉取失败不影响笔记缓存
+        }
+      }
+
+      if (!silent) {
+        const assetSuffix = includeAssets && cachedAssets > 0 ? `、${cachedAssets} 个新资源` : "";
+        onToastRef.current(
+          `已缓存 ${cachedNotes} 篇笔记${assetSuffix}到本地，离线可随时阅读与编辑`,
+          "success",
+        );
+      }
+    } finally {
+      cachingAllRef.current = false;
+      setCachingAll(false);
+    }
+  }, [enabled]);
+
+  const setAutoOfflineCache = useCallback(
+    (next: boolean) => {
+      saveAutoOfflineCacheEnabled(next);
+      setAutoOfflineCacheState(next);
+      if (next && isStandalonePwa() && !offlineRef.current) {
+        void cacheAllNotesForOffline({ silent: false, includeAssets: true });
+      }
+    },
+    [cacheAllNotesForOffline],
+  );
+
+  // 监听网络通断：恢复联网自动回传离线队列，若开启了主屏幕自动离线缓存则顺便增量补齐笔记与资源
+  useEffect(() => {
+    const onOffline = () => setOffline(true);
+    const onOnline = () => {
+      setOffline(false);
+      void syncOfflineOutbox().then(() => {
+        if (autoOfflineCacheRef.current && isStandalonePwa()) {
+          void cacheAllNotesForOffline({ silent: true, includeAssets: true });
+        }
+      });
+    };
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [cacheAllNotesForOffline, syncOfflineOutbox]);
 
   const currentNote = useMemo(
     () => notes.find((n) => n.slug === activeSlug),
@@ -271,9 +552,63 @@ export function useNoteStore({
       openAbortRef.current = ac;
       const seq = ++openSeqRef.current;
 
+      const applyLocalNote = (local: {
+        title: string;
+        md: string;
+        created?: number;
+        updated?: number;
+        revision?: number;
+        docId?: string;
+        locked?: boolean;
+      }) => {
+        if (local.revision !== undefined || local.docId || local.updated !== undefined) {
+          syncServerVersion(slug, {
+            revision: local.revision ?? 1,
+            docId: local.docId,
+            updated: local.updated,
+          });
+        }
+        setConflictSlug(null);
+        setActiveSlug(slug);
+        setTitle(local.title);
+        setMd(local.locked ? "" : local.md);
+        setCreated(local.created);
+        setLocked(Boolean(local.locked));
+        if (!local.locked) {
+          LinkIndexService.upsertNote(slug, resolveNoteDisplayTitle(slug, local.title, local.md), local.md);
+          TagIndexService.upsertNote(slug, local.title, local.md);
+        }
+      };
+
+      // 优先展示未同步的本地离线改动，避免切换文章时被旧的服务端内容覆盖
+      const pendingLocal = await getOutbox(slug);
+      if (seq !== openSeqRef.current) return;
+      if (pendingLocal) {
+        applyLocalNote({
+          title: pendingLocal.title,
+          md: pendingLocal.md,
+          updated: pendingLocal.updatedAt,
+          revision: pendingLocal.baseRevision,
+          docId: pendingLocal.baseDocId,
+        });
+        return;
+      }
+
+      if (offlineRef.current) {
+        const cached = await loadNoteCache(slug);
+        if (seq !== openSeqRef.current) return;
+        if (cached) {
+          applyLocalNote(cached);
+        } else {
+          onToastRef.current("该文章尚未缓存到本地，联网后即可打开", "info");
+        }
+        return;
+      }
+
       try {
         const detail = await notesApi.getNote(slug, ac.signal);
         if (seq !== openSeqRef.current) return;
+        setOffline(false);
         syncServerVersion(slug, {
           revision: detail.revision ?? 1,
           docId: detail.docId,
@@ -288,12 +623,32 @@ export function useNoteStore({
         if (detail.locked) {
           setNoteUnlockToken(slug, null);
         } else {
+          void saveNoteCache({
+            slug,
+            title: detail.title,
+            md: detail.md,
+            created: detail.created,
+            updated: detail.updated,
+            revision: detail.revision ?? 1,
+            docId: detail.docId,
+          });
           LinkIndexService.upsertNote(slug, resolveNoteDisplayTitle(slug, detail.title, detail.md), detail.md);
           TagIndexService.upsertNote(slug, detail.title, detail.md);
         }
       } catch (e) {
         if ((e as Error).name === "AbortError") return;
         if (seq !== openSeqRef.current) return;
+        if (isNetworkError(e)) {
+          setOffline(true);
+          const cached = await loadNoteCache(slug);
+          if (seq !== openSeqRef.current) return;
+          if (cached) {
+            applyLocalNote(cached);
+            return;
+          }
+          onToastRef.current("当前离线，该文章尚未缓存到本地", "info");
+          return;
+        }
         onToastRef.current(`打开文章失败：${(e as Error).message}`, "danger");
       }
     },
@@ -444,24 +799,60 @@ export function useNoteStore({
     refreshTreeData(ac.signal)
       .then(async ({ list, dirs }) => {
         if (!mounted) return;
-        setNotes(list);
+        setOffline(false);
+        await saveTreeCache(list, dirs);
+        const outbox = await refreshOutboxCount();
+        if (!mounted) return;
+        const mergedList = mergeNotesWithOutbox(list, outbox);
+        setNotes(mergedList);
         setFolders(dirs);
-        for (const n of list) {
+        for (const n of mergedList) {
           LinkIndexService.ensureFileByName(getNoteDisplayTitle(n), n.slug);
         }
         const want = new URLSearchParams(location.search).get("file") || "";
         const remembered = loadLastActiveSlug();
         const target =
-          want && list.some((n) => n.slug === want)
+          want && mergedList.some((n) => n.slug === want)
             ? want
-            : remembered && list.some((n) => n.slug === remembered)
+            : remembered && mergedList.some((n) => n.slug === remembered)
               ? remembered
-              : list[0]?.slug ?? "";
+              : mergedList[0]?.slug ?? "";
         if (target) await open(target);
+        if (outbox.length > 0) {
+          void syncOfflineOutbox();
+        }
+        if (autoOfflineCacheRef.current && isStandalonePwa()) {
+          void cacheAllNotesForOffline({ silent: true, includeAssets: true });
+        }
       })
-      .catch((e) => {
+      .catch(async (e) => {
         if ((e as Error).name === "AbortError" || !mounted) return;
         if (e instanceof ApiError && e.status === 401) return;
+        if (isNetworkError(e)) {
+          setOffline(true);
+          const [treeCache, outbox, cachedSlugs] = await Promise.all([
+            loadTreeCache(),
+            refreshOutboxCount(),
+            listCachedNoteSlugs(),
+          ]);
+          if (!mounted) return;
+          const baseNotes = treeCache?.notes ?? [];
+          const baseFolders = treeCache?.folders ?? [];
+          const mergedList = mergeNotesWithOutbox(baseNotes, outbox);
+          setNotes(mergedList);
+          setFolders(baseFolders);
+          for (const n of mergedList) {
+            LinkIndexService.ensureFileByName(getNoteDisplayTitle(n), n.slug);
+          }
+          const remembered = loadLastActiveSlug();
+          const cachedSet = new Set([...cachedSlugs, ...outbox.map((o) => o.slug)]);
+          const target =
+            remembered && cachedSet.has(remembered)
+              ? remembered
+              : mergedList.find((n) => cachedSet.has(n.slug))?.slug ?? "";
+          if (target) await open(target, { skipFlush: true });
+          return;
+        }
         onToastRef.current(`加载失败：${(e as Error).message}`, "danger");
       })
       .finally(() => {
@@ -491,10 +882,32 @@ export function useNoteStore({
       if (readOnlyRef.current || !slug || clientOutdatedRef.current || conflictSlugRef.current === slug) {
         return;
       }
+      if (offlineRef.current) {
+        const known = getKnownVersion(slug);
+        void saveNoteCache({
+          slug,
+          title: titleRef.current,
+          md: nextMd,
+          updated: Date.now(),
+          revision: known?.revision,
+          docId: known?.docId,
+        });
+        void upsertOutbox({
+          slug,
+          kind: "update",
+          title: titleRef.current,
+          md: nextMd,
+          baseRevision: known?.revision,
+          baseDocId: known?.docId,
+          baseUpdated: known?.updated,
+        }).then(() => refreshOutboxCount());
+        scheduleEditBroadcast(slug, titleRef.current, nextMd);
+        return;
+      }
       scheduleSave(slug, titleRef.current, nextMd);
       scheduleEditBroadcast(slug, titleRef.current, nextMd);
     },
-    [isSlugDeleting, scheduleEditBroadcast, scheduleSave],
+    [getKnownVersion, isSlugDeleting, refreshOutboxCount, scheduleEditBroadcast, scheduleSave],
   );
 
   const updateDocumentTitle = useCallback((title?: string) => {
@@ -522,6 +935,40 @@ export function useNoteStore({
       const fallbackTitle = clean.split("/").pop() || clean;
       const resolvedTitle = (options?.title || "").trim() || fallbackTitle;
       const initialMd = options?.initialMd ?? "";
+
+      const createOfflineDraft = async () => {
+        const now = Date.now();
+        await upsertOutbox({
+          slug: clean,
+          kind: "create",
+          title: resolvedTitle,
+          md: initialMd,
+        });
+        await saveNoteCache({
+          slug: clean,
+          title: resolvedTitle,
+          md: initialMd,
+          created: now,
+          updated: now,
+        });
+        const outbox = await refreshOutboxCount();
+        const nextNotes = mergeNotesWithOutbox(notesRef.current, outbox);
+        setNotes(nextNotes);
+        await saveTreeCache(nextNotes, foldersRef.current);
+        LinkIndexService.upsertNote(clean, resolveNoteDisplayTitle(clean, resolvedTitle, initialMd), initialMd);
+        TagIndexService.upsertNote(clean, resolvedTitle, initialMd);
+        await open(clean, { skipFlush: true });
+        onToastRef.current(
+          `离线已新建《${resolveNoteDisplayTitle(clean, resolvedTitle, initialMd)}》，联网后自动同步`,
+          "info",
+        );
+        return true;
+      };
+
+      if (offlineRef.current) {
+        return createOfflineDraft();
+      }
+
       try {
         const res = await notesApi.createNote({ slug: clean, title: resolvedTitle, md: initialMd });
         syncServerVersion(clean, {
@@ -529,11 +976,21 @@ export function useNoteStore({
           docId: res.docId,
           updated: res.updated,
         });
+        void saveNoteCache({
+          slug: clean,
+          title: resolvedTitle,
+          md: initialMd,
+          created: res.updated,
+          updated: res.updated,
+          revision: res.revision,
+          docId: res.docId,
+        });
         LinkIndexService.upsertNote(clean, resolveNoteDisplayTitle(clean, resolvedTitle, initialMd), initialMd);
         TagIndexService.upsertNote(clean, resolvedTitle, initialMd);
         const { list, dirs } = await refreshTreeData();
         setNotes(list);
         setFolders(dirs);
+        void saveTreeCache(list, dirs);
         tabSyncRef.current?.post({ type: "tree-changed", reason: "create" });
         await open(clean, { skipFlush: true });
         onToastRef.current(
@@ -542,6 +999,10 @@ export function useNoteStore({
         );
         return true;
       } catch (e) {
+        if (isNetworkError(e)) {
+          setOffline(true);
+          return createOfflineDraft();
+        }
         if (e instanceof ApiError && e.status === 426) setClientOutdated(true);
         onToastRef.current(`创建失败：${(e as Error).message}`, "danger");
         return false;
@@ -1114,6 +1575,14 @@ export function useNoteStore({
     lastSaved,
     clientOutdated,
     conflictSlug,
+    offline,
+    pendingSyncCount,
+    syncingOffline,
+    cachingAll,
+    autoOfflineCache,
+    setAutoOfflineCache,
+    syncOfflineOutbox,
+    cacheAllNotesForOffline,
     open,
     reloadActiveNote,
     editMd,

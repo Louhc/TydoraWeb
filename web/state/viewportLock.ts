@@ -26,6 +26,14 @@ export function isTouchDevice(): boolean {
   return Boolean(window.matchMedia?.("(pointer: coarse)").matches);
 }
 
+/** 判定当前是否为独立安装运行的 PWA（移动主屏幕或桌面安装应用） */
+export function isStandalonePwa(): boolean {
+  if (typeof window === "undefined") return false;
+  const navStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const mqStandalone = Boolean(window.matchMedia?.("(display-mode: standalone)").matches);
+  return navStandalone || mqStandalone;
+}
+
 const MODAL_BACKDROP_SELECTOR = [
   ".math-dialog-overlay",
   ".link-dialog-overlay",

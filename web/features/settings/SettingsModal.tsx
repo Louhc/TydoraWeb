@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
+  Download,
   ExternalLink,
   FilePlus2,
   Globe,
@@ -38,6 +39,7 @@ import { type ArticleTemplate } from "../../state/useTemplates";
 import { CODE_THEMES, type CodeTheme } from "@/themes/codeThemes";
 import TemplateEditorForm from "./TemplateEditorForm";
 import { useModalDismiss } from "../overlays/useModalDismiss";
+import { isStandalonePwa } from "../../state/viewportLock";
 import AssetsManagerPanel from "./AssetsManagerPanel";
 
 export type SettingsTabId =
@@ -64,6 +66,11 @@ interface SettingsModalProps {
   activeMd: string;
   hasActiveNote: boolean;
   showLogout: boolean;
+  cachingAllOffline?: boolean;
+  pendingOfflineCount?: number;
+  autoOfflineCache?: boolean;
+  onToggleAutoOfflineCache?: (next: boolean) => void;
+  onCacheAllOffline?: () => void;
   customTemplates: ReadonlyArray<ArticleTemplate>;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onResetSettings: () => void;
@@ -415,6 +422,11 @@ export default function SettingsModal({
   activeMd,
   hasActiveNote,
   showLogout,
+  cachingAllOffline = false,
+  pendingOfflineCount = 0,
+  autoOfflineCache = false,
+  onToggleAutoOfflineCache,
+  onCacheAllOffline,
   customTemplates,
   onUpdateSettings,
   onResetSettings,
@@ -1238,6 +1250,40 @@ export default function SettingsModal({
                         </div>
                       )}
                     </div>
+                  )}
+                  {onToggleAutoOfflineCache && isStandalonePwa() && (
+                    <SettingsRow
+                      title="有网时自动缓存全部笔记与资源"
+                      desc="仅在当前设备生效（默认关闭）：联网时自动增量缓存全部未加密笔记与图片/PDF 资源，供离线使用"
+                      control={
+                        <ToggleSwitch
+                          checked={autoOfflineCache}
+                          label="有网时自动缓存全部笔记与资源"
+                          onChange={onToggleAutoOfflineCache}
+                        />
+                      }
+                    />
+                  )}
+                  {onCacheAllOffline && (
+                    <SettingsRow
+                      title="离线缓存全部笔记与资源"
+                      desc={
+                        pendingOfflineCount > 0
+                          ? `将全部未加密笔记与图片/PDF 资源缓存在本设备（当前有 ${pendingOfflineCount} 篇待联网同步）`
+                          : "将全部未加密笔记正文与图片/PDF 资源缓存到本设备，断网也能随时阅读与编辑"
+                      }
+                      control={
+                        <button
+                          type="button"
+                          disabled={cachingAllOffline}
+                          onClick={onCacheAllOffline}
+                          className="banner-action-btn px-3 py-1.5 rounded-lg bg-[var(--bg-secondary)] border border-t-border/60 text-xs text-[var(--text-primary)] hover:border-t-accent/60 hover:text-[var(--accent)] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{cachingAllOffline ? "缓存中…" : "一键缓存"}</span>
+                        </button>
+                      }
+                    />
                   )}
                   {showLogout && (
                     <SettingsRow
