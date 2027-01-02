@@ -661,6 +661,11 @@ export default function Sidebar({
     const el = treeRef.current?.querySelector(`[data-tree-path="${CSS.escape(path)}"]`);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "center" });
+      const row = (el.closest(".tree-row, .tree-folder") as HTMLElement | null) ?? (el as HTMLElement);
+      row.classList.remove("tree-row-reveal");
+      void row.offsetWidth;
+      row.classList.add("tree-row-reveal");
+      window.setTimeout(() => row.classList.remove("tree-row-reveal"), 900);
     }
   }, []);
 
@@ -1640,7 +1645,8 @@ export default function Sidebar({
             style={{ paddingLeft: treeIndent(depth) + 8 }}
           >
             <span
-              className="file-dot w-[5px] h-[5px] rounded-full shrink-0"
+              className="file-dot w-[6px] h-[6px] rounded-full shrink-0"
+              data-published={note.published ? "1" : "0"}
             />
             <input
               ref={renameInputRef}
@@ -1672,6 +1678,7 @@ export default function Sidebar({
           data-tree-path={note.slug}
           data-is-dir="0"
           data-active={isActive ? "1" : "0"}
+          data-published={note.published ? "1" : "0"}
           onContextMenu={handleNoteContextMenu}
           className={`tree-row w-full rounded-md flex items-center transition-colors ${noteRowState(isActive, isSelected, selectedPaths.size)}${starred ? " starred" : ""}${dragPathSet.has(note.slug) ? " opacity-45" : ""}`}
         >
@@ -1686,8 +1693,9 @@ export default function Sidebar({
             style={{ paddingLeft: treeIndent(depth) + 8 }}
           >
             <span
-              className="file-dot w-[5px] h-[5px] rounded-full shrink-0"
-              title={note.published ? "已发布" : "草稿"}
+              className="file-dot w-[6px] h-[6px] rounded-full shrink-0"
+              data-published={note.published ? "1" : "0"}
+              title={note.published ? "已发布" : "未发布（草稿）"}
             />
             {showFileIcons && <FileText className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />}
             <span className="tree-name text-[12.5px] truncate flex-1">{displayLabel}</span>
@@ -1888,7 +1896,11 @@ export default function Sidebar({
                     aria-hidden="true"
                   />
                 )}
-                <span className="tree-muted font-mono text-[10.5px] tabular-nums group-hover:hidden">
+                <span
+                  className={`tree-muted font-mono text-[10.5px] tabular-nums transition-opacity duration-150 ${
+                    isMobile ? "" : "group-hover:opacity-0"
+                  }`}
+                >
                   {noteCount}
                 </span>
               </button>
@@ -1901,7 +1913,11 @@ export default function Sidebar({
                 }}
                 title={`在「${node.path}」下新建文章`}
                 aria-label={`在 ${node.path} 下新建文章`}
-                className={`${isMobile ? "flex w-10 h-10" : "hidden group-hover:flex w-6 h-6"} items-center justify-center rounded text-[var(--text-tertiary)] hover:text-[var(--accent)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]`}
+                className={`${
+                  isMobile
+                    ? "flex w-10 h-10"
+                    : "flex w-6 h-6 absolute right-1 top-1/2 -translate-y-1/2 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto"
+                } items-center justify-center rounded text-[var(--text-tertiary)] hover:text-[var(--accent)] hover:bg-[var(--bg-surface)] transition-all duration-150 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]`}
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
@@ -2280,6 +2296,7 @@ export default function Sidebar({
                 data-tree-path={n.slug}
                 data-is-dir="0"
                 data-active={isActive ? "1" : "0"}
+                data-published={n.published ? "1" : "0"}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -2331,7 +2348,9 @@ export default function Sidebar({
                 >
                   <div className="flex items-center gap-2">
                     <span
-                      className="file-dot w-[5px] h-[5px] rounded-full shrink-0"
+                      className="file-dot w-[6px] h-[6px] rounded-full shrink-0"
+                      data-published={n.published ? "1" : "0"}
+                      title={n.published ? "已发布" : "未发布（草稿）"}
                     />
                     <FileText className="w-3.5 h-3.5 shrink-0 opacity-50" aria-hidden="true" />
                     <span className="tree-name text-[12.5px] truncate flex-1">
