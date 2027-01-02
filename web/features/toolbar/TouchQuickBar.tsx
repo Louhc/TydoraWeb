@@ -41,6 +41,7 @@ export default function TouchQuickBar({
   onOpenContextMenu,
 }: TouchQuickBarProps) {
   const [isTouch, setIsTouch] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -48,17 +49,36 @@ export default function TouchQuickBar({
   }, []);
 
   useEffect(() => {
-    if (!isTouch || !editor || editor.isDestroyed) return;
+    if (!isTouch || !editor || editor.isDestroyed) {
+      setFocused(false);
+      return;
+    }
+    setFocused(editor.isFocused);
     const bump = () => setTick((t) => (t + 1) & 0xffff);
+    const onFocus = () => {
+      setFocused(true);
+      bump();
+    };
+    const onBlur = () => {
+      setFocused(false);
+      bump();
+    };
     editor.on("selectionUpdate", bump);
     editor.on("transaction", bump);
+    editor.on("focus", onFocus);
+    editor.on("blur", onBlur);
     return () => {
       editor.off("selectionUpdate", bump);
       editor.off("transaction", bump);
+      editor.off("focus", onFocus);
+      editor.off("blur", onBlur);
     };
   }, [isTouch, editor]);
 
-  if (!isTouch || disabled || !editor || editor.isDestroyed) return null;
+  const hasSelection = Boolean(editor && !editor.isDestroyed && !editor.state.selection.empty);
+  if (!isTouch || disabled || !editor || editor.isDestroyed || (!focused && !hasSelection)) {
+    return null;
+  }
 
   const isBold = selectionHasMark(editor, "bold");
   const isItalic = selectionHasMark(editor, "italic");

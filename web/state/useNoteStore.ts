@@ -92,6 +92,7 @@ export function useNoteStore({
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [syncingOffline, setSyncingOffline] = useState(false);
   const [cachingAll, setCachingAll] = useState(false);
+  const [cachedNoteCount, setCachedNoteCount] = useState(0);
   const [autoOfflineCache, setAutoOfflineCacheState] = useState<boolean>(() =>
     isStandalonePwa() && loadAutoOfflineCacheEnabled(),
   );
@@ -451,6 +452,8 @@ export function useNoteStore({
           "success",
         );
       }
+      const allCached = await listCachedNoteSlugs();
+      setCachedNoteCount(allCached.length);
     } finally {
       cachingAllRef.current = false;
       setCachingAll(false);
@@ -541,7 +544,12 @@ export function useNoteStore({
       if (prevSlug && prevSlug !== slug) {
         onBeforeSwitchRef.current?.(prevSlug);
       }
-      if (!options?.skipFlush) {
+      const isOfflineNow =
+        offlineRef.current || (typeof navigator !== "undefined" && navigator.onLine === false);
+      if (isOfflineNow && !offlineRef.current) {
+        setOffline(true);
+      }
+      if (!options?.skipFlush && !isOfflineNow) {
         await flushSave();
       } else {
         cancelSave(prevSlug);
@@ -594,7 +602,7 @@ export function useNoteStore({
         return;
       }
 
-      if (offlineRef.current) {
+      if (isOfflineNow) {
         const cached = await loadNoteCache(slug);
         if (seq !== openSeqRef.current) return;
         if (cached) {
@@ -631,7 +639,7 @@ export function useNoteStore({
             updated: detail.updated,
             revision: detail.revision ?? 1,
             docId: detail.docId,
-          });
+          }).then(() => listCachedNoteSlugs().then((keys) => setCachedNoteCount(keys.length)));
           LinkIndexService.upsertNote(slug, resolveNoteDisplayTitle(slug, detail.title, detail.md), detail.md);
           TagIndexService.upsertNote(slug, detail.title, detail.md);
         }
@@ -801,8 +809,12 @@ export function useNoteStore({
         if (!mounted) return;
         setOffline(false);
         await saveTreeCache(list, dirs);
-        const outbox = await refreshOutboxCount();
+        const [outbox, cachedSlugs] = await Promise.all([
+          refreshOutboxCount(),
+          listCachedNoteSlugs(),
+        ]);
         if (!mounted) return;
+        setCachedNoteCount(cachedSlugs.length);
         const mergedList = mergeNotesWithOutbox(list, outbox);
         setNotes(mergedList);
         setFolders(dirs);
@@ -836,6 +848,7 @@ export function useNoteStore({
             listCachedNoteSlugs(),
           ]);
           if (!mounted) return;
+          setCachedNoteCount(cachedSlugs.length);
           const baseNotes = treeCache?.notes ?? [];
           const baseFolders = treeCache?.folders ?? [];
           const mergedList = mergeNotesWithOutbox(baseNotes, outbox);
@@ -1579,6 +1592,7 @@ export function useNoteStore({
     pendingSyncCount,
     syncingOffline,
     cachingAll,
+    cachedNoteCount,
     autoOfflineCache,
     setAutoOfflineCache,
     syncOfflineOutbox,

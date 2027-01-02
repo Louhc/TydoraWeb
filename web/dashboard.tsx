@@ -1653,6 +1653,8 @@ function Workspace({
         hasActiveNote={!creating && !!store.activeSlug}
         showLogout={authRequired}
         cachingAllOffline={store.cachingAll}
+        cachedNoteCount={store.cachedNoteCount}
+        totalNoteCount={store.notes.length}
         pendingOfflineCount={store.pendingSyncCount}
         autoOfflineCache={store.autoOfflineCache}
         onToggleAutoOfflineCache={store.setAutoOfflineCache}

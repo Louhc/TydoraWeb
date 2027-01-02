@@ -79,6 +79,7 @@ html[data-ios-viewport="1"] .dash-shell {
 @media (display-mode: standalone) {
   .workspace-header {
     padding-top: env(safe-area-inset-top, 0px);
+    min-height: calc(56px + env(safe-area-inset-top, 0px));
   }
   .dash-shell {
     padding-bottom: env(safe-area-inset-bottom, 0px);

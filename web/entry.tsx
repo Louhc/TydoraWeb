@@ -18,19 +18,19 @@ import "./features/slides/slides-editor.css";
 applyThemeToDocument(loadStoredTheme());
 installViewportLock();
 
-// 生产环境注册 Service Worker 并申请持久化存储（支持 iPad 添加到主屏幕离线使用）
+// 生产环境立即注册 Service Worker 并申请持久化存储（支持 iPad / 桌面 PWA 离线启动）
+// 注意：Vite ES Module 为延迟执行，执行到此处时 document.readyState 常已为 "complete"，
+// 若仅挂在 window load 事件上会漏注册，故直接注册。
 if (typeof window !== "undefined" && CLIENT_BUILD_ID !== "dev") {
   if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker
-        .register("./sw.js", { scope: "./" })
-        .then((reg) => {
-          void reg.update().catch(() => {});
-        })
-        .catch(() => {
-          // 非 HTTPS 或浏览器禁用 SW 时静默降级
-        });
-    });
+    navigator.serviceWorker
+      .register("./sw.js", { scope: "./" })
+      .then((reg) => {
+        void reg.update().catch(() => {});
+      })
+      .catch(() => {
+        // 非 HTTPS 或浏览器禁用 SW 时静默降级
+      });
   }
   navigator.storage?.persist?.().catch(() => {});
 }

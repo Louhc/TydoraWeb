@@ -67,6 +67,8 @@ interface SettingsModalProps {
   hasActiveNote: boolean;
   showLogout: boolean;
   cachingAllOffline?: boolean;
+  cachedNoteCount?: number;
+  totalNoteCount?: number;
   pendingOfflineCount?: number;
   autoOfflineCache?: boolean;
   onToggleAutoOfflineCache?: (next: boolean) => void;
@@ -423,6 +425,8 @@ export default function SettingsModal({
   hasActiveNote,
   showLogout,
   cachingAllOffline = false,
+  cachedNoteCount = 0,
+  totalNoteCount = 0,
   pendingOfflineCount = 0,
   autoOfflineCache = false,
   onToggleAutoOfflineCache,
@@ -1269,8 +1273,8 @@ export default function SettingsModal({
                       title="离线缓存全部笔记与资源"
                       desc={
                         pendingOfflineCount > 0
-                          ? `将全部未加密笔记与图片/PDF 资源缓存在本设备（当前有 ${pendingOfflineCount} 篇待联网同步）`
-                          : "将全部未加密笔记正文与图片/PDF 资源缓存到本设备，断网也能随时阅读与编辑"
+                          ? `本机已缓存 ${cachedNoteCount}/${totalNoteCount} 篇笔记（有 ${pendingOfflineCount} 篇待联网同步）`
+                          : `本机已缓存 ${cachedNoteCount}/${totalNoteCount} 篇笔记，联网点击可补齐全部未加密笔记与图片/PDF 资源`
                       }
                       control={
                         <button
