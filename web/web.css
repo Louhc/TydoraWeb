@@ -81,9 +81,6 @@ html[data-ios-viewport="1"] .dash-shell {
     padding-top: env(safe-area-inset-top, 0px);
     min-height: calc(56px + env(safe-area-inset-top, 0px));
   }
-  .dash-shell {
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
 }
 
 html[data-ios-viewport="1"] :is(.tiptap-editor, .tiptap-editor-scroll, .cm-scroller, .sidebar-tree-body, .overflow-y-auto) {

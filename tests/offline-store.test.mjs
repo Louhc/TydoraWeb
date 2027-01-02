@@ -78,6 +78,7 @@ test("production build emits PWA manifest.webmanifest and Service Worker sw.js w
   assert.equal(manifest.display, "standalone");
   assert.match(swRaw, /tydora-shell-/);
   assert.match(swRaw, /tydora-assets-v1/);
+  assert.match(swRaw, /paper-format-/);
   assert.match(swRaw, /if \(url\.pathname\.includes\("\/api\/"\)\) return;/);
-  assert.match(swRaw, /caches\.match\("\.\/index\.html"\)/);
+  assert.match(swRaw, /\.match\("\.\/index\.html"/);
 });

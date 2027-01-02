@@ -188,7 +188,7 @@ function pwaOfflineAssets(): Plugin {
         if (/noto-sans-(?:sc|jp)/i.test(fileName)) continue;
         if (/pdf\.worker/i.test(fileName)) continue;
         if (/slides-export-/i.test(fileName)) continue;
-        if (chunk.type === "chunk" && (chunk.isEntry || fileName.includes("main-"))) {
+        if (chunk.type === "chunk") {
           precache.add(`./${fileName}`);
         } else if (
           chunk.type === "asset" &&
@@ -273,7 +273,11 @@ self.addEventListener("fetch", (event) => {
           }
           return res;
         })
-        .catch(() => caches.match("./index.html").then((hit) => hit || caches.match("./")))
+        .catch(() =>
+          caches
+            .match("./index.html", { ignoreSearch: true })
+            .then((hit) => hit || caches.match("./", { ignoreSearch: true }))
+        )
     );
     return;
   }
