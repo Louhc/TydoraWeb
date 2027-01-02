@@ -90,6 +90,36 @@ html[data-ios-viewport="1"] :is(.tiptap-editor, .tiptap-editor-scroll, .cm-scrol
   overscroll-behavior: contain;
 }
 
+/* iPadOS / iOS 全屏弹窗锚定到真实 Visual Viewport（随软键盘自动收高），
+   避免 Portal 到 document.body 的 fixed inset-0 弹窗在软键盘弹出后溢出并触发橡皮筋抖动。 */
+html[data-ios-viewport="1"] :is(
+  .math-dialog-overlay,
+  .link-dialog-overlay,
+  .ruby-dialog-overlay,
+  .table-dialog-overlay,
+  .fm-latex-modal-backdrop,
+  .fixed.inset-0[role="dialog"],
+  .fixed.inset-0:has(> [role="dialog"])
+) {
+  top: var(--app-vv-top, 0px);
+  bottom: auto;
+  height: var(--app-vh, 100dvh);
+  overscroll-behavior: none;
+  overflow: hidden;
+}
+
+html[data-ios-viewport="1"] :is(
+  .math-dialog-overlay,
+  .link-dialog-overlay,
+  .ruby-dialog-overlay,
+  .table-dialog-overlay,
+  .fm-latex-modal-backdrop,
+  .fixed.inset-0[role="dialog"],
+  .fixed.inset-0:has(> [role="dialog"])
+) > * {
+  max-height: calc(var(--app-vh, 100dvh) - 24px);
+}
+
 @media (pointer: coarse) {
   .workspace-icon-button {
     min-width: 34px;

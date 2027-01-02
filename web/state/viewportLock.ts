@@ -18,6 +18,55 @@ function isAppleTouchDevice(): boolean {
   return navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
 }
 
+const MODAL_BACKDROP_SELECTOR = [
+  ".math-dialog-overlay",
+  ".link-dialog-overlay",
+  ".ruby-dialog-overlay",
+  ".table-dialog-overlay",
+  ".fm-latex-modal-backdrop",
+  '.fixed.inset-0[role="dialog"]',
+].join(", ");
+
+function findOpenModalBackdrop(target: EventTarget | null): HTMLElement | null {
+  if (!(target instanceof Element)) return null;
+  const direct = target.closest(MODAL_BACKDROP_SELECTOR) as HTMLElement | null;
+  if (direct) return direct;
+  const dialog = target.closest('[role="dialog"]') as HTMLElement | null;
+  const parent = dialog?.parentElement;
+  if (parent && parent.classList.contains("fixed") && parent.classList.contains("inset-0")) {
+    return parent;
+  }
+  return null;
+}
+
+function canModalScrollInDirection(
+  target: Element,
+  boundary: HTMLElement,
+  dx: number,
+  dy: number,
+): boolean {
+  const vertical = Math.abs(dy) >= Math.abs(dx);
+  let el: Element | null = target;
+  while (el && el !== boundary) {
+    const cs = window.getComputedStyle(el);
+    if (vertical) {
+      const oy = cs.overflowY;
+      if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 1) {
+        if (dy > 0 && el.scrollTop > 0) return true;
+        if (dy < 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;
+      }
+    } else {
+      const ox = cs.overflowX;
+      if ((ox === "auto" || ox === "scroll") && el.scrollWidth > el.clientWidth + 1) {
+        if (dx > 0 && el.scrollLeft > 0) return true;
+        if (dx < 0 && el.scrollLeft + el.clientWidth < el.scrollWidth - 1) return true;
+      }
+    }
+    el = el.parentElement;
+  }
+  return false;
+}
+
 export function installViewportLock(): () => void {
   if (typeof window === "undefined" || typeof document === "undefined") {
     return () => {};
@@ -33,6 +82,9 @@ export function installViewportLock(): () => void {
 
   let rafId = 0;
   let settleTimer = 0;
+  let touchActive = false;
+  let lastTouchX = 0;
+  let lastTouchY = 0;
 
   const syncNow = () => {
     rafId = 0;
@@ -53,7 +105,10 @@ export function installViewportLock(): () => void {
       root.style.removeProperty("--app-vv-top");
     }
 
-    if (appleTouch && (window.scrollY !== 0 || window.scrollX !== 0)) {
+    // 严禁在手指拖拽期间调用 window.scrollTo(0, 0)：
+    // Safari 正在跟随手指平移 Visual Viewport 时强行归零会触发逐帧来回拉扯抖动；
+    // 改在松手后的 settle 阶段一次性复位。
+    if (appleTouch && !touchActive && (window.scrollY !== 0 || window.scrollX !== 0)) {
       window.scrollTo(0, 0);
     }
   };
@@ -62,6 +117,40 @@ export function installViewportLock(): () => void {
     if (!rafId) {
       rafId = window.requestAnimationFrame(syncNow);
     }
+  };
+
+  const onTouchStart = (e: TouchEvent) => {
+    touchActive = true;
+    if (e.touches.length === 1) {
+      lastTouchX = e.touches[0].clientX;
+      lastTouchY = e.touches[0].clientY;
+    }
+  };
+
+  const onTouchMove = (e: TouchEvent) => {
+    if (!appleTouch || e.touches.length !== 1) return;
+    const modalBackdrop = findOpenModalBackdrop(e.target);
+    if (!modalBackdrop || !(e.target instanceof Element)) return;
+
+    const touch = e.touches[0];
+    const dx = touch.clientX - lastTouchX;
+    const dy = touch.clientY - lastTouchY;
+    lastTouchX = touch.clientX;
+    lastTouchY = touch.clientY;
+
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+    // 弹窗内可滚动容器未触顶/触底时放行原生滚动；
+    // 其余区域（遮罩、顶栏、底栏或已到边界/无溢出的内容区）阻止 touchmove 透传到 Visual Viewport 引发橡皮筋抖动。
+    if (!canModalScrollInDirection(e.target, modalBackdrop, dx, dy) && e.cancelable) {
+      e.preventDefault();
+    }
+  };
+
+  const onTouchEnd = (e: TouchEvent) => {
+    if (e.touches.length > 0) return;
+    touchActive = false;
+    window.clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(scheduleSync, 60);
   };
 
   const onFocusIn = (e: FocusEvent) => {
@@ -91,6 +180,12 @@ export function installViewportLock(): () => void {
   window.addEventListener("scroll", scheduleSync, { passive: true });
   window.addEventListener("orientationchange", onOrientationChange);
   document.addEventListener("focusin", onFocusIn, true);
+  if (appleTouch) {
+    document.addEventListener("touchstart", onTouchStart, { passive: true, capture: true });
+    document.addEventListener("touchmove", onTouchMove, { passive: false, capture: true });
+    document.addEventListener("touchend", onTouchEnd, { passive: true, capture: true });
+    document.addEventListener("touchcancel", onTouchEnd, { passive: true, capture: true });
+  }
 
   return () => {
     if (rafId) window.cancelAnimationFrame(rafId);
@@ -100,5 +195,11 @@ export function installViewportLock(): () => void {
     window.removeEventListener("scroll", scheduleSync);
     window.removeEventListener("orientationchange", onOrientationChange);
     document.removeEventListener("focusin", onFocusIn, true);
+    if (appleTouch) {
+      document.removeEventListener("touchstart", onTouchStart, true);
+      document.removeEventListener("touchmove", onTouchMove, true);
+      document.removeEventListener("touchend", onTouchEnd, true);
+      document.removeEventListener("touchcancel", onTouchEnd, true);
+    }
   };
 }
